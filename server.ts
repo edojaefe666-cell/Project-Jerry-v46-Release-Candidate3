@@ -48,6 +48,7 @@ import { synchronizeLocalEmergencyControl } from './src/lib/emergencyStopSync.ts
 import { ExecutionRegistry } from './src/lib/executionRegistry.ts';
 import { db, pool } from './src/db/index.ts';
 import { listAvailableOwnerWorkforceAgents, listVerifiedOwnerCapabilityKeys } from './src/db/workforceRegistryStore.ts';
+import { activateOwnerWorkforceAgent, revokeOwnerWorkforceAgent } from './src/db/workforceActivationStore.ts';
 import { readSharedExecutionControl, updateSharedExecutionControl, withSharedExecutionLease } from './src/db/executionControl.ts';
 import { ensureWalletTransactionJournaled } from './src/db/walletJournal.ts';
 import { drainWalletJournalOutbox } from './src/db/walletJournalOutbox.ts';
@@ -2173,6 +2174,49 @@ const deviceApprovalRateLimit = createSharedOwnerRateLimiter('device-approval', 
       res.status(409).json({ error: 'Approval is missing, already resolved, expired, or belongs to another owner.' }); return;
     }
     res.json({ approval });
+  });
+
+  // Workforce execution grants are owner-authenticated and bound to a one-time
+  // high-impact approval, exact signed capability evidence and the current STOP epoch.
+  app.post('/api/workforce/agents/:agentId/activate', requireAuth, async (req: AuthRequest, res) => {
+    const verifierSecret = process.env.JERRY_CAPABILITY_VERIFIER_SECRET;
+    if (!verifierSecret || Buffer.byteLength(verifierSecret, 'utf8') < 32) {
+      res.status(503).json({ error: 'Capability verifier is unavailable; agent activation is blocked.' });
+      return;
+    }
+    const body = req.body as {
+      approvalId?: string; capabilityVerificationIds?: string[]; stopEpoch?: number;
+    };
+    try {
+      const result = await activateOwnerWorkforceAgent(req.user!.uid, {
+        agentId: req.params.agentId,
+        approvalId: String(body.approvalId ?? ''),
+        capabilityVerificationIds: body.capabilityVerificationIds ?? [],
+        stopEpoch: Number(body.stopEpoch),
+      }, verifierSecret);
+      res.status(200).json({ activation: result });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Agent activation was rejected.';
+      const status = /unavailable|not configured/i.test(message) ? 503 : 409;
+      res.status(status).json({ error: message });
+    }
+  });
+
+  app.post('/api/workforce/agents/:agentId/revoke', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const body = req.body as { reason?: string };
+      const result = await revokeOwnerWorkforceAgent(req.user!.uid, {
+        agentId: req.params.agentId,
+        reason: String(body.reason ?? ''),
+      });
+      if (!result) {
+        res.status(404).json({ error: 'No active owner-scoped activation grant exists for this agent.' });
+        return;
+      }
+      res.status(200).json({ revocation: result });
+    } catch (error) {
+      res.status(409).json({ error: error instanceof Error ? error.message : 'Agent revocation was rejected.' });
+    }
   });
 
   app.get('/api/security/emergency-stop', requireAuth, async (_req: AuthRequest, res) => {
