@@ -130,7 +130,8 @@ test('only explicit grant and sponsorship signals enter the sponsor queue, witho
   assert.equal(result.sponsorCandidates[0].evidenceStatus, 'research_only_needs_independent_verification');
   assert.deepEqual(result.sponsorCandidates[0].fit.verificationNeeded.includes('Independently verify the official HTTPS programme source.'), true);
 });
-\ntest('rejects model findings that cite a URL not returned by research', async () => {
+
+test('rejects model findings that cite a URL not returned by research', async () => {
   const forged = JSON.stringify([{
     interestTopic: 'AI services', title: 'Unsupported opportunity', kind: 'Business',
     summary: 'Unsupported', profitabilityAnalysis: 'Unknown', riskAnalysis: 'Unknown',
