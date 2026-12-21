@@ -38,7 +38,13 @@ export interface OpportunityRadarOptions {
   signal?: AbortSignal;
 }
 
-const SPONSORSHIP_SIGNAL = /\\b(sponsor(?:ship)?|grant|accelerator|incubator|cloud credits?|startup credits?|innovation challenge|research fellowship|developer programme|developer program|pilot funding|non-dilutive funding)\\b/i;\n\nexport function isSponsorshipResearchCandidate(alert: OpportunityAlert): boolean {\n  return alert.kind === 'Business' && SPONSORSHIP_SIGNAL.test(`${alert.title} ${alert.summary} ${alert.nextAction}`);\n}\n\nexport interface SponsorRadarCandidate {
+const SPONSORSHIP_SIGNAL = /\b(sponsor(?:ship)?|grant|accelerator|incubator|cloud credits?|startup credits?|innovation challenge|research fellowship|developer programme|developer program|pilot funding|non-dilutive funding)\b/i;
+
+export function isSponsorshipResearchCandidate(alert: OpportunityAlert): boolean {
+  return alert.kind === 'Business' && SPONSORSHIP_SIGNAL.test(`${alert.title} ${alert.summary} ${alert.nextAction}`);
+}
+
+export interface SponsorRadarCandidate {
   opportunityId: string;
   title: string;
   sourceReferences: NonNullable<OpportunityAlert['sourceReferences']>;
