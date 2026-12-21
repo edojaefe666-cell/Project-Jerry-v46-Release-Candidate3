@@ -2,12 +2,14 @@ import { createHash } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import { createPool } from './index.ts';
 import { withSharedExecutionLease } from './executionControl.ts';
+import { executeBrainAnalysis, verifyBrainAnalysis, type BrainAnalysisResult, type BrainAnalysisVerification, type BrainAnalysisGenerator } from '../lib/brainAnalysisExecutor.ts';
 
 const pool = createPool();
 const LEASE_MS = 30_000;
 const MAX_BACKOFF_SECONDS = 300;
 
 export interface ClaimedWorkspaceAuditTask {
+  executionKind: 'workspace_audit' | 'brain_analysis';
   queueId: string;
   ownerId: number;
   ownerUid: string;
@@ -341,7 +343,7 @@ export async function claimNextWorkspaceAuditTask(workerIdInput: string): Promis
       `SELECT q.*,u.uid AS owner_uid
          FROM jerry_task_execution_queue q
          JOIN users u ON u.id=q.owner_id
-        WHERE q.execution_kind='workspace_audit' AND q.stop_epoch=$1
+        WHERE q.execution_kind IN ('workspace_audit','brain_analysis') AND q.stop_epoch=$1
           AND q.attempt_count<q.max_attempts
           AND ((q.status IN ('queued','retry_wait') AND q.available_at<=now())
             OR (q.status='claimed' AND q.lease_expires_at<=now()))
@@ -367,6 +369,7 @@ export async function claimNextWorkspaceAuditTask(workerIdInput: string): Promis
     });
     return {
       ...item,ownerUid:String(row.owner_uid),taskId:String(row.task_id),requestHash:String(row.request_hash),
+      executionKind:String(row.execution_kind) as 'workspace_audit' | 'brain_analysis',
       stopEpoch:lease.epoch,attemptCount:Number(updated.rows[0].attempt_count),
       maxAttempts:Number(updated.rows[0].max_attempts),leaseOwner:workerId,
     };
@@ -478,6 +481,74 @@ export async function completeClaimedWorkspaceAuditTask(
   }));
 }
 
+
+export async function completeClaimedBrainAnalysisTask(
+  item: ClaimedWorkspaceAuditTask,
+  result: BrainAnalysisResult,
+  verification: BrainAnalysisVerification,
+): Promise<void> {
+  if (item.executionKind !== 'brain_analysis' || verification.status !== 'passed' ||
+      verification.criteriaResults.length !== 5) {
+    throw new Error('WORKER_VERIFICATION_REQUIRED: a brain-analysis contract verification is required.');
+  }
+  await withSharedExecutionLease(async lease => transaction(async client => {
+    if (lease.epoch !== item.stopEpoch) throw new Error('WORKER_STOP_EPOCH_STALE: STOP epoch changed before completion.');
+    const queue = await client.query(
+      `SELECT status,lease_owner,lease_expires_at,stop_epoch
+         FROM jerry_task_execution_queue
+        WHERE owner_id=$1 AND queue_id=$2 FOR UPDATE`,
+      [item.ownerId,item.queueId],
+    );
+    const row = queue.rows[0];
+    if (!row || row.status !== 'claimed' || row.lease_owner !== item.leaseOwner ||
+        Number(row.stop_epoch) !== lease.epoch || new Date(row.lease_expires_at).getTime() <= Date.now()) {
+      throw new Error('WORKER_LEASE_LOST: task lease is no longer owned by this worker.');
+    }
+    const execution = await client.query(
+      `SELECT status FROM task_executions WHERE user_id=$1 AND execution_id=$2 FOR UPDATE`,
+      [item.ownerId,item.executionId],
+    );
+    if (execution.rows[0]?.status !== 'running') throw new Error('WORKER_EXECUTION_NOT_RUNNING: canonical execution cannot be completed.');
+    const workspace = await client.query(
+      `SELECT state_json FROM workspaces WHERE user_id=$1 FOR UPDATE`,
+      [item.ownerId],
+    );
+    if (workspace.rows.length !== 1) throw new Error('WORKER_WORKSPACE_MISSING: canonical owner workspace is unavailable.');
+    const verifiedNow = verifyBrainAnalysis(workspace.rows[0].state_json,result,item.taskId,item.executionId);
+    if (!verifiedNow || verifiedNow.evidenceDigest !== verification.evidenceDigest ||
+        verification.verifierId !== 'brain-analysis-contract-verifier-v1' ||
+        JSON.stringify(verifiedNow.criteriaResults) !== JSON.stringify(verification.criteriaResults)) {
+      throw new Error('WORKER_VERIFICATION_STALE_OR_FORGED: analysis evidence must be independently recomputed from the locked workspace.');
+    }
+    const checkpoint = `Brain analysis ${item.executionId} contract-verified; no external action was performed.`;
+    const output = result.deliverableOutput.trim();
+    await updateTaskWorkspace(client,item.ownerId,item.taskId,'completed',checkpoint,output);
+    const recordedResult = { deliverableOutput: output, projectedRevenueUsd: 0, brainAnalysis: result, verification };
+    await client.query(
+      `UPDATE task_executions SET status='completed',checkpoint=$1,result_json=$2::jsonb,
+          completed_at=now(),updated_at=now()
+        WHERE user_id=$3 AND execution_id=$4 AND status='running'`,
+      [checkpoint,JSON.stringify(recordedResult),item.ownerId,item.executionId],
+    );
+    await client.query(
+      `INSERT INTO task_execution_events
+        (user_id,execution_id,task_id,actor_uid,event_type,from_status,to_status,details_json,created_at)
+       VALUES($1,$2,$3,$4,'completed','running','completed',$5::jsonb,now())`,
+      [item.ownerId,item.executionId,item.taskId,item.ownerUid,
+       JSON.stringify({workerId:item.leaseOwner,verificationId:verification.verifierId,evidenceDigest:verification.evidenceDigest,provider:result.provider,model:result.model})],
+    );
+    await client.query(
+      `UPDATE jerry_task_execution_queue
+          SET status='completed',lease_owner=NULL,lease_expires_at=NULL,heartbeat_at=NULL,
+              result_json=$1::jsonb,verification_json=$2::jsonb,completed_at=now(),updated_at=now(),last_error=NULL
+        WHERE owner_id=$3 AND queue_id=$4 AND status='claimed'`,
+      [JSON.stringify(result),JSON.stringify(verification),item.ownerId,item.queueId],
+    );
+    await appendQueueEvent(client,item,item.leaseOwner,'verified',{verifierId:verification.verifierId,evidenceDigest:verification.evidenceDigest});
+    await appendQueueEvent(client,item,item.leaseOwner,'completed',{taskId:item.taskId,executionId:item.executionId,executionKind:'brain_analysis'});
+  }));
+}
+
 export async function failClaimedWorkspaceAuditTask(
   item: ClaimedWorkspaceAuditTask, error: unknown, retryable = true,
 ): Promise<void> {
@@ -522,7 +593,10 @@ export async function failClaimedWorkspaceAuditTask(
   }));
 }
 
-export async function runNextWorkspaceAuditTask(workerId: string): Promise<boolean> {
+export async function runNextWorkspaceAuditTask(
+  workerId: string,
+  options: { generateBrainAnalysis?: BrainAnalysisGenerator; signal?: AbortSignal } = {},
+): Promise<boolean> {
   const item=await claimNextWorkspaceAuditTask(workerId);
   if(!item) return false;
   try {
@@ -530,14 +604,30 @@ export async function runNextWorkspaceAuditTask(workerId: string): Promise<boole
       throw new Error('WORKER_LEASE_LOST: worker could not renew its execution lease before reading the workspace.');
     }
     const snapshot=await readWorkspaceForClaimedTask(item);
-    const result=executeWorkspaceAudit(snapshot,item.taskId,item.executionId);
-    result.commercialPipeline=await readOwnerGscCommercialPipelineSnapshot(item.ownerUid);
-    const verification=verifyWorkspaceAudit(snapshot,result,item.taskId,item.executionId);
-    if(!verification) throw new Error('WORKER_VERIFICATION_FAILED: independent workspace audit verification failed.');
-    if(!await heartbeatClaimedWorkspaceAuditTask(item)) {
-      throw new Error('WORKER_LEASE_LOST: worker could not renew its execution lease before completion.');
+    if (item.executionKind === 'brain_analysis') {
+      const tasks=stringArray(snapshot.tasks);
+      const task=tasks.find(candidate=>candidate.id===item.taskId);
+      if(!task||task.status!=='running') throw new Error('WORKSPACE_TASK_NOT_RUNNING: exact brain-analysis task is no longer running.');
+      const result=await executeBrainAnalysis({
+        ownerUid:item.ownerUid,taskId:item.taskId,executionId:item.executionId,
+        title:String(task.title??''),description:String(task.description??''),
+      },{generate:options.generateBrainAnalysis,signal:options.signal});
+      const verification=verifyBrainAnalysis(snapshot,result,item.taskId,item.executionId);
+      if(!verification) throw new Error('WORKER_VERIFICATION_FAILED: brain-analysis contract verification failed.');
+      if(!await heartbeatClaimedWorkspaceAuditTask(item)) {
+        throw new Error('WORKER_LEASE_LOST: worker could not renew its execution lease before completion.');
+      }
+      await completeClaimedBrainAnalysisTask(item,result,verification);
+    } else {
+      const result=executeWorkspaceAudit(snapshot,item.taskId,item.executionId);
+      result.commercialPipeline=await readOwnerGscCommercialPipelineSnapshot(item.ownerUid);
+      const verification=verifyWorkspaceAudit(snapshot,result,item.taskId,item.executionId);
+      if(!verification) throw new Error('WORKER_VERIFICATION_FAILED: independent workspace audit verification failed.');
+      if(!await heartbeatClaimedWorkspaceAuditTask(item)) {
+        throw new Error('WORKER_LEASE_LOST: worker could not renew its execution lease before completion.');
+      }
+      await completeClaimedWorkspaceAuditTask(item,result,verification);
     }
-    await completeClaimedWorkspaceAuditTask(item,result,verification);
   } catch(error) {
     await failClaimedWorkspaceAuditTask(item,error,true);
   }
