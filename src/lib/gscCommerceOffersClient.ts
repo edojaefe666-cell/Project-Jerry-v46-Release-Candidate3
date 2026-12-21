@@ -12,7 +12,7 @@ export interface GscCommerceOffer {
   currency: 'USD' | 'NGN';
   eligibleCountries: string[];
   termsVersion: string;
-  termsText: string;
+  termsText: string | null;
   ownerApprovalRef?: string | null;
   approvedAt?: string | null;
   createdAt?: string;
