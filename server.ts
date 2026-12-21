@@ -544,7 +544,7 @@ async function startServer() {
                 sales_model AS "salesModel", title, status,
                 amount_minor_units::text AS "amountMinorUnits", currency,
                 eligible_countries AS "eligibleCountries", terms_version AS "termsVersion",
-                owner_approval_ref AS "ownerApprovalRef", approved_at AS "approvedAt",
+                terms_text AS "termsText", owner_approval_ref AS "ownerApprovalRef", approved_at AS "approvedAt",
                 created_at AS "createdAt", updated_at AS "updatedAt"
            FROM jerry_gsc_commerce_offers
           WHERE owner_uid=$1 ORDER BY updated_at DESC, offer_id`,
@@ -571,9 +571,10 @@ async function startServer() {
       !Array.isArray(countries) || countries.length < 1 || countries.length > 100 ||
       countries.some((country) => typeof country !== 'string' || !/^[A-Z]{2}$/.test(country)) ||
       new Set(countries).size !== countries.length ||
-      typeof body.termsVersion !== 'string' || !body.termsVersion.trim() || body.termsVersion.trim().length > 80
+      typeof body.termsVersion !== 'string' || !body.termsVersion.trim() || body.termsVersion.trim().length > 80 ||
+      typeof body.termsText !== 'string' || body.termsText.trim().length < 20 || body.termsText.trim().length > 20000
     ) {
-      res.status(400).json({ error: 'A valid draft offer with explicit price, currency, country allowlist and terms version is required.' });
+      res.status(400).json({ error: 'A valid draft offer with explicit price, currency, country allowlist, terms version and buyer-readable terms text is required.' });
       return;
     }
     const client = await pool.connect();
@@ -583,11 +584,11 @@ async function startServer() {
       const inserted = await client.query(
         `INSERT INTO jerry_gsc_commerce_offers
           (owner_uid, offer_id, brand, offer_type, sales_model, title, status,
-           amount_minor_units, currency, eligible_countries, terms_version)
-         VALUES ($1,$2,$3,$4,$5,$6,'draft',$7::bigint,$8,$9::text[],$10)
+           amount_minor_units, currency, eligible_countries, terms_version, terms_text)
+         VALUES ($1,$2,$3,$4,$5,$6,'draft',$7::bigint,$8,$9::text[],$10,$11)
          RETURNING offer_id AS id, status, title, amount_minor_units::text AS "amountMinorUnits", currency`,
         [req.user!.uid, offerId, body.brand, body.offerType, body.salesModel,
-         body.title.trim(), body.amountMinorUnits, body.currency, countries, body.termsVersion.trim()],
+         body.title.trim(), body.amountMinorUnits, body.currency, countries, body.termsVersion.trim(), body.termsText.trim()],
       );
       await client.query(
         `INSERT INTO jerry_gsc_commerce_offer_events
@@ -617,8 +618,8 @@ async function startServer() {
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
-      const current = await client.query<{ status: string }>(
-        'SELECT status FROM jerry_gsc_commerce_offers WHERE owner_uid=$1 AND offer_id=$2 FOR UPDATE',
+      const current = await client.query<{ status: string; termsText: string | null }>(
+        'SELECT status,terms_text AS "termsText" FROM jerry_gsc_commerce_offers WHERE owner_uid=$1 AND offer_id=$2 FOR UPDATE',
         [req.user!.uid, offerId],
       );
       if (!current.rows[0]) {
@@ -631,6 +632,11 @@ async function startServer() {
       let event: string;
       let approvalRef: string | null = null;
       if (action === 'approve' && (prior === 'draft' || prior === 'pending_owner_approval' || prior === 'paused')) {
+        if (!current.rows[0].termsText || current.rows[0].termsText.trim().length < 20) {
+          await client.query('ROLLBACK');
+          res.status(409).json({ error: 'Buyer-readable offer terms of at least 20 characters are required before approval.' });
+          return;
+        }
         next = 'approved'; event = 'approved'; approvalRef = randomUUID();
       } else if (action === 'pause' && prior === 'approved') {
         next = 'paused'; event = 'paused';
