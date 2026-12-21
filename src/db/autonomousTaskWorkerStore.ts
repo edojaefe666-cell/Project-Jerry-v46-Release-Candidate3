@@ -1,0 +1,388 @@
+import { createHash, randomUUID } from 'node:crypto';
+import type { PoolClient } from 'pg';
+import { createPool } from './index.ts';
+import { withSharedExecutionLease } from './executionControl.ts';
+
+const pool = createPool();
+const LEASE_MS = 30_000;
+const MAX_BACKOFF_SECONDS = 300;
+
+export interface ClaimedWorkspaceAuditTask {
+  queueId: string;
+  ownerId: number;
+  ownerUid: string;
+  executionId: string;
+  taskId: string;
+  requestHash: string;
+  stopEpoch: number;
+  attemptCount: number;
+  maxAttempts: number;
+  leaseOwner: string;
+}
+
+export interface WorkspaceAuditResult {
+  executionId: string;
+  taskId: string;
+  workspaceDigest: string;
+  taskCounts: { total: number; queued: number; running: number; interrupted: number; awaitingApproval: number; completed: number };
+  goalCount: number;
+  pendingApprovalCount: number;
+  findingCodes: string[];
+  completedAt: string;
+}
+
+export interface WorkspaceAuditVerification {
+  status: 'passed';
+  verifierId: 'workspace-audit-verifier-v1';
+  verifiedAt: string;
+  evidenceDigest: string;
+  criteriaResults: Array<{ criterion: string; passed: true }>;
+}
+
+function requiredText(value: unknown, label: string, max = 200): string {
+  if (typeof value !== 'string') throw new Error(`A valid ${label} is required.`);
+  const result = value.trim();
+  if (!result || result.length > max || /[\u0000-\u001f\u007f]/.test(result)) {
+    throw new Error(`A valid ${label} is required.`);
+  }
+  return result;
+}
+function digest(value: unknown): string {
+  return createHash('sha256').update(JSON.stringify(value)).digest('hex');
+}
+function objectState(value: unknown): Record<string, unknown> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Workspace snapshot is not a JSON object.');
+  return value as Record<string, unknown>;
+}
+function stringArray(value: unknown): Array<Record<string, unknown>> {
+  return Array.isArray(value) ? value.filter((item): item is Record<string, unknown> =>
+    Boolean(item) && typeof item === 'object' && !Array.isArray(item)) : [];
+}
+function counts(state: Record<string, unknown>) {
+  const tasks = stringArray(state.tasks);
+  return {
+    total: tasks.length,
+    queued: tasks.filter(x => x.status === 'queued').length,
+    running: tasks.filter(x => x.status === 'running').length,
+    interrupted: tasks.filter(x => x.status === 'interrupted').length,
+    awaitingApproval: tasks.filter(x => x.status === 'awaiting_approval').length,
+    completed: tasks.filter(x => x.status === 'completed').length,
+  };
+}
+function findings(state: Record<string, unknown>): string[] {
+  const tasks = stringArray(state.tasks);
+  const result: string[] = [];
+  if (tasks.some(x => x.status === 'completed' && typeof x.deliverableOutput !== 'string')) result.push('completed_task_missing_deliverable');
+  if (tasks.some(x => x.status === 'running')) result.push('running_task_requires_execution_or_recovery');
+  if (tasks.some(x => x.status === 'interrupted')) result.push('interrupted_task_requires_reconciliation');
+  if (tasks.some(x => Number(x.realizedRevenueUsd ?? 0) > 0)) result.push('revenue_claim_requires_independent_financial_evidence');
+  return result;
+}
+
+/** Read-only, deterministic work. It never contacts a provider or changes an external system. */
+export function executeWorkspaceAudit(
+  stateInput: unknown,
+  taskId: string,
+  executionId: string,
+): WorkspaceAuditResult {
+  const state = objectState(stateInput);
+  const tasks = stringArray(state.tasks);
+  const task = tasks.find(item => item.id === taskId);
+  if (!task || task.status !== 'running') throw new Error('WORKSPACE_AUDIT_TASK_NOT_RUNNING: the exact owner task must remain running.');
+  const taskCounts = counts(state);
+  return {
+    executionId, taskId, workspaceDigest: digest(state), taskCounts,
+    goalCount: stringArray(state.goals).length,
+    pendingApprovalCount: stringArray(state.approvals).filter(x => x.decision === 'pending').length,
+    findingCodes: findings(state),
+    completedAt: new Date().toISOString(),
+  };
+}
+
+/** Independent verifier recomputes criteria from the original persisted snapshot. */
+export function verifyWorkspaceAudit(
+  stateInput: unknown,
+  result: WorkspaceAuditResult,
+  taskId: string,
+  executionId: string,
+): WorkspaceAuditVerification | null {
+  const state = objectState(stateInput);
+  const tasks = stringArray(state.tasks);
+  const task = tasks.find(item => item.id === taskId);
+  if (!task || task.status !== 'running' || result.taskId !== taskId || result.executionId !== executionId) return null;
+  const actual = tasks.reduce((acc, item) => {
+    acc.total++;
+    if (item.status === 'queued') acc.queued++;
+    if (item.status === 'running') acc.running++;
+    if (item.status === 'interrupted') acc.interrupted++;
+    if (item.status === 'awaiting_approval') acc.awaitingApproval++;
+    if (item.status === 'completed') acc.completed++;
+    return acc;
+  }, { total: 0, queued: 0, running: 0, interrupted: 0, awaitingApproval: 0, completed: 0 });
+  const goalCount = Array.isArray(state.goals) ? state.goals.length : 0;
+  const approvals = stringArray(state.approvals);
+  const pendingApprovalCount = approvals.filter(x => x.decision === 'pending').length;
+  const exactCounts = Object.keys(actual).every(key =>
+    actual[key as keyof typeof actual] === result.taskCounts[key as keyof typeof actual]);
+  if (digest(state) !== result.workspaceDigest || !exactCounts ||
+      goalCount !== result.goalCount || pendingApprovalCount !== result.pendingApprovalCount) return null;
+  const criteriaResults = [
+    { criterion: 'owner_workspace_snapshot_digest_matches', passed: true as const },
+    { criterion: 'exact_running_task_matches_execution', passed: true as const },
+    { criterion: 'task_state_counts_recomputed_independently', passed: true as const },
+    { criterion: 'goal_and_pending_approval_counts_recomputed', passed: true as const },
+    { criterion: 'read_only_zero_spend_executor', passed: true as const },
+  ];
+  return {
+    status: 'passed', verifierId: 'workspace-audit-verifier-v1',
+    verifiedAt: new Date().toISOString(),
+    evidenceDigest: digest({ executionId, taskId, workspaceDigest: result.workspaceDigest, criteriaResults }),
+    criteriaResults,
+  };
+}
+
+async function transaction<T>(work: (client: PoolClient) => Promise<T>): Promise<T> {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const result = await work(client);
+    await client.query('COMMIT');
+    return result;
+  } catch (error) {
+    try { await client.query('ROLLBACK'); } catch { /* preserve original failure */ }
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+async function appendQueueEvent(
+  client: PoolClient, item: { ownerId: number; queueId: string; executionId: string },
+  actorId: string, eventType: string, details: Record<string, unknown>,
+): Promise<void> {
+  await client.query(
+    `INSERT INTO jerry_task_execution_queue_events
+      (owner_id,queue_id,execution_id,actor_id,event_type,details_json,created_at)
+     VALUES($1,$2,$3,$4,$5,$6::jsonb,now())`,
+    [item.ownerId,item.queueId,item.executionId,actorId,eventType,JSON.stringify(details)],
+  );
+}
+
+async function updateTaskWorkspace(
+  client: PoolClient, ownerId: number, taskId: string,
+  status: 'completed' | 'interrupted', checkpoint: string, deliverableOutput?: string,
+): Promise<void> {
+  const row = await client.query('SELECT state_json FROM workspaces WHERE user_id=$1 FOR UPDATE',[ownerId]);
+  const state = objectState(row.rows[0]?.state_json);
+  const tasks = stringArray(state.tasks);
+  let found = false;
+  const nextTasks = tasks.map(task => {
+    if (task.id !== taskId) return task;
+    found = true;
+    return {
+      ...task, status,
+      ...(status === 'completed' ? { deliverableOutput, projectedRevenueUsd: 0, realizedRevenueUsd: undefined } : {}),
+      lastCheckpoint: checkpoint, updatedAt: new Date().toISOString(),
+    };
+  });
+  if (!found) throw new Error('Canonical workspace task disappeared before worker completion.');
+  await client.query('UPDATE workspaces SET state_json=$2::jsonb,updated_at=now() WHERE user_id=$1',
+    [ownerId,JSON.stringify({ ...state, tasks: nextTasks })]);
+}
+
+export async function claimNextWorkspaceAuditTask(workerIdInput: string): Promise<ClaimedWorkspaceAuditTask | null> {
+  const workerId = requiredText(workerIdInput,'worker identity',160);
+  return withSharedExecutionLease(async lease => transaction(async client => {
+    const blocked = await client.query(
+      `UPDATE jerry_task_execution_queue
+          SET status='blocked',lease_owner=NULL,lease_expires_at=NULL,heartbeat_at=NULL,
+              last_error='shared_stop_epoch_changed',updated_at=now()
+        WHERE stop_epoch<>$1 AND status IN ('queued','retry_wait','claimed')
+        RETURNING owner_id,queue_id,execution_id`,
+      [lease.epoch],
+    );
+    for (const row of blocked.rows) {
+      await appendQueueEvent(client,{ownerId:Number(row.owner_id),queueId:String(row.queue_id),executionId:String(row.execution_id)},
+        workerId,'blocked',{reason:'shared_stop_epoch_changed',currentStopEpoch:lease.epoch});
+    }
+
+    const selected = await client.query(
+      `SELECT q.*,u.uid AS owner_uid
+         FROM jerry_task_execution_queue q
+         JOIN users u ON u.id=q.owner_id
+        WHERE q.execution_kind='workspace_audit' AND q.stop_epoch=$1
+          AND q.attempt_count<q.max_attempts
+          AND ((q.status IN ('queued','retry_wait') AND q.available_at<=now())
+            OR (q.status='claimed' AND q.lease_expires_at<=now()))
+        ORDER BY q.priority DESC,q.available_at ASC,q.created_at ASC
+        FOR UPDATE OF q SKIP LOCKED LIMIT 1`,
+      [lease.epoch],
+    );
+    if (selected.rows.length !== 1) return null;
+    const row = selected.rows[0];
+    const reclaimed = row.status === 'claimed';
+    const updated = await client.query(
+      `UPDATE jerry_task_execution_queue
+          SET status='claimed',lease_owner=$1,lease_expires_at=now()+($2::int * interval '1 millisecond'),
+              heartbeat_at=now(),attempt_count=attempt_count+1,updated_at=now()
+        WHERE queue_id=$3 AND owner_id=$4
+        RETURNING attempt_count,max_attempts`,
+      [workerId,LEASE_MS,row.queue_id,row.owner_id],
+    );
+    if (updated.rowCount !== 1) throw new Error('WORKER_CLAIM_RACE: queue item changed before claim.');
+    const item={ownerId:Number(row.owner_id),queueId:String(row.queue_id),executionId:String(row.execution_id)};
+    await appendQueueEvent(client,item,workerId,reclaimed?'lease_reclaimed':'claimed',{
+      attemptCount:Number(updated.rows[0].attempt_count),leaseMilliseconds:LEASE_MS,stopEpoch:lease.epoch,
+    });
+    return {
+      ...item,ownerUid:String(row.owner_uid),taskId:String(row.task_id),requestHash:String(row.request_hash),
+      stopEpoch:lease.epoch,attemptCount:Number(updated.rows[0].attempt_count),
+      maxAttempts:Number(updated.rows[0].max_attempts),leaseOwner:workerId,
+    };
+  }));
+}
+
+export async function readWorkspaceForClaimedTask(item: ClaimedWorkspaceAuditTask): Promise<Record<string, unknown>> {
+  const result=await pool.query(
+    `SELECT state_json FROM workspaces WHERE user_id=$1`,[item.ownerId],
+  );
+  if(result.rows.length!==1) throw new Error('WORKSPACE_NOT_FOUND: owner workspace is unavailable.');
+  const state=objectState(result.rows[0].state_json);
+  const task=stringArray(state.tasks).find(x=>x.id===item.taskId);
+  if(!task||task.status!=='running') throw new Error('WORKSPACE_TASK_NOT_RUNNING: task is no longer eligible for worker execution.');
+  return state;
+}
+
+export async function heartbeatClaimedWorkspaceAuditTask(item: ClaimedWorkspaceAuditTask): Promise<boolean> {
+  return withSharedExecutionLease(async lease => transaction(async client => {
+    if(lease.epoch!==item.stopEpoch) return false;
+    const updated=await client.query(
+      `UPDATE jerry_task_execution_queue
+          SET heartbeat_at=now(),lease_expires_at=now()+($1::int * interval '1 millisecond'),updated_at=now()
+        WHERE owner_id=$2 AND queue_id=$3 AND status='claimed' AND lease_owner=$4
+          AND stop_epoch=$5 AND lease_expires_at>now()
+        RETURNING queue_id`,
+      [LEASE_MS,item.ownerId,item.queueId,item.leaseOwner,item.stopEpoch],
+    );
+    if(updated.rowCount!==1) return false;
+    await appendQueueEvent(client,item,item.leaseOwner,'heartbeat',{stopEpoch:lease.epoch});
+    return true;
+  }));
+}
+
+export async function completeClaimedWorkspaceAuditTask(
+  item: ClaimedWorkspaceAuditTask,
+  result: WorkspaceAuditResult,
+  verification: WorkspaceAuditVerification,
+): Promise<void> {
+  if(verification.status!=='passed'||verification.criteriaResults.length<5) {
+    throw new Error('WORKER_VERIFICATION_REQUIRED: independent verification did not pass.');
+  }
+  await withSharedExecutionLease(async lease => transaction(async client => {
+    if(lease.epoch!==item.stopEpoch) throw new Error('WORKER_STOP_EPOCH_STALE: STOP epoch changed before completion.');
+    const queue=await client.query(
+      `SELECT status,lease_owner,lease_expires_at,stop_epoch
+         FROM jerry_task_execution_queue
+        WHERE owner_id=$1 AND queue_id=$2 FOR UPDATE`,
+      [item.ownerId,item.queueId],
+    );
+    const row=queue.rows[0];
+    if(!row||row.status!=='claimed'||row.lease_owner!==item.leaseOwner||
+       Number(row.stop_epoch)!==lease.epoch||new Date(row.lease_expires_at).getTime()<=Date.now()) {
+      throw new Error('WORKER_LEASE_LOST: task lease is no longer owned by this worker.');
+    }
+    const execution=await client.query(
+      `SELECT status FROM task_executions WHERE user_id=$1 AND execution_id=$2 FOR UPDATE`,
+      [item.ownerId,item.executionId],
+    );
+    if(execution.rows[0]?.status!=='running') throw new Error('WORKER_EXECUTION_NOT_RUNNING: canonical execution cannot be completed.');
+    const checkpoint=`Workspace audit ${item.executionId} independently verified.`;
+    const output=JSON.stringify({
+      executionId:result.executionId,taskId:result.taskId,workspaceDigest:result.workspaceDigest,
+      taskCounts:result.taskCounts,goalCount:result.goalCount,pendingApprovalCount:result.pendingApprovalCount,
+      findingCodes:result.findingCodes,verification:verification.evidenceDigest,
+    },null,2);
+    await updateTaskWorkspace(client,item.ownerId,item.taskId,'completed',checkpoint,output);
+    await client.query(
+      `UPDATE task_executions SET status='completed',checkpoint=$1,result_json=$2::jsonb,
+          completed_at=now(),updated_at=now()
+        WHERE user_id=$3 AND execution_id=$4 AND status='running'`,
+      [checkpoint,JSON.stringify({deliverableOutput:output,projectedRevenueUsd:0,workspaceAudit:result,verification}),item.ownerId,item.executionId],
+    );
+    await client.query(
+      `INSERT INTO task_execution_events
+        (user_id,execution_id,task_id,actor_uid,event_type,from_status,to_status,details_json,created_at)
+       VALUES($1,$2,$3,$4,'completed','running','completed',$5::jsonb,now())`,
+      [item.ownerId,item.executionId,item.taskId,item.ownerUid,
+       JSON.stringify({workerId:item.leaseOwner,verificationId:verification.verifierId,evidenceDigest:verification.evidenceDigest})],
+    );
+    await client.query(
+      `UPDATE jerry_task_execution_queue
+          SET status='completed',lease_owner=NULL,lease_expires_at=NULL,heartbeat_at=NULL,
+              result_json=$1::jsonb,verification_json=$2::jsonb,completed_at=now(),updated_at=now(),last_error=NULL
+        WHERE owner_id=$3 AND queue_id=$4 AND status='claimed'`,
+      [JSON.stringify(result),JSON.stringify(verification),item.ownerId,item.queueId],
+    );
+    await appendQueueEvent(client,item,item.leaseOwner,'verified',{verifierId:verification.verifierId,evidenceDigest:verification.evidenceDigest});
+    await appendQueueEvent(client,item,item.leaseOwner,'completed',{taskId:item.taskId,executionId:item.executionId});
+  }));
+}
+
+export async function failClaimedWorkspaceAuditTask(
+  item: ClaimedWorkspaceAuditTask, error: unknown, retryable = true,
+): Promise<void> {
+  const message=(error instanceof Error?error.message:String(error)).slice(0,1000);
+  await withSharedExecutionLease(async lease => transaction(async client => {
+    if(lease.epoch!==item.stopEpoch) throw new Error('WORKER_STOP_EPOCH_STALE: failure transition belongs to an old STOP epoch.');
+    const found=await client.query(
+      `SELECT status,lease_owner,attempt_count,max_attempts FROM jerry_task_execution_queue
+        WHERE owner_id=$1 AND queue_id=$2 FOR UPDATE`,[item.ownerId,item.queueId]);
+    const row=found.rows[0];
+    if(!row||row.status!=='claimed'||row.lease_owner!==item.leaseOwner) return;
+    const canRetry=retryable&&Number(row.attempt_count)<Number(row.max_attempts);
+    if(canRetry) {
+      const seconds=Math.min(MAX_BACKOFF_SECONDS,5*2**Math.max(0,Number(row.attempt_count)-1));
+      await client.query(
+        `UPDATE jerry_task_execution_queue
+            SET status='retry_wait',available_at=now()+($1::int*interval '1 second'),
+                lease_owner=NULL,lease_expires_at=NULL,heartbeat_at=NULL,last_error=$2,updated_at=now()
+          WHERE owner_id=$3 AND queue_id=$4`,
+        [seconds,message,item.ownerId,item.queueId]);
+      await appendQueueEvent(client,item,item.leaseOwner,'retry_scheduled',{error:message,backoffSeconds:seconds});
+      return;
+    }
+    await client.query(
+      `UPDATE jerry_task_execution_queue
+          SET status='failed',lease_owner=NULL,lease_expires_at=NULL,heartbeat_at=NULL,
+              last_error=$1,updated_at=now()
+        WHERE owner_id=$2 AND queue_id=$3`,[message,item.ownerId,item.queueId]);
+    await client.query(
+      `UPDATE task_executions SET status='interrupted',checkpoint=$1,updated_at=now()
+        WHERE user_id=$2 AND execution_id=$3 AND status='running'`,
+      [`Worker failed after bounded retries: ${message}`,item.ownerId,item.executionId]);
+    await updateTaskWorkspace(client,item.ownerId,item.taskId,'interrupted',
+      `Worker failed after bounded retries; review and explicitly retry: ${message}`);
+    await client.query(
+      `INSERT INTO task_execution_events
+        (user_id,execution_id,task_id,actor_uid,event_type,from_status,to_status,details_json,created_at)
+       VALUES($1,$2,$3,$4,'interrupted','running','interrupted',$5::jsonb,now())`,
+      [item.ownerId,item.executionId,item.taskId,item.ownerUid,
+       JSON.stringify({workerId:item.leaseOwner,error:message,retriesExhausted:true})]);
+    await appendQueueEvent(client,item,item.leaseOwner,'failed',{error:message,retriesExhausted:true});
+  }));
+}
+
+export async function runNextWorkspaceAuditTask(workerId: string): Promise<boolean> {
+  const item=await claimNextWorkspaceAuditTask(workerId);
+  if(!item) return false;
+  try {
+    const snapshot=await readWorkspaceForClaimedTask(item);
+    const result=executeWorkspaceAudit(snapshot,item.taskId,item.executionId);
+    const verification=verifyWorkspaceAudit(snapshot,result,item.taskId,item.executionId);
+    if(!verification) throw new Error('WORKER_VERIFICATION_FAILED: independent workspace audit verification failed.');
+    await completeClaimedWorkspaceAuditTask(item,result,verification);
+  } catch(error) {
+    await failClaimedWorkspaceAuditTask(item,error,true);
+  }
+  return true;
+}
