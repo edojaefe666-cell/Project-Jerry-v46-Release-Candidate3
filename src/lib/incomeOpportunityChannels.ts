@@ -136,6 +136,7 @@ export function assessIncomeOpportunity(
     reasons.push('The opportunity requires a country or location the applicant does not satisfy.');
   }
   if (candidate.sourceTrust !== 'official') verificationRequired.push('Verify the listing against the official buyer, employer, programme or provider source.');
+  if (candidate.upfrontFeeUsd == null) verificationRequired.push('Verify that no application, onboarding, deposit or participation fee is required.');
   if (!candidate.payoutTermsKnown) verificationRequired.push('Verify payout method, thresholds, currency, fees and payment timing.');
   if (!candidate.buyerOrProvider?.trim()) verificationRequired.push('Identify and verify the actual buyer, employer or programme operator.');
   if (candidate.estimatedGrossUsd == null) verificationRequired.push('Establish a source-supported gross compensation or benefit estimate.');
@@ -163,7 +164,7 @@ export function assessIncomeOpportunity(
   if (allowed.includes('worldwide') || allowed.includes(country)) score += 15;
   if (estimatedNetUsd != null && estimatedNetUsd > 0) score += 15;
   if (candidate.deadlineAt && Date.parse(candidate.deadlineAt) >= (options.now ?? new Date()).getTime()) score += 5;
-  if (candidate.upfrontFeeUsd === 0 || candidate.upfrontFeeUsd == null) score += 10;
+  if (candidate.upfrontFeeUsd === 0) score += 10;
   score = Math.min(100, score);
 
   if (reasons.length) {
