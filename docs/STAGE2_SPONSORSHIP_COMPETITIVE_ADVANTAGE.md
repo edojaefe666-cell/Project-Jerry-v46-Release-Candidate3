@@ -135,4 +135,16 @@ The fit form requires an explicit owner attestation that the linked programme pa
 
 New opportunity records always begin as `discovered` with eligibility `unknown`; adding a record does not prove programme eligibility or source authenticity. Owner approval records an internal review decision only. No endpoint in this workspace submits applications, accepts terms, creates sponsor commitments or spends funds.
 
-Remaining gaps include trusted independent source verification, automatic official-source discovery and evidence ingestion, end-to-end tests of the UI-to-API proposal workflow, and a separately controlled owner-authorized external submission process. No live sponsor application, award, pledge or receipt is claimed.
+## Pinned official-source page capture
+
+The workspace now includes a server-side source capture path:
+- `src/lib/primarySourceFetch.ts` validates HTTPS/port/credentials/hostnames, resolves every DNS answer and rejects unsafe or special-use addresses, manually follows at most two redirects with fresh DNS validation, and accepts only bounded HTML/plain-text/XHTML responses.
+- The concrete Node HTTPS transport pins the socket lookup to a validated address, retains the original hostname for TLS SNI/Host, requires certificate verification and enforces the byte cap while streaming. An ordinary unpinned fetch is not accepted.
+- `JERRY_SPONSOR_OFFICIAL_SOURCE_DOMAINS` is a comma-separated owner-configured allowlist of official sponsor domains. It defaults to empty; source verification fails closed until domains are explicitly configured. Subdomains are accepted only beneath an exact configured root.
+- The owner-only `POST /api/gsc/sponsorship/opportunities/:opportunityId/verify-source` endpoint fetches the recorded source, matches sponsor and programme names against the page text, computes a SHA-256 digest and appends the verification snapshot to immutable review history. The Business Lab exposes this action.
+- A successful result means only that a TLS-authenticated page was fetched from an owner-approved domain and the sponsor/programme strings matched. It does not independently prove legal ownership of the domain, current eligibility, funding terms, fees, award probability, or any claim in the page. Those flags remain explicitly false / `not_performed`.
+- The fetched page body is not stored; the immutable event retains its URL, timestamp, content type, digest, match flags and redirect count. Re-fetch when terms may have changed.
+
+The retrieval and sponsor-page verification modules have dedicated tests for unsafe URLs/DNS, mixed public/private DNS answers, redirect validation, response limits, allowlist matching and non-upgrading of eligibility/award claims. CI is still required to establish that these tests and the UI/API integration pass.
+
+Remaining gaps include automatic discovery and ingestion of official sponsor programmes, structured claim-level extraction and evidence checks for eligibility/fees/deadlines, end-to-end tests of the UI-to-API proposal workflow, and a separately controlled owner-authorized external submission process. No live sponsor application, award, pledge or receipt is claimed.
