@@ -76,6 +76,14 @@ Jerry may autonomously research public opportunities, verify official terms, ran
 
 A sponsorship award or pledge is a receivable/projection, not cash. Cash is recognized only after actual receipt, settlement, reconciliation and journal posting in the canonical ledger. No duplicate sponsorship ledger is permitted.
 
+## Executed agreement verification and fulfilment binding
+
+Migration `0077_sponsorship_agreement_verified_event.sql` adds an immutable `agreement_verified` event and a unique agreement-evidence fingerprint per opportunity. `verifySponsorshipAgreement` defines a server-side adapter contract that must independently retrieve and validate an executed agreement, counterparty identity, currency, amount cap, document digest, verifier and provider proof. `recordVerifiedSponsorshipAgreement` persists the resulting evidence with revenue recognition and journal posting explicitly disabled.
+
+Fulfilment persistence now requires a matching previously persisted `agreement_verified` event. It checks the exact agreement reference, matching currency and that the obligation allocation does not exceed the verified agreement amount cap before writing `fulfilment_verified`. This creates an evidence link between agreement and delivered obligation without claiming revenue has been earned.
+
+No production sponsor document verifier, digital-signature provider, sponsor API credentials, or live agreement has been configured. Adapter interfaces and test fixtures are not production verification. The existing caller-supplied revenue-recognition snapshots remain untrusted; no revenue-recognition journal posting is authorized.
+
 ## Persisted sponsorship fulfilment verification events
 
 Migration `0076_sponsorship_fulfilment_verified_event.sql` adds the `fulfilment_verified` event type to the append-only sponsorship review history. The store function `recordVerifiedSponsorshipFulfilment` invokes a server-instantiated adapter, checks the owner and opportunity scope, and persists the verifier identity, adapter identity, provider proof reference, evidence fingerprint and verification timestamp in an immutable event. Replays with the same evidence fingerprint return the existing event.
