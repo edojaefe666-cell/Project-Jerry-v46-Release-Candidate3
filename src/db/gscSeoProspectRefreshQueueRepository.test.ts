@@ -1,0 +1,86 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { PostgresGscSeoProspectRefreshQueue } from './gscSeoProspectRefreshQueueRepository.ts';
+
+function fakePool(handler?: (sql:string,values?:unknown[])=>unknown[]) {
+  const calls:{sql:string;values?:unknown[]}[]=[];
+  const client={
+    async query<Row=Record<string,unknown>>(sql:string,values?:unknown[]) {
+      calls.push({sql,values});
+      const rows=(handler?.(sql,values) ?? []) as Row[];
+      return {rows,rowCount:rows.length};
+    },
+    release() {}
+  };
+  return {pool:{async connect(){return client;}},calls};
+}
+const base={prospectId:'prospect-1',approvalId:'approval_123456',canonicalUrl:'https://example.com/pricing',idempotencyKey:'refresh-key-0001'};
+
+test('enqueue is owner-scoped, stores a request hash and emits an audit event',async()=>{
+  const h=fakePool((sql)=>sql.includes('RETURNING job_id,status')?[{job_id:'job-1',status:'queued'}]:[]);
+  const q=new PostgresGscSeoProspectRefreshQueue(h.pool,'owner-1');
+  const result=await q.enqueue(base);
+  assert.deepEqual(result,{jobId:'job-1',status:'queued',created:true});
+  assert.match(h.calls[0].sql,/owner_uid,idempotency_key,request_hash/);
+  assert.equal(h.calls[0].values?.[1],'owner-1');
+  assert.match(h.calls[1].sql,/event_type,details/);
+});
+
+test('enqueue returns existing job for same key and request but rejects changed request hash',async()=>{
+  const same=fakePool(sql=>sql.includes('RETURNING job_id,status')?[]:[{job_id:'job-existing',status:'retry_wait',request_hash:sql.includes('SELECT')?'': ''}]);
+  const q=new PostgresGscSeoProspectRefreshQueue(same.pool,'owner-1');
+  const hashCall=await q.enqueue(base).catch(e=>e);
+  assert.ok(hashCall instanceof Error);
+  const hash=(same.calls[0].values?.[6]) as string;
+  const replay=fakePool(sql=>sql.includes('RETURNING job_id,status')?[]:[{job_id:'job-existing',status:'retry_wait',request_hash:hash}]);
+  const result=await new PostgresGscSeoProspectRefreshQueue(replay.pool,'owner-1').enqueue(base);
+  assert.deepEqual(result,{jobId:'job-existing',status:'retry_wait',created:false});
+  await assert.rejects(()=>new PostgresGscSeoProspectRefreshQueue(replay.pool,'owner-1').enqueue({...base,canonicalUrl:'https://example.com/other'}),/IDEMPOTENCY_CONFLICT/);
+});
+
+test('claim uses owner-scoped SKIP LOCKED selection and increments bounded attempts',async()=>{
+  const row={job_id:'job-1',owner_uid:'owner-1',prospect_id:'prospect-1',approval_id:'approval_123456',
+    canonical_url:base.canonicalUrl,request_hash:'a'.repeat(64),attempt_count:1,max_attempts:3,lease_owner:'worker-1'};
+  const h=fakePool(sql=>sql.includes('RETURNING *')?[row]:sql.includes('SELECT * FROM jerry_gsc_seo_prospect_refresh_jobs')?[{...row,status:'queued'}]:[]);
+  const q=new PostgresGscSeoProspectRefreshQueue(h.pool,'owner-1');
+  const claimed=await q.claimNext('worker-1');
+  assert.equal(claimed?.jobId,'job-1');
+  assert.equal(claimed?.attemptCount,1);
+  assert.ok(h.calls.some(x=>/FOR UPDATE SKIP LOCKED/.test(x.sql)));
+  assert.ok(h.calls.every(x=>!x.values || !x.values.includes('other-owner')));
+});
+
+test('heartbeat and retry transitions are fenced by owner, worker, attempt and lease',async()=>{
+  const h=fakePool(sql=>sql.includes('RETURNING job_id')?[{job_id:'job-1'}]:sql.includes('SELECT attempt_count,max_attempts')?[{attempt_count:1,max_attempts:3}]:[]);
+  const q=new PostgresGscSeoProspectRefreshQueue(h.pool,'owner-1');
+  const item={jobId:'job-1',ownerUid:'owner-1',prospectId:'prospect-1',approvalId:'approval_123456',
+    canonicalUrl:base.canonicalUrl,requestHash:'a'.repeat(64),attemptCount:1,maxAttempts:3,leaseOwner:'worker-1'};
+  assert.equal(await q.heartbeat(item),true);
+  assert.equal(await q.fail(item,new Error('temporary network failure')),'retry_wait');
+  assert.ok(h.calls.some(x=>/available_at=now\(\)/.test(x.sql)));
+  assert.ok(h.calls.some(x=>/attempt_count=\$4 AND lease_expires_at>now\(\)/.test(x.sql)));
+});
+
+test('completion refuses evidence that does not match independently read-back prospect',async()=>{
+  const h=fakePool(sql=>sql.includes('SELECT attempt_count FROM')?[{attempt_count:1}]:[]);
+  const q=new PostgresGscSeoProspectRefreshQueue(h.pool,'owner-1');
+  const item={jobId:'job-1',ownerUid:'owner-1',prospectId:'prospect-1',approvalId:'approval_123456',
+    canonicalUrl:base.canonicalUrl,requestHash:'a'.repeat(64),attemptCount:1,maxAttempts:3,leaseOwner:'worker-1'};
+  const evidence={requestedUrl:base.canonicalUrl,retrievedUrl:base.canonicalUrl,httpStatus:200 as const,
+    observedAt:'2026-12-21T12:00:00.000Z',bytesReceived:64,contentSha256:'a'.repeat(64),
+    extractedSummary:'Pricing and plans for growing teams.',redirectsFollowed:0};
+  const verified={id:'prospect-1',sourceType:'public_web',sourceReference:'https://example.com/other',
+    sourceObservedAt:evidence.observedAt,evidenceSummary:'a'.repeat(64),stage:'researched',
+    contactPermissionStatus:'unknown',suppressed:false};
+  await assert.rejects(()=>q.complete(item,evidence,verified),/RETRIEVAL_EVIDENCE_VERIFICATION_FAILED/);
+  assert.equal(h.calls.length,0);
+});
+
+test('invalid URLs, idempotency keys and retry limits fail before database access',async()=>{
+  const h=fakePool();
+  const q=new PostgresGscSeoProspectRefreshQueue(h.pool,'owner-1');
+  await assert.rejects(()=>q.enqueue({...base,canonicalUrl:'http://example.com'}));
+  await assert.rejects(()=>q.enqueue({...base,idempotencyKey:'x'}));
+  await assert.rejects(()=>q.enqueue({...base,maxAttempts:9}));
+  assert.equal(h.calls.length,0);
+});
