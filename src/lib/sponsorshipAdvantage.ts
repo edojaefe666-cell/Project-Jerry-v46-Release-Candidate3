@@ -4,6 +4,7 @@ export interface SponsorshipResearchBrief {
   marketOrder: SponsorshipMarket[];
   searchQuery: string;
   sponsorFitCriteria: string[];
+  sponsorshipModelPatterns: string[];
   defensiblePositioning: string[];
   sponsorValueExchanges: string[];
   evidenceRequired: string[];
@@ -36,6 +37,14 @@ export function buildSponsorshipResearchBrief(interests: string[]): SponsorshipR
     'The commercial model can create measurable sponsor pilots around workflow automation, small-business productivity and developer productivity.',
     'Jerry follows a zero-operating-budget, organic-first approach unless the owner explicitly approves expenditure.',
     'Android, iOS, Windows and macOS are platform goals; do not claim all four are production-ready without platform-specific test evidence.',
+  ];
+
+  const sponsorshipModelPatterns = [
+    'Open-source and developer ecosystem sponsorships: demonstrate adoption, maintainer capacity, roadmap transparency and a credible long-term maintenance plan.',
+    'Corporate accelerator and innovation pilots: start with a sponsor-owned business problem, a bounded pilot, named success measures and a clear decision point for expansion.',
+    'Community and event sponsorships: define the audience, sponsor visibility, deliverables, proof of delivery and post-activity reporting before asking for support.',
+    'Cloud and technology-credit programmes: show a specific technical workload, realistic usage forecast, security controls and a plan to convert credits into measurable product progress.',
+    'Research and challenge grants: align the proposal to the published challenge, define measurable outcomes, milestones, risks and an evidence-based final report.',
   ];
 
   const sponsorValueExchanges = [
