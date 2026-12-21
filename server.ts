@@ -50,7 +50,7 @@ import { db, pool } from './src/db/index.ts';
 import { listAvailableOwnerWorkforceAgents, listVerifiedOwnerCapabilityKeys, listVerifiedOwnerCapabilityEvidence, listOwnerWorkforceAgents, registerOwnerScopedAgent } from './src/db/workforceRegistryStore.ts';
 import { activateOwnerWorkforceAgent, revokeOwnerWorkforceAgent } from './src/db/workforceActivationStore.ts';
 import { getOwnerTaskExecutionStatus } from './src/db/autonomousTaskWorkerStore.ts';
-import { EngineeringControlPlane, type AgentRole, type ProjectKind, type WorkStatus } from './src/lib/engineeringControlPlane.ts';
+import { EngineeringControlPlane, type AgentRole, type ProjectKind } from './src/lib/engineeringControlPlane.ts';
 import { readSharedExecutionControl, updateSharedExecutionControl, withSharedExecutionLease } from './src/db/executionControl.ts';
 import { ensureWalletTransactionJournaled } from './src/db/walletJournal.ts';
 import { drainWalletJournalOutbox } from './src/db/walletJournalOutbox.ts';
@@ -3413,6 +3413,137 @@ const deviceApprovalRateLimit = createSharedOwnerRateLimiter('device-approval', 
       console.error('Internal server error:', error);
       res.status(500).json({ error: 'Internal server error.' });
     }
+  });
+
+
+  // Owner-scoped isolated engineering workspaces. These APIs never target production.
+  const withOwnerEngineering = async <T>(ownerUid: string, action: (control: EngineeringControlPlane) => T | Promise<T>): Promise<T> => {
+    const control = new EngineeringControlPlane(undefined, undefined, ownerUid);
+    try { return await action(control); } finally { control.close(); }
+  };
+  const sendEngineeringError = (res: express.Response, error: unknown): void => {
+    const message = error instanceof Error ? error.message : 'Engineering workspace operation failed.';
+    const notFound = /not found|integrity check failed|target file does not exist/i.test(message);
+    const invalid = /invalid|must be|required|supports only|allowlist|exceeds|unsupported/i.test(message);
+    res.status(notFound ? 404 : invalid ? 400 : 500).json({
+      error: notFound || invalid ? message : 'Engineering workspace operation failed.',
+    });
+  };
+
+  app.get('/api/jerry/engineering/projects', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const projects = await withOwnerEngineering(req.user!.uid, control => control.listProjects());
+      res.json({ projects });
+    } catch (error) { sendEngineeringError(res, error); }
+  });
+
+  app.post('/api/jerry/engineering/projects', requireAuth, requireExecutionEnabled, async (req: AuthRequest, res) => {
+    const body = req.body as Record<string, unknown>;
+    if (typeof body?.name !== 'string' || typeof body?.description !== 'string' ||
+        (body.kind !== 'new' && body.kind !== 'existing')) {
+      res.status(400).json({ error: 'Project name, description and a supported project kind are required.' });
+      return;
+    }
+    try {
+      const project = await withSharedExecutionLease(() => withOwnerEngineering(req.user!.uid, control =>
+        control.createProject({ name: body.name as string, description: body.description as string, kind: body.kind as ProjectKind })
+      ));
+      res.status(201).json({ project });
+    } catch (error) { sendEngineeringError(res, error); }
+  });
+
+  app.get('/api/jerry/engineering/projects/:projectId', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const project = await withOwnerEngineering(req.user!.uid, control => control.getProject(req.params.projectId));
+      if (!project) { res.status(404).json({ error: 'Engineering project not found.' }); return; }
+      res.json({ project });
+    } catch (error) { sendEngineeringError(res, error); }
+  });
+
+  app.get('/api/jerry/engineering/projects/:projectId/files', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const files = await withOwnerEngineering(req.user!.uid, control => control.listFiles(req.params.projectId));
+      res.json({ files });
+    } catch (error) { sendEngineeringError(res, error); }
+  });
+
+  app.get('/api/jerry/engineering/projects/:projectId/file', requireAuth, async (req: AuthRequest, res) => {
+    const relativePath = typeof req.query.path === 'string' ? req.query.path : '';
+    if (!relativePath) { res.status(400).json({ error: 'A workspace-relative file path is required.' }); return; }
+    try {
+      const file = await withOwnerEngineering(req.user!.uid, control => control.readFile(req.params.projectId, relativePath));
+      res.json({ file });
+    } catch (error) { sendEngineeringError(res, error); }
+  });
+
+  app.put('/api/jerry/engineering/projects/:projectId/file', requireAuth, requireExecutionEnabled, async (req: AuthRequest, res) => {
+    const body = req.body as Record<string, unknown>;
+    if (typeof body?.path !== 'string' || typeof body?.content !== 'string' || Buffer.byteLength(body.content, 'utf8') > 512 * 1024) {
+      res.status(400).json({ error: 'A workspace-relative path and text content up to 512 KB are required.' });
+      return;
+    }
+    try {
+      const file = await withSharedExecutionLease(() => withOwnerEngineering(req.user!.uid, control =>
+        control.writeFile(req.params.projectId, body.path as string, body.content as string)
+      ));
+      res.json({ file });
+    } catch (error) { sendEngineeringError(res, error); }
+  });
+
+  app.get('/api/jerry/engineering/projects/:projectId/work-items', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const workItems = await withOwnerEngineering(req.user!.uid, control => control.listWorkItems(req.params.projectId));
+      res.json({ workItems });
+    } catch (error) { sendEngineeringError(res, error); }
+  });
+
+  app.post('/api/jerry/engineering/projects/:projectId/work-items', requireAuth, requireExecutionEnabled, async (req: AuthRequest, res) => {
+    const body = req.body as Record<string, unknown>;
+    if (typeof body?.title !== 'string' || typeof body?.description !== 'string' || typeof body?.agentRole !== 'string') {
+      res.status(400).json({ error: 'Work-item title, description and specialist role are required.' });
+      return;
+    }
+    try {
+      const workItem = await withSharedExecutionLease(() => withOwnerEngineering(req.user!.uid, control =>
+        control.createWorkItem(req.params.projectId, {
+          title: body.title as string,
+          description: body.description as string,
+          agentRole: body.agentRole as AgentRole,
+          approvalRequired: body.approvalRequired === true,
+        })
+      ));
+      res.status(201).json({ workItem });
+    } catch (error) { sendEngineeringError(res, error); }
+  });
+
+  app.post('/api/jerry/engineering/projects/:projectId/checkpoints', requireAuth, requireExecutionEnabled, async (req: AuthRequest, res) => {
+    const label = typeof req.body?.label === 'string' ? req.body.label : '';
+    if (!label) { res.status(400).json({ error: 'A checkpoint label is required.' }); return; }
+    try {
+      const checkpoint = await withSharedExecutionLease(() => withOwnerEngineering(req.user!.uid, control =>
+        control.createCheckpoint(req.params.projectId, label)
+      ));
+      res.status(201).json({ checkpoint });
+    } catch (error) { sendEngineeringError(res, error); }
+  });
+
+  app.post('/api/jerry/engineering/projects/:projectId/tools', requireAuth, requireExecutionEnabled, async (req: AuthRequest, res) => {
+    const tool = typeof req.body?.tool === 'string' ? req.body.tool : '';
+    const targetFile = typeof req.body?.targetFile === 'string' ? req.body.targetFile : undefined;
+    if (!tool) { res.status(400).json({ error: 'A safe allowlisted tool name is required.' }); return; }
+    try {
+      const result = await withSharedExecutionLease(() => withOwnerEngineering(req.user!.uid, control =>
+        control.runTool(req.params.projectId, tool, targetFile)
+      ));
+      res.json({ result });
+    } catch (error) { sendEngineeringError(res, error); }
+  });
+
+  app.get('/api/jerry/engineering/projects/:projectId/audit', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const events = await withOwnerEngineering(req.user!.uid, control => control.listAudit(req.params.projectId));
+      res.json({ events });
+    } catch (error) { sendEngineeringError(res, error); }
   });
 
   app.post('/api/jerry/chat', requireAuth, requireExecutionEnabled, chatRateLimit, async (req: AuthRequest, res) => {
