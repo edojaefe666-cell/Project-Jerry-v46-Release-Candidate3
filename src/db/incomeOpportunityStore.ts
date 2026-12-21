@@ -88,7 +88,8 @@ export async function appendIncomeOpportunitySourceCapture(input: {
   const uid = requireOwner(input.uid);
   const capture = input.capture;
   if (!/^[a-f0-9]{64}$/.test(capture.contentSha256) ||
-      capture.sourceTrust !== 'unknown' || capture.claimVerification !== 'not_performed') {
+      capture.sourceTrust !== 'unknown' || capture.claimVerification !== 'not_performed' ||
+      capture.claims?.sourceContentSha256 !== capture.contentSha256) {
     throw new Error('Only a bounded, explicitly unverified official-source capture can be persisted.');
   }
   const capturedAt = new Date(capture.fetchedAt);
