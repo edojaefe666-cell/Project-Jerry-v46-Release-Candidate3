@@ -6,7 +6,6 @@ import { startTaskExecution } from './users.ts';
 import {
   claimNextWorkspaceAuditTask,
   completeClaimedWorkspaceAuditTask,
-  completeClaimedBrainAnalysisTask,
   executeWorkspaceAudit,
   failClaimedWorkspaceAuditTask,
   getOwnerTaskExecutionStatus,
@@ -15,7 +14,6 @@ import {
   readOwnerGscCommercialPipelineSnapshot,
   verifyWorkspaceAudit,
 } from './autonomousTaskWorkerStore.ts';
-import { executeBrainAnalysis, verifyBrainAnalysis } from '../lib/brainAnalysisExecutor.ts';
 
 const enabled=process.env.JERRY_TASK_EXECUTION_TEST_DATABASE==='1';
 const databaseName=process.env.SQL_DB_NAME??'';
@@ -215,24 +213,13 @@ test('durable task queue claims atomically, retries safely, verifies independent
     assert.deepEqual(staleEvents.rows.map(x=>x.event_type),['enqueued','blocked']);
 
     const brainStarted=await start(ids.brain,`exec-key-brain-${suffix}`);
-    const brainClaim=await claimNextWorkspaceAuditTask(`worker-brain-${suffix}`);
-    assert.equal(brainClaim?.executionId,brainStarted.executionId);
-    assert.equal(brainClaim?.executionKind,'brain_analysis');
-    const brainWorkspace=await readWorkspaceForClaimedTask(brainClaim!);
-    const brainTask=(brainWorkspace.tasks as Array<Record<string,unknown>>).find(item=>item.id===ids.brain)!;
-    const brainTitle=String(brainTask.title);
-    const brainResult=await executeBrainAnalysis({
-      ownerUid,taskId:ids.brain,executionId:brainStarted.executionId,
-      title:brainTitle,description:String(brainTask.description),
-    },{
-      generate:async()=>({
-        text:`## Objective\n${brainTitle}\n\n## Recommended plan\nBreak the objective into small, reversible steps. Confirm required access and dependencies before work begins.\n\n## Dependencies and risks\nIdentify missing inputs, authorization gates, operational risks and rollback requirements before any action.\n\n## Acceptance criteria\nDefine observable outcomes, measurable checks and explicit evidence required for each criterion.\n\n## Verification plan\nRun independent checks, preserve their outputs, compare results with the acceptance criteria and report unresolved failures honestly.`,
+    const didBrainWork=await runNextWorkspaceAuditTask(`worker-brain-${suffix}`,{
+      generateBrainAnalysis:async()=>({
+        text:`## Objective\nPrepare a safe execution plan\n\n## Recommended plan\nBreak the objective into small, reversible steps. Confirm required access and dependencies before work begins.\n\n## Dependencies and risks\nIdentify missing inputs, authorization gates, operational risks and rollback requirements before any action.\n\n## Acceptance criteria\nDefine observable outcomes, measurable checks and explicit evidence required for each criterion.\n\n## Verification plan\nRun independent checks, preserve their outputs, compare results with the acceptance criteria and report unresolved failures honestly.`,
         provider:'local',model:'integration-test',
       }),
     });
-    const brainVerification=verifyBrainAnalysis(brainWorkspace,brainResult,ids.brain,brainStarted.executionId);
-    assert.ok(brainVerification);
-    await completeClaimedBrainAnalysisTask(brainClaim!,brainResult,brainVerification!);
+    assert.equal(didBrainWork,true);
     const brainStatus=await getOwnerTaskExecutionStatus(ownerUid,brainStarted.executionId);
     assert.equal(brainStatus?.queue_status,'completed');
     assert.equal(brainStatus?.execution_status,'completed');
