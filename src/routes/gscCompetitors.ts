@@ -93,6 +93,44 @@ export function createGscCompetitorRouter(dependencies: GscCompetitorRouterDepen
     }
   });
 
+  // Customer-facing acknowledgement page. The credential stays in the URL fragment and is never sent in the GET request.
+  router.get('/commerce/customer-acceptance/page', (_request: Request, response: Response): void => {
+    response.setHeader('Cache-Control', 'no-store, max-age=0');
+    response.setHeader('Pragma', 'no-cache');
+    response.type('html').send(`<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer"><title>Confirm delivery — Jerry</title>
+<style>body{font:16px system-ui,sans-serif;max-width:38rem;margin:12vh auto;padding:1.5rem;line-height:1.5;color:#18212f}main{border:1px solid #d5dbe5;border-radius:14px;padding:1.5rem}button{padding:.8rem 1rem;border:0;border-radius:8px;background:#18212f;color:white;font:inherit}button:disabled{opacity:.5}#status{margin-top:1rem}</style></head>
+<body><main><h1>Confirm delivery</h1><p>Please confirm that you received the deliverable associated with this order.</p>
+<button id="accept" type="button" disabled>Confirm that I received it</button><p id="status" role="status">Checking your secure acceptance link…</p></main>
+<script>
+(() => {
+  const token = new URLSearchParams(location.hash.slice(1)).get('token');
+  const button = document.getElementById('accept');
+  const status = document.getElementById('status');
+  if (!token || token.length < 32 || token.length > 128) { status.textContent = 'This acceptance link is missing or invalid. Contact the sender for a new link.'; return; }
+  button.disabled = false;
+  button.addEventListener('click', async () => {
+    button.disabled = true; status.textContent = 'Recording your confirmation…';
+    try {
+      const response = await fetch('/api/gsc/commerce/customer-acceptance/accept', {
+        method: 'POST', headers: {'content-type':'application/json'},
+        body: JSON.stringify({token, accepted:true})
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'Confirmation could not be recorded.');
+      status.textContent = 'Thank you. Your delivery confirmation has been recorded.';
+      button.hidden = true;
+      history.replaceState(null, '', location.pathname);
+    } catch (error) {
+      status.textContent = error instanceof Error ? error.message : 'Confirmation could not be recorded.';
+      button.disabled = false;
+    }
+  });
+})();
+</script></body></html>`);
+  });
+
   // Public, single-use customer capability endpoint. The bearer token is hashed and consumed atomically.
   router.post('/commerce/customer-acceptance/accept', async (request: Request, response: Response): Promise<void> => {
     const body = request.body as { token?: unknown; accepted?: unknown; note?: unknown } | null;
@@ -457,7 +495,7 @@ export function createGscCompetitorRouter(dependencies: GscCompetitorRouterDepen
       });
       // The raw bearer token is returned once. Do not log it or send it to the customer.
       response.status(201).json({
-        acceptance: issued, sharePath: '/customer-acceptance?token=' + encodeURIComponent(issued.token),
+        acceptance: issued, sharePath: '/api/gsc/commerce/customer-acceptance/page#token=' + encodeURIComponent(issued.token),
         customerContacted: false, messageSent: false,
       });
     } catch (error) {
