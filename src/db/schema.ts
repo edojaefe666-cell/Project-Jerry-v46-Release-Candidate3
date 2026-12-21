@@ -134,10 +134,10 @@ export const jerryTaskExecutionQueue = pgTable('jerry_task_execution_queue', {
   ownerQueueUnique: uniqueIndex('jerry_task_queue_owner_queue_unique').on(table.ownerId, table.queueId),
   ownerTaskIdempotencyUnique: uniqueIndex('jerry_task_queue_idempotency_unique').on(table.ownerId, table.taskId, table.idempotencyKey),
   claimIndex: index('jerry_task_execution_queue_claim_idx').on(table.priority, table.availableAt, table.createdAt),
-  ownerExecutionForeignKey: foreignKey({
-    name: 'jerry_task_queue_owner_execution_fk',
-    columns: [table.ownerId, table.executionId],
-    foreignColumns: [taskExecutions.userId, taskExecutions.executionId],
+  executionForeignKey: foreignKey({
+    name: 'jerry_task_queue_execution_id_fk',
+    columns: [table.executionId],
+    foreignColumns: [taskExecutions.executionId],
   }),
 }));
 
@@ -157,10 +157,10 @@ export const jerryTaskExecutionQueueEvents = pgTable('jerry_task_execution_queue
     columns: [table.ownerId, table.queueId],
     foreignColumns: [jerryTaskExecutionQueue.ownerId, jerryTaskExecutionQueue.queueId],
   }),
-  executionForeignKey: foreignKey({
-    name: 'jerry_task_queue_events_execution_fk',
-    columns: [table.ownerId, table.executionId],
-    foreignColumns: [taskExecutions.userId, taskExecutions.executionId],
+  executionIdForeignKey: foreignKey({
+    name: 'jerry_task_queue_events_execution_id_fk',
+    columns: [table.executionId],
+    foreignColumns: [taskExecutions.executionId],
   }),
 }));
 
