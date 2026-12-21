@@ -56,23 +56,27 @@ DECLARE
   order_offer_id text;
   order_amount bigint;
   order_currency text;
+  order_status text;
+  order_terms_version text;
+  order_approval_ref text;
 BEGIN
   IF NEW.payment_order_id IS NULL THEN RETURN NEW; END IF;
-  SELECT u.uid,o.offer_id,o.amount_minor_units,o.currency
-    INTO payment_owner_uid,order_offer_id,order_amount,order_currency
+  SELECT u.uid,o.offer_id,o.amount_minor_units,o.currency,o.status,o.terms_version,o.owner_approval_ref
+    INTO payment_owner_uid,order_offer_id,order_amount,order_currency,order_status,order_terms_version,order_approval_ref
     FROM jerry_gsc_commerce_orders o
     JOIN users u ON u.uid=o.owner_uid
    WHERE o.owner_uid=NEW.owner_uid AND o.order_id=NEW.order_id;
   IF payment_owner_uid IS NULL THEN
     RAISE EXCEPTION 'Buyer checkout token owner or order could not be resolved';
   END IF;
-  IF NOT EXISTS (
+  IF order_status <> 'awaiting_payment' OR order_approval_ref IS NULL OR NOT EXISTS (
     SELECT 1 FROM payment_orders p
      WHERE p.id=NEW.payment_order_id AND p.user_id=(SELECT id FROM users WHERE uid=NEW.owner_uid)
        AND p.provider='flutterwave'
        AND p.deliverable_reference='gsc-offer:' || order_offer_id
        AND p.amount_minor_units=order_amount AND p.currency=order_currency
        AND p.metadata_json->>'offerId'=order_offer_id
+       AND p.metadata_json->>'acceptedTermsVersion'=order_terms_version
   ) THEN
     RAISE EXCEPTION 'Buyer checkout payment order does not match owner, offer, amount and currency';
   END IF;
