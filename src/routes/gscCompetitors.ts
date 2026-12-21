@@ -585,6 +585,16 @@ export function createGscCompetitorRouter(dependencies: GscCompetitorRouterDepen
     try {
       const target = validateGscSeoCrawlTarget(body.url);
       if (target.href !== body.url || target.hash) throw new Error('The refresh URL must be canonical HTTPS without a fragment.');
+      const approval = await dependencies.pool.query<{ approval_id: string }>(
+        `SELECT approval_id FROM jerry_gsc_seo_crawl_approvals
+          WHERE owner_uid=$1 AND approved_by_uid=$1 AND approval_id=$2 AND canonical_url=$3
+            AND status='active' AND approved_at<=now() AND expires_at>now()
+            AND requests_used<max_requests`,
+        [ownerUid, body.approvalId, target.href]
+      );
+      if (approval.rows.length !== 1) {
+        response.status(409).json({ error: 'An active, unexpired owner approval with remaining quota must match this exact URL before queueing.' }); return;
+      }
       const prospect = await new PostgresGscProspectRepository(dependencies.pool, ownerUid, customerEmailHmacSecret).get(body.prospectId);
       if (!prospect) { response.status(404).json({ error: 'Prospect was not found in the configured owner account.' }); return; }
       if (prospect.stage !== 'researched' || prospect.suppressed || prospect.sourceType !== 'public_web' || prospect.sourceReference !== target.href) {
