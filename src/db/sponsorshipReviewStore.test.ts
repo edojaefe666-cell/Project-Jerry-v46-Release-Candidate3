@@ -141,10 +141,13 @@ test('sponsorship proposal versions and review history are owner-scoped and appe
   assert.ok(fulfilmentEvent);
   const fulfilmentDetails = fulfilmentEvent.details_json as {
     fulfilmentEvidence:{ evidenceSha256:string; independentlyVerified:boolean };
+    agreementFingerprintSha256:string; agreementVerification:string;
     agreementVerification:string; revenueRecognitionAuthorized:boolean; journalPostingAuthorized:boolean;
   };
   assert.equal(fulfilmentDetails.fulfilmentEvidence.evidenceSha256,fulfilment.evidence.evidenceSha256);
   assert.equal(fulfilmentDetails.fulfilmentEvidence.independentlyVerified,true);
+  assert.equal(fulfilmentDetails.agreementFingerprintSha256,agreement.evidence.agreementFingerprintSha256);
+  assert.equal(fulfilmentDetails.agreementVerification,'verified_and_bound');
   assert.equal(fulfilmentDetails.agreementVerification,'not_performed');
   assert.equal(fulfilmentDetails.revenueRecognitionAuthorized,false);
   assert.equal(fulfilmentDetails.journalPostingAuthorized,false);
