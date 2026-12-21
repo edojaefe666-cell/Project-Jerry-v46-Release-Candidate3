@@ -91,6 +91,37 @@ test('sponsorship proposal versions and review history are owner-scoped and appe
   assert.equal(receiptDetails.financialEvidence.ledgerStatus,'not_posted');
   assert.equal(receiptDetails.financialEvidence.journalStatus,'not_posted');
   assert.equal(receiptDetails.financialEvidence.reconciliationStatus,'not_reconciled');
+
+  // The posting path uses the existing shared execution lease and commits its
+  // immutable receipt-to-journal link in the same PostgreSQL transaction.
+  const { updateSharedExecutionControl } = await import('./executionControl.ts');
+  await updateSharedExecutionControl({
+    stopped: false, actorUid: uid,
+    reason: 'Disposable sponsorship journal-link integration fixture enabled execution',
+  });
+  try {
+    const posted = await api.postVerifiedSponsorshipReceiptToJournal({
+      uid, opportunityId, receiptEventId: receipt.eventId,
+    });
+    const replayed = await api.postVerifiedSponsorshipReceiptToJournal({
+      uid, opportunityId, receiptEventId: receipt.eventId,
+    });
+    assert.equal(replayed.journalEntryId, posted.journalEntryId);
+    assert.equal(replayed.replayed, true);
+    const links = await api.listSponsorshipReceiptJournalLinks(uid, opportunityId);
+    assert.equal(links.length, 1);
+    assert.equal(links[0].receipt_event_id, receipt.eventId);
+    assert.equal(links[0].journal_entry_id, posted.journalEntryId);
+    assert.equal(links[0].amount_minor_units, '25000');
+    assert.equal(String(links[0].currency).trim(), 'USD');
+    assert.equal(links[0].evidence_sha256, receipt.evidenceSha256);
+    assert.equal((await api.listSponsorshipReceiptJournalLinks('different-owner', opportunityId)).length, 0);
+  } finally {
+    await updateSharedExecutionControl({
+      stopped: true, actorUid: uid,
+      reason: 'Disposable sponsorship journal-link integration fixture restored execution stop',
+    });
+  }
   await assert.rejects(
     pool.query('UPDATE jerry_sponsorship_proposal_versions SET proposal_text=$1 WHERE user_id=$2 AND opportunity_id=$3', ['tamper',user.id,opportunityId]),
     /append-only/,
