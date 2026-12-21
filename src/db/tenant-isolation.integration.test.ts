@@ -238,7 +238,7 @@ test('PostgreSQL tenant isolation: workspace, approvals, idempotency, tasks, led
     };
     await saveWorkspaceForUser(userA.uid, userA.email, changedPayloadState);
     await assert.rejects(
-      startTaskExecution(userA.uid, userA.email, taskId, `exec-${suffix}`, approvalId),
+      startTaskExecution(userA.uid, userA.email, auditTaskId, `exec-${suffix}`),
       /IDEMPOTENCY_CONFLICT/i,
       'Reusing a task key with a changed immutable payload must be rejected.',
     );
