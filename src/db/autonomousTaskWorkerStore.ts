@@ -635,6 +635,8 @@ export async function runNextWorkspaceAuditTask(
   return true;
 }
 
+export const runNextJerryTask = runNextWorkspaceAuditTask;
+
 export async function getOwnerTaskExecutionStatus(
   authenticatedOwnerUid: string, executionIdInput: string,
 ): Promise<Record<string, unknown> | null> {
