@@ -193,3 +193,21 @@ test('non-owner cannot record sponsorship recognition approval', async () => {
     assert.equal(response.status, 403);
   });
 });
+
+test('persisted recognition builder validates agreement reference before storage access', async () => {
+  await withApi(ownerAuth, async url => {
+    const response = await fetch(`${url}/api/gsc/sponsorship/opportunities/00000000-0000-4000-8000-000000000001/recognition-reviews/build`, {
+      method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({agreementReference:' '}),
+    });
+    assert.equal(response.status,400);
+  });
+});
+
+test('non-owner cannot build persisted sponsorship recognition reviews', async () => {
+  await withApi(otherAuth, async url => {
+    const response = await fetch(`${url}/api/gsc/sponsorship/opportunities/00000000-0000-4000-8000-000000000001/recognition-reviews/build`, {
+      method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({agreementReference:'agreement-123'}),
+    });
+    assert.equal(response.status,403);
+  });
+});
