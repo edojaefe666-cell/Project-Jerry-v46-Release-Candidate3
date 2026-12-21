@@ -1903,7 +1903,7 @@ export function BusinessLab({
                   <p className="text-xs text-slate-500 mt-1">Unknown facts do not qualify. Source qualification requires a successful pinned-HTTPS page capture from an owner-approved domain, sponsor/programme text match, and your confirmation that you reviewed the current terms. This is not proof of eligibility or an award.</p>
                 </div>
                 <label className="flex items-start gap-2 text-xs text-slate-600">
-                  <input type="checkbox" checked={sponsorshipOwnerReviewedCurrentTerms} disabled={!sponsorshipSourceVerification || sponsorshipSourceVerification.status !== 'domain_allowlisted_and_programme_text_matched'} onChange={e => setSponsorshipOwnerReviewedCurrentTerms(e.target.checked)} />
+                  <input type="checkbox" checked={sponsorshipOwnerReviewedCurrentTerms} disabled={!sponsorshipSourceVerification || sponsorshipSourceVerification.status !== 'domain_allowlisted_and_programme_text_matched' || sponsorshipSourceVerification.requestedUrl !== sponsorshipOpportunities.find(item => item.id === selectedSponsorshipId)?.source_url} onChange={e => setSponsorshipOwnerReviewedCurrentTerms(e.target.checked)} />
                   I reviewed the captured programme page and confirm its current terms. (Enabled only after Jerry fetches a matching page from an owner-approved domain.)
                 </label>
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
