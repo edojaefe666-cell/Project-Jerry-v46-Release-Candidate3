@@ -5,11 +5,12 @@ import { postJournalEntryInTransaction } from './journal.ts';
 import { withSharedExecutionLease } from './executionControl.ts';
 import { captureVerifiedSponsorshipSettlement } from '../lib/sponsorshipSettlementCapture.ts';
 import type { SponsorshipSettlementExpectation, SponsorshipSettlementSource } from '../lib/receiptEvidenceVerification.ts';
+import { verifySponsorshipFulfilmentClaim, type SponsorshipFulfilmentClaim, type TrustedSponsorshipFulfilmentAdapter } from '../lib/sponsorshipFulfilmentEvidence.ts';
 
 export type SponsorshipReviewEventType =
   | 'source_checked' | 'eligibility_reviewed' | 'fit_scored' | 'proposal_drafted'
   | 'owner_approved' | 'owner_rejected' | 'submission_authorized' | 'submitted'
-  | 'award_verified' | 'funds_received';
+  | 'award_verified' | 'funds_received' | 'fulfilment_verified';
 
 async function transaction<T>(work: (client: PoolClient) => Promise<T>): Promise<T> {
   const client = await createPool().connect();
@@ -84,7 +85,7 @@ export async function appendSponsorshipReviewEvent(input: {
   details?: Record<string, unknown>;
 }): Promise<string> {
   if (!input.uid.trim()) throw new Error('Authenticated owner is required.');
-  if (!input.eventType || !['source_checked','eligibility_reviewed','fit_scored','proposal_drafted','owner_approved','owner_rejected','submission_authorized','submitted','award_verified','funds_received'].includes(input.eventType)) {
+  if (!input.eventType || !['source_checked','eligibility_reviewed','fit_scored','proposal_drafted','owner_approved','owner_rejected','submission_authorized','submitted','award_verified','funds_received','fulfilment_verified'].includes(input.eventType)) {
     throw new Error('Unsupported sponsorship review event.');
   }
   if (input.proposalVersion != null && (!Number.isInteger(input.proposalVersion) || input.proposalVersion < 1)) throw new Error('Proposal version is invalid.');
@@ -540,4 +541,60 @@ export async function recordSponsorshipRecognitionOwnerDecision(input: {
     );
   });
   return { eventId, recorded:true, journalPostingAuthorized:false };
+}
+
+/**
+ * Verify fulfilment using a server-instantiated adapter, then append the exact
+ * verified evidence to owner-scoped immutable history. No client route exposes
+ * adapter injection; production callers must construct adapters from server config.
+ */
+export async function recordVerifiedSponsorshipFulfilment(input: {
+  uid: string;
+  opportunityId: string;
+  claim: SponsorshipFulfilmentClaim;
+  adapter: TrustedSponsorshipFulfilmentAdapter;
+}): Promise<{ eventId: string; evidence: Awaited<ReturnType<typeof verifySponsorshipFulfilmentClaim>>; replayed: boolean }> {
+  const uid = input.uid?.trim();
+  if (!uid) throw new Error('Authenticated owner is required.');
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(input.opportunityId)) {
+    throw new Error('A valid sponsorship opportunity ID is required.');
+  }
+  const evidence = await verifySponsorshipFulfilmentClaim(input.claim, input.adapter);
+  if (evidence.agreementReference !== input.claim.agreementReference ||
+      evidence.obligationId !== input.claim.obligationId) {
+    throw new Error('Verified fulfilment evidence does not match the submitted obligation.');
+  }
+  const evidenceJson = JSON.stringify(evidence);
+  const eventId = randomUUID();
+  return transaction(async client => {
+    const owner = await client.query('SELECT id FROM users WHERE uid=$1', [uid]);
+    if (!owner.rowCount) throw new Error('Authenticated owner was not found.');
+    const opportunity = await client.query(
+      'SELECT id FROM sponsorship_opportunities WHERE user_id=$1 AND id=$2::uuid',
+      [owner.rows[0].id,input.opportunityId],
+    );
+    if (!opportunity.rowCount) throw new Error('Sponsorship opportunity was not found for this owner.');
+    const existing = await client.query(
+      `SELECT event_id::text,details_json FROM jerry_sponsorship_review_events
+        WHERE user_id=$1 AND opportunity_id=$2::uuid AND event_type='fulfilment_verified'
+          AND details_json->'fulfilmentEvidence'->>'evidenceSha256'=$3
+        LIMIT 1`,
+      [owner.rows[0].id,input.opportunityId,evidence.evidenceSha256],
+    );
+    if (existing.rowCount) return {
+      eventId: existing.rows[0].event_id as string,
+      evidence: (existing.rows[0].details_json as { fulfilmentEvidence: typeof evidence }).fulfilmentEvidence,
+      replayed: true,
+    };
+    await client.query(
+      `INSERT INTO jerry_sponsorship_review_events
+        (event_id,user_id,opportunity_id,event_type,actor_uid,evidence_reference,details_json)
+       VALUES($1::uuid,$2,$3::uuid,'fulfilment_verified',$4,$5,$6::jsonb)`,
+      [eventId,owner.rows[0].id,input.opportunityId,uid,evidence.evidenceSha256,
+       JSON.stringify({ fulfilmentEvidence:evidence, evidenceTrustBoundary:'trusted_server_adapter_contract',
+         agreementVerification:'not_performed', revenueRecognitionAuthorized:false,
+         journalPostingAuthorized:false })],
+    );
+    return { eventId, evidence, replayed:false };
+  });
 }
