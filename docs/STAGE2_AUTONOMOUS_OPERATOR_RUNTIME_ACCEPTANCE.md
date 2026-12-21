@@ -132,3 +132,19 @@ If verification cannot be performed, report `verification_pending` or `blocked`;
 The initial dispatch-admission implementation had a mode contradiction: preparation accepted only `advisory` agents, while the later dispatch transition required `execution` agents; the original registry migration also constrained every record to `advisory`. That made the prepared-to-dispatched path impossible.
 
 The follow-up migration `0082_stage2_explicit_agent_execution_mode.sql` now permits the explicit `execution` enum while preserving `advisory` as the database default and leaving all existing records unchanged. Dispatch preparation now requires an available `execution`-mode agent, consistent with the dispatch transition and pure admission policy. This is a consistency fix only: it does not activate an agent, create an owner-approval activation flow, register an adapter, or invoke a worker. Until those controls exist and are verified, the runtime remains **NOT DISPATCH-ENABLED**.
+
+## Agent activation/revocation security gate (repository audit)
+
+A follow-up review of `src/db/workforceRegistryStore.ts` and `src/db/approvalStore.ts` confirms that the current code can register paused/advisory agents, record and verify signed capability evidence, and create/decide/reserve/consume generic owner approvals. It does **not** yet provide an agent-specific activation or revocation operation. A generic `high_impact_change` approval must not be treated as sufficient merely because it is approved or consumed.
+
+Before any agent can enter `available` + `execution` mode, the implementation must enforce all of the following as one atomic, owner-scoped database operation:
+
+- Require a verified authenticated owner identity from the server session; never accept owner UID, approval actor or verifier secret from request payload.
+- Bind the one-time `high_impact_change` approval to an exact canonical scope containing the operation (`agent_activation`), agent ID, exact capability-verification IDs, and the current STOP epoch. Reject generic, missing, stale, expired, mismatched, rejected, already-consumed or replayed approvals.
+- Lock and verify the shared STOP control in the same transaction; reject activation when STOP is active and persist the admitted epoch.
+- Re-check every selected capability record for the same owner and agent, passed outcome, current/non-revoked status, validity interval and trusted server-side HMAC. A client-supplied capability list or signature is not evidence.
+- Consume the exact approval and persist the activation record, agent mode/status transition and append-only audit event in the same transaction. A crash must roll all of these changes back together.
+- Require a distinct, owner-authenticated revocation operation that immediately prevents new dispatch, advances/fences the relevant execution epoch, and records who revoked what and why. Revocation must not depend on an agent voluntarily stopping.
+- Make dispatch admission re-check the active authorization and its capability evidence at the point of use. A stale activation record, revoked authorization, changed STOP epoch or missing audit evidence must fail closed.
+
+No agent activation is authorized by this repository audit. All existing agents must remain paused/advisory until this gate is implemented, tested and separately approved by the owner. The current runtime remains **NOT DISPATCH-ENABLED**.
