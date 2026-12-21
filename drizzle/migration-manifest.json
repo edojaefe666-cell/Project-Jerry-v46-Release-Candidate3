@@ -403,6 +403,11 @@
       "filename": "0086_gsc_prospect_qualification_assessment_history.sql",
       "sha256": "a7f0badbb990db21d9f87a537902b61bca99e3be4582ea411f98f7c914f92619",
       "provenance": "repository_snapshot"
+    },
+    {
+      "filename": "0087_gsc_seo_prospect_refresh_queue.sql",
+      "sha256": "b1bd02ef513e2c836f3a7f22f9156fe0d17ca7b426dc5454042624953305a8b7",
+      "provenance": "repository_snapshot"
     }
   ]
 }
