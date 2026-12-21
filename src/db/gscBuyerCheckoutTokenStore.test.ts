@@ -34,12 +34,12 @@ class FakePool {
           return { rows: this.countryRows as Row[] };
         }
         if (sql.startsWith('UPDATE jerry_gsc_buyer_checkout_tokens')) {
-          return { rows: [] as Row[], rowCount: this.transitionRowCount };
+          return { rows: (this.transitionRowCount === 1 ? [{ token_digest: values[0] }] : []) as Row[] };
         }
         if (sql.startsWith('SELECT owner_uid AS "ownerUid"')) {
           return { rows: this.tokenOwnerRows as Row[] };
         }
-        return { rows: [] as Row[], rowCount: 1 };
+        return { rows: [{ token_digest: values[0] }] as Row[] };
       },
       release: () => undefined,
     };
