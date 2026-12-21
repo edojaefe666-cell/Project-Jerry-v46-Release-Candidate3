@@ -117,3 +117,28 @@ test('non-owner cannot create sponsorship opportunities', async () => {
     assert.equal(response.status, 403);
   });
 });
+
+test('claim review endpoint validates required source-bound decision fields before database access', async () => {
+  await withApi(ownerAuth, async url => {
+    const response = await fetch(`${url}/api/gsc/sponsorship/opportunities/00000000-0000-4000-8000-000000000001/claim-reviews`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ decision: 'confirmed_by_owner', candidateIndex: -1 }),
+    });
+    assert.equal(response.status, 400);
+  });
+});
+
+test('non-owner cannot submit a sponsorship claim review decision', async () => {
+  await withApi(otherAuth, async url => {
+    const response = await fetch(`${url}/api/gsc/sponsorship/opportunities/00000000-0000-4000-8000-000000000001/claim-reviews`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        sourceEventId: '11111111-2222-4333-8444-555555555555',
+        sourceContentSha256: 'a'.repeat(64), candidateIndex: 0, decision: 'confirmed_by_owner',
+      }),
+    });
+    assert.equal(response.status, 403);
+  });
+});
