@@ -40,6 +40,7 @@ export type VerifiedSponsorshipFulfilmentEvidence = {
   recognitionBasis: SponsorshipFulfilmentClaim['recognitionBasis'];
   evidenceReference: string;
   evidenceSha256: string;
+  fulfilmentFingerprintSha256: string;
   evidencedAt: string;
   independentlyVerified: true;
   verifierReference: string;
@@ -90,6 +91,19 @@ export async function verifySponsorshipFulfilmentClaim(
   }
   const evidenceSha256 = createHash('sha256')
     .update(JSON.stringify(result.canonicalEvidence), 'utf8').digest('hex');
+  const fingerprintPayload = {
+    obligationId:claim.obligationId, agreementReference:claim.agreementReference,
+    contractClauseReference:claim.contractClauseReference,
+    allocatedAmountMinorUnits:claim.allocatedAmountMinorUnits, currency:claim.currency,
+    status:claim.status, recognitionBasis:claim.recognitionBasis,
+    evidenceReference:claim.evidenceReference, evidenceSha256,
+    evidencedAt:new Date(evidencedAt).toISOString(),
+    verifierReference:result.verifierIdentity, adapterId:adapter.adapterId,
+    providerProofReference:result.providerProofReference,
+    verifiedAt:new Date(verifiedAt).toISOString(),
+  };
+  const fulfilmentFingerprintSha256 = createHash('sha256')
+    .update(JSON.stringify(fingerprintPayload), 'utf8').digest('hex');
   return {
     obligationId: claim.obligationId,
     agreementReference: claim.agreementReference,
@@ -100,6 +114,7 @@ export async function verifySponsorshipFulfilmentClaim(
     recognitionBasis: claim.recognitionBasis,
     evidenceReference: claim.evidenceReference,
     evidenceSha256,
+    fulfilmentFingerprintSha256,
     evidencedAt: new Date(evidencedAt).toISOString(),
     independentlyVerified: true,
     verifierReference: result.verifierIdentity,
