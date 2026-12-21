@@ -47,7 +47,7 @@ import {
 import { synchronizeLocalEmergencyControl } from './src/lib/emergencyStopSync.ts';
 import { ExecutionRegistry } from './src/lib/executionRegistry.ts';
 import { db, pool } from './src/db/index.ts';
-import { listAvailableOwnerWorkforceAgents, listVerifiedOwnerCapabilityKeys } from './src/db/workforceRegistryStore.ts';
+import { listAvailableOwnerWorkforceAgents, listVerifiedOwnerCapabilityKeys, listVerifiedOwnerCapabilityEvidence } from './src/db/workforceRegistryStore.ts';
 import { activateOwnerWorkforceAgent, revokeOwnerWorkforceAgent } from './src/db/workforceActivationStore.ts';
 import { readSharedExecutionControl, updateSharedExecutionControl, withSharedExecutionLease } from './src/db/executionControl.ts';
 import { ensureWalletTransactionJournaled } from './src/db/walletJournal.ts';
@@ -2174,6 +2174,23 @@ const deviceApprovalRateLimit = createSharedOwnerRateLimiter('device-approval', 
       res.status(409).json({ error: 'Approval is missing, already resolved, expired, or belongs to another owner.' }); return;
     }
     res.json({ approval });
+  });
+
+  // Expose only exact HMAC-verified evidence IDs; signatures and verifier secrets stay server-side.
+  app.get('/api/workforce/agents/:agentId/capabilities', requireAuth, async (req: AuthRequest, res) => {
+    const verifierSecret = process.env.JERRY_CAPABILITY_VERIFIER_SECRET;
+    if (!verifierSecret || Buffer.byteLength(verifierSecret, 'utf8') < 32) {
+      res.status(503).json({ error: 'Capability verifier is unavailable; evidence listing is blocked.' });
+      return;
+    }
+    try {
+      const capabilities = await listVerifiedOwnerCapabilityEvidence(
+        pool, req.user!.uid, req.params.agentId, verifierSecret,
+      );
+      res.json({ capabilities });
+    } catch (error) {
+      res.status(400).json({ error: error instanceof Error ? error.message : 'Unable to list verified capability evidence.' });
+    }
   });
 
   // Workforce execution grants are owner-authenticated and bound to a one-time
