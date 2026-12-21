@@ -20,11 +20,20 @@ export interface ClaimedWorkspaceAuditTask {
   leaseOwner: string;
 }
 
+export interface WorkspaceAuditTaskCounts {
+  total: number;
+  queued: number;
+  running: number;
+  interrupted: number;
+  awaitingApproval: number;
+  completed: number;
+}
+
 export interface WorkspaceAuditResult {
   executionId: string;
   taskId: string;
   workspaceDigest: string;
-  taskCounts: { total: number; queued: number; running: number; interrupted: number; awaitingApproval: number; completed: number };
+  taskCounts: WorkspaceAuditTaskCounts;
   goalCount: number;
   pendingApprovalCount: number;
   findingCodes: string[];
@@ -110,7 +119,7 @@ export function verifyWorkspaceAudit(
   const tasks = stringArray(state.tasks);
   const task = tasks.find(item => item.id === taskId);
   if (!task || task.status !== 'running' || result.taskId !== taskId || result.executionId !== executionId) return null;
-  const actual = tasks.reduce((acc, item) => {
+  const actual = tasks.reduce<WorkspaceAuditTaskCounts>((acc, item) => {
     acc.total++;
     if (item.status === 'queued') acc.queued++;
     if (item.status === 'running') acc.running++;
@@ -122,8 +131,8 @@ export function verifyWorkspaceAudit(
   const goalCount = stringArray(state.goals).length;
   const approvals = stringArray(state.approvals);
   const pendingApprovalCount = approvals.filter(x => x.decision === 'pending').length;
-  const exactCounts = Object.keys(actual).every(key =>
-    actual[key as keyof typeof actual] === result.taskCounts[key as keyof typeof actual]);
+  const exactCounts = (Object.keys(actual) as Array<keyof WorkspaceAuditTaskCounts>).every(key =>
+    actual[key] === result.taskCounts[key]);
   const expectedFindings: string[] = [];
   if (tasks.some(x => x.status === 'completed' && typeof x.deliverableOutput !== 'string')) expectedFindings.push('completed_task_missing_deliverable');
   if (tasks.some(x => x.status === 'running')) expectedFindings.push('running_task_requires_execution_or_recovery');
