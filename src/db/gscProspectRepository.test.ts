@@ -5,6 +5,7 @@ import { PostgresGscProspectRepository } from './gscProspectRepository.ts';
 class FakePool {
   readonly queries: Array<{sql:string;values:unknown[]}> = [];
   listRows: unknown[] = [];
+  refreshRow = {stage:'researched',suppressed:false,sourceReference:'https://example.com/old'};
   async query<Row = Record<string, unknown>>(sql:string,values:unknown[]=[]):Promise<{rows:Row[]}> {
     this.queries.push({sql,values});
     return {rows:this.listRows as Row[]};
@@ -29,7 +30,7 @@ class FakePool {
           return {rows:[{assessedAt:'2026-12-21T12:00:00.000Z'} as Row]};
         }
         if (sql.startsWith('SELECT stage,suppressed,source_reference')) {
-          return {rows:[{stage:'researched',suppressed:false,sourceReference:'https://example.com/old'} as Row]};
+          return {rows:[this.refreshRow as Row]};
         }
         if (sql.startsWith('SELECT stage,suppressed')) {
           return {rows:[{stage:'researched',suppressed:false} as Row]};
@@ -249,4 +250,34 @@ test('research evidence refresh rejects malformed evidence before opening a tran
     sourceObservedAt:'yesterday',evidenceSummary:'Updated pricing page documents the monthly service tiers.',confidenceScore:91,
   }),/canonical UTC ISO timestamp/i);
   assert.equal(pool.queries.length,0);
+});
+
+
+test('research evidence refresh refuses suppressed and advanced prospects', async () => {
+  const pool = new FakePool();
+  const repo = new PostgresGscProspectRepository(pool as never,'owner-a','a-customer-email-hmac-secret-that-is-at-least-32-bytes');
+  const evidence = {sourceType:'public_web' as const,sourceReference:'https://example.com/new',
+    sourceObservedAt:'2026-12-21T11:00:00.000Z',evidenceSummary:'Updated public source documents current service pricing.',confidenceScore:90};
+  pool.refreshRow = {stage:'researched',suppressed:true,sourceReference:'https://example.com/old'};
+  await assert.rejects(repo.refreshResearchEvidence('prospect-1',evidence),/Suppressed prospects cannot be refreshed/i);
+  pool.refreshRow = {stage:'engaged',suppressed:false,sourceReference:'https://example.com/old'};
+  await assert.rejects(repo.refreshResearchEvidence('prospect-1',evidence),/Only researched prospects/i);
+  assert.equal(pool.queries.filter(q=>q.sql.startsWith('UPDATE jerry_gsc_prospects SET source_type=')).length,0);
+});
+
+test('a refreshed prospect can be reassessed from its updated evidence without stage advancement', async () => {
+  const pool = new FakePool();
+  const repo = new PostgresGscProspectRepository(pool as never,'owner-a','a-customer-email-hmac-secret-that-is-at-least-32-bytes');
+  const refreshed = {sourceType:'public_web' as const,sourceReference:'https://example.com/current-pricing',
+    sourceObservedAt:'2026-12-21T11:00:00.000Z',evidenceSummary:'Current public pricing evidence confirms recurring service fees.',confidenceScore:93};
+  await repo.refreshResearchEvidence('prospect-1',refreshed);
+  pool.listRows = [{id:'prospect-1',...refreshed,countryCode:'US',customerSegment:'Small firms',
+    buyerProblem:'Manual intake delays customer onboarding.',stage:'researched',contactPermissionStatus:'unknown',
+    suppressed:false,nextAction:null,createdAt:'2026-12-20T12:00:00.000Z',updatedAt:'2026-12-21T11:00:00.000Z'}];
+  const assessed = await repo.assessAndRecordQualification(Date.parse('2026-12-21T12:00:00.000Z'));
+  assert.equal(assessed[0].evidenceStatus,'fresh');
+  assert.equal(assessed[0].decision,'qualify_candidate');
+  assert.equal(assessed[0].contactActionAllowed,false);
+  assert.equal(pool.queries.some(q=>q.sql.includes("SET stage=")),false);
+  assert.equal(pool.queries.some(q=>q.sql.includes('INSERT INTO jerry_gsc_prospect_events') && /contact|message/i.test(String(q.values[4]))),false);
 });
