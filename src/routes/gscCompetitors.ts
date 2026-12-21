@@ -21,6 +21,7 @@ import { verifySponsorshipOfficialSource } from '../lib/sponsorshipOfficialSourc
 import { pinnedHttpsSourceTransport } from '../lib/primarySourceFetch.ts';
 import { prepareSponsorshipClaimReview, type SponsorshipClaimDecision } from '../lib/sponsorshipClaimReview.ts';
 import { evaluateSponsorshipProposalEvidenceGate } from '../lib/sponsorshipProposalEvidenceGate.ts';
+import { buildSponsorshipLifecycleProjection } from '../lib/sponsorshipLifecycleProjection.ts';
 
 export interface GscCompetitorRouterDependencies {
   /** Reuse the application's PostgreSQL pool; do not create a second pool per request. */
@@ -790,6 +791,25 @@ export function createGscCompetitorRouter(dependencies: GscCompetitorRouterDepen
       response.json({ events, submissionAuthorized: false });
     } catch {
       response.status(503).json({ error: 'Sponsorship review history is unavailable.' });
+    }
+  });
+
+  router.get('/sponsorship/opportunities/:opportunityId/lifecycle', async (request: Request, response: Response): Promise<void> => {
+    const uid = requireConfiguredSponsorshipOwner(request, response);
+    if (!uid) return;
+    if (!validOpportunityId(request.params.opportunityId)) { response.status(400).json({ error: 'A valid sponsorship opportunity ID is required.' }); return; }
+    try {
+      const [events, versions] = await Promise.all([
+        listSponsorshipReviewHistory(uid, request.params.opportunityId),
+        listSponsorshipProposalVersions(uid, request.params.opportunityId),
+      ]);
+      const lifecycle = buildSponsorshipLifecycleProjection(events, versions);
+      response.json({
+        lifecycle,
+        evidenceBoundary: 'A receipt event is not settled cash. Only posted, settled and reconciled financial-ledger evidence is included in cash totals.',
+      });
+    } catch {
+      response.status(503).json({ error: 'Sponsorship lifecycle projection is unavailable.' });
     }
   });
 
