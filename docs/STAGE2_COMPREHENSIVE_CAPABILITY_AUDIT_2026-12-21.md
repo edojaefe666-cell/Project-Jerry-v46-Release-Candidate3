@@ -109,6 +109,22 @@ Build defensible product advantages rather than adding a large number of disconn
 - Add marketplace/ecosystem only after security, support and developer documentation are ready.
 - Add advanced finance, treasury and investment capabilities only in their later stages.
 
+## New Stage 2 capability: global discovery and diversified daily execution
+
+Jerry's existing Opportunity Radar now uses a rotating global commercial research brief and creates a daily action plan from source-bound business findings. The new workstream playbooks deliberately expand beyond the existing sponsorship/airdrop pipeline and commerce prospect/order system:
+- white-label delivery partnerships for agencies and consultants;
+- document conversion, spreadsheet cleanup, data quality and paid research;
+- API integration, system migration and workflow implementation;
+- technical SEO and local-business website audits;
+- reusable digital templates, calculators and licensed assets;
+- official paid AI evaluation and open-source bounty tasks;
+- recurring maintenance and monitoring retainers;
+- narrowly scoped micro-SaaS validation.
+
+The plan deduplicates business paths and prioritizes up to five distinct low-capital actions, with task-specific evidence requirements. It remains a plan, not an autonomous external action: no prospect contact, publication, application, paid task acceptance, spend or contract is authorized. The $1/minute target is expressed as $1,440/day net profit and is explicitly aspirational, not guaranteed.
+
+Current constraints remain material: the deployed candidate uses a single configured Tavily search request with at most five returned sources, requires owner-configured provider credentials and provider spend permission, and does not run as a guaranteed every-minute internet crawler. The model's findings are source-referenced but not independently verified. The UI displays a work plan; it does not autonomously deliver customer work, find a paying customer, send an offer, accept a bounty or collect a payment. Revenue still requires accepted work, verified settlement and reconciled costs.
+
 ## Financial reporting corrections in this PR
 
 The audit found that the previous daily/weekly/monthly progress formulas added verified gross settlement receipts to a net-profit run-rate. That could incorrectly label revenue as profit and make a goal appear achieved without expense evidence. The formulas now keep settled gross receipts separate from net-profit run-rate; negative net profit remains negative rather than being clamped to zero. Daily growth now uses only explicitly ledger-verified daily net-profit snapshots, and a non-confirmed business receipt invalidates that day's cached snapshot. The daily work-plan screen no longer claims that a static $1,125 playbook is executed or saved as profit; its contribution assumptions are zero until real customer and cost evidence exists. New-install seed targets are aligned to $100/day, $700/week and approximately $3,000/month, all explicitly targets rather than guarantees. Existing owner records loaded from the database override seed defaults; the live persisted owner thresholds must therefore be checked and updated separately rather than assumed to have changed.
