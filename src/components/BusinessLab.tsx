@@ -11,6 +11,7 @@ import {
 import { apiFetch } from '../lib/apiClient';
 import {
   appendSponsorshipReviewEvent,
+  createSponsorshipOpportunity,
   createSponsorshipProposalVersion,
   listSponsorshipOpportunities,
   listSponsorshipProposalVersions,
@@ -138,6 +139,9 @@ export function BusinessLab({
   const [selectedSponsorshipId, setSelectedSponsorshipId] = useState('');
   const [sponsorshipVersions, setSponsorshipVersions] = useState<SponsorshipProposalVersion[]>([]);
   const [sponsorshipEvents, setSponsorshipEvents] = useState<SponsorshipReviewEvent[]>([]);
+  const [sponsorshipOpportunityDraft, setSponsorshipOpportunityDraft] = useState({
+    sponsorName: '', programName: '', sourceUrl: '', geography: 'US', deadlineAt: '',
+  });
   const [sponsorshipProposalText, setSponsorshipProposalText] = useState('');
   const [sponsorshipLoading, setSponsorshipLoading] = useState(false);
   const [sponsorshipSaving, setSponsorshipSaving] = useState(false);
@@ -229,6 +233,30 @@ export function BusinessLab({
       setSponsorshipError(error instanceof Error ? error.message : 'Unable to load sponsorship review workspace.');
     } finally {
       setSponsorshipLoading(false);
+    }
+  };
+
+  const handleCreateSponsorshipOpportunity = async (event: FormEvent) => {
+    event.preventDefault();
+    if (sponsorshipSaving) return;
+    setSponsorshipSaving(true);
+    setSponsorshipError(null);
+    setSponsorshipNotice(null);
+    try {
+      await createSponsorshipOpportunity({
+        sponsorName: sponsorshipOpportunityDraft.sponsorName.trim(),
+        programName: sponsorshipOpportunityDraft.programName.trim(),
+        sourceUrl: sponsorshipOpportunityDraft.sourceUrl.trim(),
+        geography: sponsorshipOpportunityDraft.geography.trim() || undefined,
+        deadlineAt: sponsorshipOpportunityDraft.deadlineAt || undefined,
+      });
+      setSponsorshipOpportunityDraft({ sponsorName: '', programName: '', sourceUrl: '', geography: 'US', deadlineAt: '' });
+      setSponsorshipNotice('Opportunity saved as discovered with eligibility unknown. Verify official terms before drafting an application.');
+      await refreshSponsorshipReview('');
+    } catch (error) {
+      setSponsorshipError(error instanceof Error ? error.message : 'Unable to save sponsorship opportunity.');
+    } finally {
+      setSponsorshipSaving(false);
     }
   };
 
@@ -1665,6 +1693,32 @@ export function BusinessLab({
           </div>
           {sponsorshipError && <p role="alert" className="text-xs text-red-700">{sponsorshipError}</p>}
           {sponsorshipNotice && <p role="status" className="text-xs text-emerald-700">{sponsorshipNotice}</p>}
+
+          <form onSubmit={handleCreateSponsorshipOpportunity} className="grid grid-cols-1 md:grid-cols-2 gap-3 rounded-lg border border-slate-200 p-4">
+            <div className="md:col-span-2">
+              <h3 className="text-xs font-semibold text-slate-800">Record a researched sponsor programme</h3>
+              <p className="text-xs text-slate-500 mt-1">Use the official programme page. New records remain unverified and are not applications.</p>
+            </div>
+            <label className="text-xs text-slate-600">Sponsor name
+              <input required maxLength={200} value={sponsorshipOpportunityDraft.sponsorName} onChange={e => setSponsorshipOpportunityDraft(v => ({ ...v, sponsorName: e.target.value }))} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm" />
+            </label>
+            <label className="text-xs text-slate-600">Programme name
+              <input required maxLength={240} value={sponsorshipOpportunityDraft.programName} onChange={e => setSponsorshipOpportunityDraft(v => ({ ...v, programName: e.target.value }))} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm" />
+            </label>
+            <label className="text-xs text-slate-600 md:col-span-2">Official HTTPS programme URL
+              <input required type="url" pattern="https://.*" maxLength={2048} value={sponsorshipOpportunityDraft.sourceUrl} onChange={e => setSponsorshipOpportunityDraft(v => ({ ...v, sourceUrl: e.target.value }))} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm" placeholder="https://official-programme.example" />
+            </label>
+            <label className="text-xs text-slate-600">Eligible geography (unverified)
+              <input maxLength={160} value={sponsorshipOpportunityDraft.geography} onChange={e => setSponsorshipOpportunityDraft(v => ({ ...v, geography: e.target.value }))} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm" />
+            </label>
+            <label className="text-xs text-slate-600">Deadline (optional)
+              <input type="date" value={sponsorshipOpportunityDraft.deadlineAt} onChange={e => setSponsorshipOpportunityDraft(v => ({ ...v, deadlineAt: e.target.value }))} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm" />
+            </label>
+            <div className="md:col-span-2">
+              <button type="submit" disabled={sponsorshipSaving} className="px-4 py-2 text-xs font-medium text-white bg-slate-900 rounded-md disabled:opacity-50">{sponsorshipSaving ? 'Saving…' : 'Save opportunity for verification'}</button>
+            </div>
+          </form>
+
           {sponsorshipLoading && <p className="text-xs text-slate-500">Loading owner sponsorship opportunities…</p>}
           {!sponsorshipLoading && sponsorshipOpportunities.length === 0 && (
             <p className="text-xs text-slate-600 border border-dashed border-slate-300 rounded-lg p-4">No sponsorship opportunities are stored for this owner yet. Run the existing opportunity radar and verify an official programme before creating a proposal.</p>
