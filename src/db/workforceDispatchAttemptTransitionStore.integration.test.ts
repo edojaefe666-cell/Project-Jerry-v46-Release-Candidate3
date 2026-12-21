@@ -64,7 +64,7 @@ test('dispatch outcomes require independent evidence and append atomic owner-sco
        JSON.stringify([verificationId]), epoch, uid]);
     await setup.query(`INSERT INTO jerry_workforce_dispatch_attempts
       (owner_id,attempt_id,task_id,execution_id,agent_id,capability_verification_id,idempotency_key,request_hash,execution_epoch,activation_authorization_epoch,status)
-      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,1,'prepared')`,
+      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,1,'dispatched')`,
       [ownerId, attemptId, taskId, executionId, agentId, verificationId,
        `dispatch-key-${suffix}`, 'd'.repeat(64), epoch]);
     await setup.query(`INSERT INTO jerry_workforce_dispatch_events
