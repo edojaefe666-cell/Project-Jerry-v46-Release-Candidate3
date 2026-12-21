@@ -409,6 +409,12 @@ export async function startTaskExecution(
     if (!current) throw new Error('Workspace does not exist.');
     const task = current.tasks.find((item) => item.id === normalizedTaskId);
     if (!task) throw new Error('Task not found.');
+    if (task.executionKind !== 'workspace_audit' || task.category !== 'operations' ||
+        task.backgroundEligible !== true || task.requiresApproval ||
+        Number(task.financialImpactUsd ?? 0) !== 0 ||
+        Number(task.expectedRevenueUsd ?? task.projectedRevenueUsd ?? 0) !== 0) {
+      throw new Error('AUTONOMOUS_EXECUTOR_UNAVAILABLE: only explicitly typed, zero-spend, read-only workspace_audit tasks may enter the current worker.');
+    }
 
     // Hash only immutable task-command fields; lifecycle status and checkpoints change during execution.
     const requestHash = crypto.createHash('sha256').update(JSON.stringify({
@@ -424,6 +430,7 @@ export async function startTaskExecution(
         financialImpactUsd: task.financialImpactUsd,
         expectedRevenueUsd: task.expectedRevenueUsd ?? null,
         backgroundEligible: task.backgroundEligible,
+        executionKind: task.executionKind,
       },
     })).digest('hex');
 
@@ -490,6 +497,16 @@ export async function startTaskExecution(
       detailsJson: { requestHash, executionEpoch: lease.epoch, approvalRequired: mustHaveApproval },
       createdAt: now,
     });
+    const queueId = crypto.randomUUID();
+    await tx.execute(sql`INSERT INTO jerry_task_execution_queue
+      (queue_id,owner_id,execution_id,task_id,execution_kind,idempotency_key,request_hash,
+       status,priority,attempt_count,max_attempts,available_at,stop_epoch,created_at,updated_at)
+      VALUES (${queueId},${user.id},${executionId},${normalizedTaskId},${task.executionKind},
+       ${normalizedKey},${requestHash},'queued',0,0,3,${now},${lease.epoch},${now},${now})`);
+    await tx.execute(sql`INSERT INTO jerry_task_execution_queue_events
+      (owner_id,queue_id,execution_id,actor_id,event_type,details_json,created_at)
+      VALUES (${user.id},${queueId},${executionId},${ownerUid},'enqueued',
+        ${JSON.stringify({ executionKind: task.executionKind, stopEpoch: lease.epoch, maxAttempts: 3 })}::jsonb,${now})`);
     await tx.insert(workspaces).values({ userId: user.id, stateJson: next, updatedAt: now })
       .onConflictDoUpdate({ target: workspaces.userId, set: { stateJson: next, updatedAt: now } });
     return { replayed: false, executionId, status: 'running', state: next };
