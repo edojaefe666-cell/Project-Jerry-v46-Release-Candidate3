@@ -102,3 +102,9 @@ Prospect review and contact permission are separate: unknown permission may be q
 Contract tests cover complete/partial/unavailable service responses, disabled financial actions, and prospect permission/suppression rules. The tests are included in the repository's standard `npm test` script. This is a shared data contract, not yet a complete cross-platform UI or evidence that any native client is shipped.
 
 The concrete web-client adapter `src/lib/gscCommerceWorkspaceAdapter.ts` now binds that contract to Jerry's existing authenticated offer, prospect, customer and order endpoints. Platform-specific shells can reuse the same adapter contract and snapshot semantics; they must not create independent customer or payment records.
+
+## Shared authenticated transport contract
+
+The platform-neutral authenticated transport is defined in `src/lib/platformApiContract.ts`. A native or browser shell supplies its current identity session, a current-UID reader and its platform fetch implementation. The contract validates a clean HTTPS backend origin, restricts requests to canonical `/api/` paths, obtains an identity-bound ID token, checks that the initiating identity is still active after token refresh, requires idempotency keys for writes, and rejects redirects. Tests in `src/lib/platformApiContract.test.ts` cover origin validation, authenticated request construction, identity changes, route restrictions, missing sessions and write idempotency. The contract is included in the standard test script.
+
+This module is an adapter boundary, not a platform sign-in implementation. Each native shell still needs a verified identity-provider integration and must supply a trustworthy current-session/UID source. Server-side authorization, tenant scoping, device trust and owner approvals remain authoritative; a valid client token alone does not grant owner privileges.
