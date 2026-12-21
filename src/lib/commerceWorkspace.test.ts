@@ -10,18 +10,25 @@ import {
 
 const prospect = (overrides: Partial<WorkspaceProspect> = {}): WorkspaceProspect => ({
   id: 'prospect-1',
-  stage: 'qualified',
+  sourceType: 'public_web',
+  sourceReference: 'https://example.com/problem',
+  sourceObservedAt: '2026-12-21T00:00:00.000Z',
+  evidenceSummary: 'Documented manual workflow',
+  confidenceScore: 70,
   countryCode: 'NG',
   customerSegment: 'small_business',
   buyerProblem: 'manual order processing',
+  stage: 'qualified',
   contactPermissionStatus: 'unknown',
   suppressed: false,
   nextAction: 'verify business need',
+  createdAt: '2026-12-21T00:00:00.000Z',
+  updatedAt: '2026-12-21T00:00:00.000Z',
   ...overrides,
 });
 
 const api: CommerceWorkspaceApi = {
-  listOffers: async () => ({ offers: [{ id: 'offer-1', title: 'Workflow audit', status: 'approved', amountMinorUnits: '10000', currency: 'USD' }] }),
+  listOffers: async () => ({ offers: [{ id: 'offer-1', brand: 'company', offerType: 'productized_service', salesModel: 'direct_digital', title: 'Workflow audit', status: 'approved', amountMinorUnits: '10000', currency: 'USD', eligibleCountries: ['NG'], termsVersion: 'v1' }] }),
   listProspects: async () => ({ prospects: [prospect()], outboundMessagingEnabled: false }),
   listCustomers: async () => ({ customers: [{ id: 'customer-1', displayName: 'Example Ltd', countryCode: 'NG', createdAt: '2026-12-21T00:00:00.000Z' }] }),
   listOrders: async () => ({ orders: [] }),
