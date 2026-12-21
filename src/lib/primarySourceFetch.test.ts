@@ -45,6 +45,15 @@ test('enforces redirect count, content type, and response byte limit', async () 
     transport: async () => response(200, 'é'.repeat(600)),
   }), /size limit/);
 });
+test('applies the overall deadline while DNS resolution is still pending', async () => {
+  await assert.rejects(() => fetchPrimarySource({
+    url: 'https://example.org',
+    timeoutMs: 1000,
+    transport: async () => response(200),
+    resolve: () => new Promise(() => undefined),
+  }), /timed out/);
+});
+
 test('requires pinned transport and rejects unsafe transport input', async () => {
   await assert.rejects(() => fetchPrimarySource({ url: 'https://example.org' }), /Pinned primary-source transport/);
   await assert.rejects(() => pinnedHttpsSourceTransport({
