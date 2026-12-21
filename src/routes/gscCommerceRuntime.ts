@@ -76,6 +76,38 @@ export function createGscCommerceRouter(dependencies: GscCommerceRuntimeDependen
     }
   });
 
+  router.post('/commerce/prospects/:prospectId/stage', async (req: AuthRequest, res) => {
+    if (!ownerAllowed(req, res)) return;
+    try {
+      const stage = req.body?.stage;
+      if (typeof stage !== 'string') {
+        res.status(400).json({ error: 'A prospect stage is required.' });
+        return;
+      }
+      const { prospects } = repositories(req.user!.uid);
+      const prospect = await prospects.advanceStage(req.params.prospectId, stage as import('../db/gscProspectRepository.ts').GscProspectStage, req.body?.evidenceReference);
+      res.status(200).json({ prospect, contactAttempted: false });
+    } catch (error) {
+      errorResponse(res, error, 'Global Sales prospect stage could not be updated.');
+    }
+  });
+
+  router.post('/commerce/prospects/:prospectId/suppress', async (req: AuthRequest, res) => {
+    if (!ownerAllowed(req, res)) return;
+    try {
+      const evidenceReference = req.body?.evidenceReference;
+      if (typeof evidenceReference !== 'string' || !evidenceReference.trim()) {
+        res.status(400).json({ error: 'Suppression evidence is required.' });
+        return;
+      }
+      const { prospects } = repositories(req.user!.uid);
+      const prospect = await prospects.suppress(req.params.prospectId, evidenceReference);
+      res.status(200).json({ prospect, outboundContactBlocked: true });
+    } catch (error) {
+      errorResponse(res, error, 'Global Sales prospect suppression could not be recorded.');
+    }
+  });
+
   router.get('/commerce/customers', async (req: AuthRequest, res) => {
     if (!ownerAllowed(req, res)) return;
     try {
