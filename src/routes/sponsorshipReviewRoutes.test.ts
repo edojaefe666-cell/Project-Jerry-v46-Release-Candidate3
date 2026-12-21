@@ -1,0 +1,67 @@
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import test from 'node:test';
+import express, { type RequestHandler } from 'express';
+import type { AuthRequest } from '../middleware/authCore.ts';
+import { createGscCompetitorRouter } from './gscCompetitors.ts';
+
+async function withApi(auth: RequestHandler, run: (url: string) => Promise<void>) {
+  const app = express();
+  app.use(express.json());
+  app.use('/api/gsc', createGscCompetitorRouter({
+    pool: {} as never,
+    requireAuth: auth,
+    configuredOwnerUid: 'jerry-owner-uid',
+  }));
+  const server = createServer(app);
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  const address = server.address() as AddressInfo;
+  try { await run(`http://127.0.0.1:${address.port}`); }
+  finally { await new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve())); }
+}
+
+const ownerAuth: RequestHandler = (request, _response, next) => {
+  (request as AuthRequest).user = { uid: 'jerry-owner-uid' } as NonNullable<AuthRequest['user']>;
+  next();
+};
+const otherAuth: RequestHandler = (request, _response, next) => {
+  (request as AuthRequest).user = { uid: 'different-user' } as NonNullable<AuthRequest['user']>;
+  next();
+};
+
+test('sponsorship review endpoints reject non-owner identities before storage access', async () => {
+  await withApi(otherAuth, async url => {
+    const response = await fetch(`${url}/api/gsc/sponsorship/opportunities/00000000-0000-4000-8000-000000000001/proposals`);
+    assert.equal(response.status, 403);
+  });
+});
+
+test('sponsorship review endpoints reject malformed opportunity identifiers', async () => {
+  await withApi(ownerAuth, async url => {
+    const response = await fetch(`${url}/api/gsc/sponsorship/opportunities/not-a-uuid/history`);
+    assert.equal(response.status, 400);
+  });
+});
+
+test('sponsorship review API cannot record an application submission or submission authorization', async () => {
+  await withApi(ownerAuth, async url => {
+    const response = await fetch(`${url}/api/gsc/sponsorship/opportunities/00000000-0000-4000-8000-000000000001/review-events`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ eventType: 'submission_authorized', ownerUid: 'attacker' }),
+    });
+    assert.equal(response.status, 400);
+  });
+});
+
+test('sponsorship proposal API validates proposal payload before database access', async () => {
+  await withApi(ownerAuth, async url => {
+    const response = await fetch(`${url}/api/gsc/sponsorship/opportunities/00000000-0000-4000-8000-000000000001/proposals`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ proposalText: '', sourceCheckedAt: 'invalid', ownerUid: 'attacker' }),
+    });
+    assert.equal(response.status, 400);
+  });
+});
