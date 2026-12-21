@@ -137,8 +137,9 @@ export async function prepareWorkforceDispatchAttempt(
           `SELECT verification_id
              FROM jerry_agent_capability_verifications
             WHERE owner_id = $1 AND agent_id = $2 AND verification_id = $3
+              AND capability_id = $4
             FOR SHARE`,
-          [owner.userId, agentId, row.capability_verification_id],
+          [owner.userId, agentId, row.capability_verification_id, capabilityId],
         );
         if (replayEvidence.rows.length !== 1) {
           throw new Error('DISPATCH_CAPABILITY_UNVERIFIED: the exact capability evidence record no longer exists.');
