@@ -1,5 +1,9 @@
 -- Durable queue/outbox for the first bounded, read-only autonomous worker.
 -- Queue intent is committed with the canonical task execution; workers never trust client state as completion evidence.
+
+-- Reassert the composite key even in partial schema-provisioned test and recovery databases.
+CREATE UNIQUE INDEX IF NOT EXISTS task_executions_user_execution_unique
+  ON task_executions(user_id, execution_id);
 CREATE TABLE IF NOT EXISTS jerry_task_execution_queue (
   queue_id text PRIMARY KEY,
   owner_id integer NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
