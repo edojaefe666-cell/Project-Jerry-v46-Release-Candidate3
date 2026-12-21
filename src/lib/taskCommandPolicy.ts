@@ -76,7 +76,7 @@ export function parseCreateTaskInput(body: unknown): CreateTaskParseResult {
   }
   if (executionKind === 'brain_analysis' &&
       (input.category !== 'operations' || requiresApproval || expectedRevenueUsd > 0 || financialImpactUsd > 0 ||
-       typeof input.title !== 'string' || !/^plan:\\s+\\S/i.test(input.title.trim()))) {
+       typeof input.title !== 'string' || !/^plan:\s+\S/i.test(input.title.trim()))) {
     return { ok: false, error: 'brain_analysis requires a 'Plan:' title, operations category, zero financial impact and no approval requirement.' };
   }
   return {
