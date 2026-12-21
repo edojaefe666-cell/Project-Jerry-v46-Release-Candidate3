@@ -13,6 +13,7 @@ export interface GscCommerceOffer {
   currency: 'USD' | 'NGN';
   eligibleCountries: readonly string[];
   termsVersion: string;
+  termsText: string;
   ownerApprovalRef?: string;
 }
 
@@ -47,8 +48,9 @@ export function resolveGscCheckoutOffer(input: {
   if (offer.status !== 'approved' || !offer.ownerApprovalRef?.trim() || offer.ownerApprovalRef.length > 256) {
     throw new Error('Offer is not owner-approved for checkout.');
   }
-  if (!offer.title?.trim() || !offer.termsVersion?.trim()) {
-    throw new Error('Offer title and versioned customer terms are required.');
+  if (!offer.title?.trim() || !offer.termsVersion?.trim() ||
+      typeof offer.termsText !== 'string' || offer.termsText.trim().length < 20 || offer.termsText.trim().length > 20000) {
+    throw new Error('Offer title, version and readable buyer-facing terms are required.');
   }
   if (!/^[1-9][0-9]*$/.test(offer.amountMinorUnits) ||
       !Number.isSafeInteger(Number(offer.amountMinorUnits))) {
