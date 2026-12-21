@@ -1,5 +1,8 @@
 -- Durable linkage from an immutable provider-verified sponsorship receipt to its journal posting.
 -- Reconciliation remains a separate evidence-backed lifecycle transition.
+CREATE UNIQUE INDEX IF NOT EXISTS jerry_sponsorship_review_events_owner_opportunity_event_uidx
+  ON jerry_sponsorship_review_events(user_id, opportunity_id, event_id);
+
 CREATE TABLE IF NOT EXISTS jerry_sponsorship_receipt_journal_links (
   user_id integer NOT NULL,
   opportunity_id uuid NOT NULL,
