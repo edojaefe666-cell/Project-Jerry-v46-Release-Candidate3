@@ -10,21 +10,37 @@ export type WorkspaceLoadState = 'ready' | 'partial' | 'unavailable';
 
 export interface WorkspaceOffer {
   id: string;
+  brand: 'personal' | 'company';
+  offerType: 'digital_product' | 'software' | 'productized_service';
+  salesModel: 'direct_digital' | 'affiliate' | 'reseller' | 'dropshipping';
   title: string;
   status: 'draft' | 'pending_owner_approval' | 'approved' | 'paused';
   amountMinorUnits: string;
   currency: 'USD' | 'NGN';
+  eligibleCountries: string[];
+  termsVersion: string;
+  ownerApprovalRef?: string | null;
+  approvedAt?: string | null;
+  createdAt?: string;
+  updatedAt?: string;
 }
 
 export interface WorkspaceProspect {
   id: string;
-  stage: 'researched' | 'qualified' | 'engaged' | 'opportunity' | 'disqualified';
+  sourceType: 'public_web' | 'inbound' | 'referral' | 'interview' | 'partner' | 'community';
+  sourceReference: string;
+  sourceObservedAt: string;
+  evidenceSummary: string;
+  confidenceScore: number;
   countryCode: string;
   customerSegment: string;
   buyerProblem: string;
+  stage: 'researched' | 'qualified' | 'engaged' | 'opportunity' | 'disqualified';
   contactPermissionStatus: 'unknown' | 'opted_in' | 'opted_out' | 'public_business_contact';
   suppressed: boolean;
   nextAction: string | null;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface WorkspaceCustomer {
@@ -40,6 +56,7 @@ export interface WorkspaceOrder {
     'in_fulfillment' | 'delivered' | 'accepted' | 'cancelled' | 'refunded';
   amountMinorUnits: string;
   currency: 'USD' | 'NGN';
+  termsVersion: string;
   createdAt: string;
 }
 
