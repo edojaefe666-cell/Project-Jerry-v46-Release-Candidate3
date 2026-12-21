@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { runOpportunityRadar, OpportunityRadarError } from './opportunityRadar';
+import { buildDailyOpportunityExecutionPlan, buildGlobalDiscoveryBrief } from './globalOpportunityDiscovery';
 import type { ProviderConfiguration } from './modelRouter';
 
 // Research and model calls in this suite are injected test doubles.
@@ -147,9 +148,35 @@ test('includes evidence-led sponsorship positioning in live opportunity research
     },
   });
   assert.match(searchQuery, /United States opportunities first, Nigeria second, then worldwide/);
-  assert.match(searchQuery, /corporate innovation pilots/);
+  assert.match(searchQuery, /paid pilots/);
+  assert.match(searchQuery, /Australia/);
   assert.match(systemInstruction, /early-stage candidate/);
   assert.match(systemInstruction, /time-bounded pilot/);
   assert.match(systemInstruction, /do not claim all four are production-ready/);
   assert.match(systemInstruction, /without owner authorization/);
+});
+
+test('global discovery rotates its daily focus and keeps a worldwide region set', () => {
+  const monday = buildGlobalDiscoveryBrief(['AI services'], '2026-12-21');
+  const next = buildGlobalDiscoveryBrief(['AI services'], '2026-12-22');
+  assert.notEqual(monday.dailyFocus, next.dailyFocus);
+  assert.ok(monday.regions.includes('Nigeria'));
+  assert.ok(monday.regions.includes('worldwide and remote-first markets'));
+  assert.match(monday.query, /United States opportunities first, Nigeria second, then worldwide/);
+  assert.ok(monday.query.length <= 500);
+  assert.ok(monday.safeguards.some(item => item.includes('owner authorization')));
+});
+
+test('daily execution plan prioritizes low-capital business validation and never authorizes execution', () => {
+  const plan = buildDailyOpportunityExecutionPlan([
+    { ...JSON.parse(validModelOutput)[0], id: 'business-1', status: 'new', createdAt: '2026-12-21T00:00:00.000Z', verifiedSources: [], sourceReferences: [{ title: source.title, uri: source.url, publishedDate: null }], evidenceStatus: 'source_referenced_model_analysis_not_independently_verified', interestTopic: 'AI services' },
+    { id: 'investment-1', interestTopic: 'AI services', title: 'Speculative asset', kind: 'Investment', summary: 'Risky', profitabilityAnalysis: 'Unknown', riskAnalysis: 'Unknown', estimatedCapitalUsd: 0, verifiedSources: [], nextAction: 'Research', status: 'new', createdAt: '2026-12-21T00:00:00.000Z' },
+  ], '2026-12-21T10:00:00.000Z');
+  assert.equal(plan.targetRateUsdPerMinute, 1);
+  assert.equal(plan.targetDailyNetProfitUsd, 1440);
+  assert.equal(plan.targetDisclaimer, 'aspirational_not_guaranteed');
+  assert.equal(plan.actions.length, 1);
+  assert.equal(plan.actions[0].executionAuthorized, false);
+  assert.equal(plan.actions[0].revenueStatus, 'not_earned');
+  assert.equal(plan.excludedInvestmentIdeas, 1);
 });
