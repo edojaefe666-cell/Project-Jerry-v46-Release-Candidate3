@@ -34,6 +34,13 @@ test('qualifies a fully evidenced, no-fee opportunity for owner review, never au
   assert.equal(result.executionBoundary, 'owner_authorization_required');
 });
 
+test('unknown fees require verification and earn no fee-safety points', () => {
+  const result = assessIncomeOpportunity({ ...base, upfrontFeeUsd: null }, { applicantCountry: 'Nigeria' });
+  assert.equal(result.readiness, 'needs_verification');
+  assert.ok(result.verificationRequired.some(item => /no application/.test(item)));
+  assert.equal(result.score, 85);
+});
+
 test('rejects paid listings before they can be considered executable', () => {
   const result = assessIncomeOpportunity({ ...base, upfrontFeeUsd: 25 }, { applicantCountry: 'Nigeria' });
   assert.equal(result.readiness, 'reject');
