@@ -24,6 +24,12 @@ test('trusted adapter produces server-verifier-bound evidence fingerprint', asyn
   assert.equal(result.verifierReference,'trusted-verifier-service');
   assert.equal(result.adapterId,'server-configured-sponsor-adapter');
   assert.match(result.evidenceSha256,/^[a-f0-9]{64}$/);
+  assert.match(result.fulfilmentFingerprintSha256,/^[a-f0-9]{64}$/);
+  const changedAllocation = await verifySponsorshipFulfilmentClaim({
+    ...claim, allocatedAmountMinorUnits:'6000',
+  },adapter,now);
+  assert.equal(changedAllocation.evidenceSha256,result.evidenceSha256);
+  assert.notEqual(changedAllocation.fulfilmentFingerprintSha256,result.fulfilmentFingerprintSha256);
 });
 test('rejects incomplete or disputed obligations',async()=>{
   await assert.rejects(verifySponsorshipFulfilmentClaim({...claim,status:'incomplete'},adapter,now),/Only satisfied/);
