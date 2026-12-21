@@ -33,7 +33,7 @@ function cleanRelative(input:string):string { const raw=input.replace(/\\/g,'/')
 function inside(root:string,relative:string):string { const safe=cleanRelative(relative); const target=path.resolve(root,safe); if(!target.startsWith(root+path.sep)) throw new Error('Path escapes the isolated workspace.'); let cursor=root; for(const part of safe.split('/')) { cursor=path.join(cursor,part); try { const st=fs.lstatSync(cursor); if(st.isSymbolicLink()) throw new Error('Symbolic links are not permitted in engineering workspaces.'); } catch(e) { if((e as NodeJS.ErrnoException).code!=='ENOENT') throw e; } } return target; }
 export class EngineeringControlPlane {
  private db:DatabaseSync; readonly root:string; readonly ownerUid:string;
- constructor(dbFile=process.env.JERRY_DB_PATH||path.resolve(process.cwd(),'data/jerry.sqlite'), root=process.env.JERRY_ENGINEERING_ROOT||path.resolve(process.cwd(),'data/engineering-workspaces'), ownerUid=process.env.JERRY_ENGINEERING_OWNER_UID||'') {
+ constructor(dbFile=process.env.JERRY_DB_PATH||path.resolve(process.cwd(),'data/jerry.sqlite'), root=process.env.JERRY_ENGINEERING_ROOT||path.resolve(process.cwd(),'data/engineering-workspaces'), ownerUid='') {
   if(typeof ownerUid!=='string'||!ownerUid.trim()||ownerUid.length>256) throw new Error('Authenticated owner UID is required for engineering workspace access.');
   this.ownerUid=ownerUid.trim();
   fs.mkdirSync(path.dirname(dbFile),{recursive:true,mode:0o700}); fs.mkdirSync(root,{recursive:true,mode:0o700}); this.root=path.resolve(root); this.db=new DatabaseSync(dbFile);
