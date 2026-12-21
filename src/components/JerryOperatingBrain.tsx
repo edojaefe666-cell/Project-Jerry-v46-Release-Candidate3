@@ -1,7 +1,8 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { Activity, AlertTriangle, CheckCircle2, Circle, Clock3, ShieldCheck } from 'lucide-react';
 import type { AutonomousTask, Goal } from '../lib/types';
 import { deriveTaskProgress, OPERATING_STAGES, summarizeTaskProgress } from '../lib/operatingBrainProgress';
+import { searchWorkforceCapabilities, WORKFORCE_CAPABILITIES, WORKFORCE_DOMAINS } from '../lib/agentWorkforceRegistry';
 
 interface JerryOperatingBrainProps {
   tasks: AutonomousTask[];
@@ -15,7 +16,14 @@ const statusLabel = {
 } as const;
 
 export function JerryOperatingBrain({ tasks, goals }: JerryOperatingBrainProps) {
+  const [capabilitySearch, setCapabilitySearch] = useState('');
   const progress = useMemo(() => deriveTaskProgress(tasks, goals), [tasks, goals]);
+  const capabilities = useMemo(() => searchWorkforceCapabilities(capabilitySearch), [capabilitySearch]);
+  const capabilitiesByDomain = useMemo(() => WORKFORCE_DOMAINS.map(domain => ({
+    ...domain,
+    capabilities: capabilities.filter(capability => capability.domainId === domain.id),
+  })).filter(domain => domain.capabilities.length > 0), [capabilities]);
+  const verifiedCapabilityCount = WORKFORCE_CAPABILITIES.filter(capability => capability.status === 'implemented_verified').length;
   const summary = useMemo(() => summarizeTaskProgress(tasks), [tasks]);
   const foundationCount = OPERATING_STAGES.filter(stage => stage.status === 'foundation').length;
 
@@ -75,6 +83,64 @@ export function JerryOperatingBrain({ tasks, goals }: JerryOperatingBrainProps) 
             );
           })}
         </ol>
+      </section>
+
+      <section className="rounded-2xl border border-slate-200 bg-white p-5">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 className="font-semibold text-slate-950">Complete workforce capability register</h2>
+            <p className="mt-1 text-sm text-slate-600">
+              All {WORKFORCE_CAPABILITIES.length} registered capabilities across {WORKFORCE_DOMAINS.length} domains. A capability is checked only after its adapter and verification evidence are registered as implemented and verified.
+            </p>
+          </div>
+          <span className="rounded-full bg-slate-100 px-3 py-1 text-xs font-medium text-slate-700">{verifiedCapabilityCount} verified</span>
+        </div>
+        <label htmlFor="operating-brain-capability-search" className="mt-4 block text-xs font-medium text-slate-600">Find a capability</label>
+        <input
+          id="operating-brain-capability-search"
+          type="search"
+          value={capabilitySearch}
+          onChange={event => setCapabilitySearch(event.target.value)}
+          placeholder="Search capabilities or domains"
+          className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+        />
+        <div className="mt-4 space-y-5">
+          {capabilitiesByDomain.map(domain => (
+            <div key={domain.id}>
+              <div className="mb-2 flex flex-wrap items-baseline justify-between gap-2">
+                <h3 className="text-sm font-semibold text-slate-900">{domain.name}</h3>
+                <span className="text-xs text-slate-500">{domain.capabilities.length} capabilities</span>
+              </div>
+              <ul className="divide-y divide-slate-100 rounded-xl border border-slate-100">
+                {domain.capabilities.map(capability => {
+                  const checked = capability.status === 'implemented_verified';
+                  const statusText = capability.status === 'implemented_verified' ? 'Verified' :
+                    capability.status === 'implemented_pending_verification' ? 'Needs verification' :
+                    capability.status === 'in_progress' ? 'In progress' :
+                    capability.status === 'unavailable' ? 'Unavailable' :
+                    capability.status === 'approval_required' ? 'Approval required' : 'Planned';
+                  return (
+                    <li key={capability.id} className="flex items-center gap-3 px-3 py-2.5">
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        readOnly
+                        tabIndex={-1}
+                        aria-label={checked ? `${capability.name}: verified` : `${capability.name}: not verified`}
+                        className="h-4 w-4 shrink-0 rounded border-slate-300 accent-emerald-600"
+                      />
+                      <span className="min-w-0 flex-1 text-sm text-slate-800">{capability.name}</span>
+                      <span className="shrink-0 text-xs text-slate-500">{statusText}</span>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          ))}
+          {capabilitiesByDomain.length === 0 && (
+            <p className="rounded-xl bg-slate-50 p-4 text-sm text-slate-600">No registered capabilities match this search.</p>
+          )}
+        </div>
       </section>
 
       <section className="rounded-2xl border border-slate-200 bg-white p-5">
