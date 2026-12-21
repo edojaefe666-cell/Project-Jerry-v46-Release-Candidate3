@@ -74,7 +74,7 @@ export async function runNextGscSeoProspectRefresh(
         verified.contactPermissionStatus!==before.contactPermissionStatus ||
         verified.suppressed!==before.suppressed || verified.sourceType!=='public_web' ||
         verified.sourceReference!==item.canonicalUrl ||
-        verified.sourceObservedAt!==refreshed.observedAt ||
+        new Date(verified.sourceObservedAt).toISOString()!==refreshed.observedAt ||
         !verified.evidenceSummary.includes(refreshed.contentSha256) ||
         !verified.evidenceSummary.includes(refreshed.extractedSummary)) {
       throw new Error('Independent prospect evidence read-back verification failed.');
