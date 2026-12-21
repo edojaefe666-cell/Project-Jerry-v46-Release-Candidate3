@@ -229,6 +229,64 @@ export class PostgresGscProspectRepository {
     }
   }
 
+  /** Record owner-supplied refreshed research evidence; this method performs no web fetch or outreach. */
+  async refreshResearchEvidence(
+    prospectIdInput: string,
+    evidence: Pick<GscProspectInput, 'sourceType' | 'sourceReference' | 'sourceObservedAt' | 'evidenceSummary' | 'confidenceScore'>,
+  ): Promise<GscProspectRecord> {
+    const prospectId = text(prospectIdInput, 1, 80, 'Prospect ID');
+    const allowedSources = new Set<GscProspectSource>(['public_web','inbound','referral','interview','partner','community']);
+    if (!evidence || !allowedSources.has(evidence.sourceType)) throw new Error('Prospect source type is invalid.');
+    const sourceReference = text(evidence.sourceReference, 1, 2048, 'Source reference');
+    if (/^http:\/\//i.test(sourceReference) || (/^https:\/\//i.test(sourceReference) && !/^https:\/\/[^\\s]+$/i.test(sourceReference))) {
+      throw new Error('Source reference must be an HTTPS URL or a bounded non-URL evidence identifier.');
+    }
+    const sourceObservedAt = isoDate(evidence.sourceObservedAt, 'Source observed at');
+    const evidenceSummary = text(evidence.evidenceSummary, 12, 2000, 'Evidence summary');
+    if (!Number.isInteger(evidence.confidenceScore) || evidence.confidenceScore < 0 || evidence.confidenceScore > 100) {
+      throw new Error('Confidence score must be an integer from 0 to 100.');
+    }
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      const current = await client.query<{stage:GscProspectStage;suppressed:boolean;sourceReference:string}>(
+        'SELECT stage,suppressed,source_reference AS "sourceReference" FROM jerry_gsc_prospects WHERE owner_uid=$1 AND prospect_id=$2 FOR UPDATE',
+        [this.ownerUid,prospectId],
+      );
+      const row = current.rows[0];
+      if (!row) throw new Error('Prospect was not found in this owner account.');
+      if (row.stage !== 'researched') throw new Error('Only researched prospects can receive a research evidence refresh.');
+      if (row.suppressed) throw new Error('Suppressed prospects cannot be refreshed through the acquisition workflow.');
+      const updated = await client.query<GscProspectRecord>(
+        `UPDATE jerry_gsc_prospects SET source_type=$3,source_reference=$4,source_observed_at=$5::timestamptz,
+          evidence_summary=$6,confidence_score=$7,updated_at=now()
+         WHERE owner_uid=$1 AND prospect_id=$2
+         RETURNING prospect_id AS id,source_type AS "sourceType",source_reference AS "sourceReference",
+          source_observed_at AS "sourceObservedAt",evidence_summary AS "evidenceSummary",
+          confidence_score AS "confidenceScore",country_code AS "countryCode",customer_segment AS "customerSegment",
+          buyer_problem AS "buyerProblem",stage,contact_permission_status AS "contactPermissionStatus",
+          suppressed,next_action AS "nextAction",created_at AS "createdAt",updated_at AS "updatedAt"`,
+        [this.ownerUid,prospectId,evidence.sourceType,sourceReference,sourceObservedAt,evidenceSummary,evidence.confidenceScore],
+      );
+      await client.query(
+        `INSERT INTO jerry_gsc_prospect_events
+          (event_id,owner_uid,prospect_id,event_type,actor_uid,evidence_reference,details)
+         VALUES ($1,$2,$3,'updated',$2,$4,$5::jsonb)`,
+        [randomUUID(),this.ownerUid,prospectId,sourceReference,JSON.stringify({
+          changeType:'research_evidence_refresh',previousSourceReference:row.sourceReference,
+          sourceType:evidence.sourceType,sourceObservedAt,evidenceSummary,confidenceScore:evidence.confidenceScore,
+        })],
+      );
+      await client.query('COMMIT');
+      return updated.rows[0];
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
   async advanceStage(prospectIdInput: string, stage: GscProspectStage, evidenceReferenceInput?: string): Promise<GscProspectRecord> {
     const prospectId = text(prospectIdInput, 1, 80, 'Prospect ID');
     if (!['researched','qualified','engaged','opportunity','disqualified'].includes(stage)) throw new Error('Prospect stage is invalid.');
