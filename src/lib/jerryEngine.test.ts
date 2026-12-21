@@ -351,20 +351,20 @@ test('authoritative revenue reconciliation excludes invalid states and duplicate
   assert.equal(summary.excludedCount, 5);
 });
 
-test('evaluateDailyProfitGoal tracks daily portfolio progress toward $1,000/day threshold', () => {
+test('daily profit goal never adds gross settled receipts to net-profit run-rate', () => {
   const today = '2026-11-12';
   const baseline = evaluateDailyProfitGoal(
     4731,
     INITIAL_JERRY_STATE.transactions,
-    INITIAL_JERRY_STATE.owner.dailyProfitThresholdUsd,
+    200,
     today
   );
 
-  assert.equal(baseline.dailyThresholdUsd, 1000);
+  assert.equal(baseline.dailyThresholdUsd, 200);
   assert.equal(baseline.dailyRunRateUsd, 157.7);
   assert.equal(baseline.todaySettledUsd, 0);
   assert.equal(baseline.achieved, false);
-  assert.equal(baseline.remainingUsd, 842.3);
+  assert.equal(baseline.remainingUsd, 42.3);
 
   const boosted = evaluateDailyProfitGoal(
     4731,
@@ -385,15 +385,15 @@ test('evaluateDailyProfitGoal tracks daily portfolio progress toward $1,000/day 
         note: 'Settled revenue task',
       },
     ],
-    1000,
+    200,
     today
   );
 
   assert.equal(boosted.todaySettledUsd, 900);
-  assert.equal(boosted.currentDailyProfitUsd, 1057.7);
-  assert.equal(boosted.achieved, true);
-  assert.equal(boosted.progressPct, 100);
-  assert.equal(boosted.remainingUsd, 0);
+  assert.equal(boosted.currentDailyProfitUsd, 157.7);
+  assert.equal(boosted.achieved, false);
+  assert.equal(boosted.progressPct, 78.9);
+  assert.equal(boosted.remainingUsd, 42.3);
 });
 
 test('profit goals use authoritative usdValue for BTC settlements instead of BTC amount', () => {
@@ -423,25 +423,29 @@ test('profit goals use authoritative usdValue for BTC settlements instead of BTC
   const growth = evaluateDailyGrowthProgression([btcSettlement], [], 1000, `${today}T23:00:00Z`);
 
   assert.equal(daily.todaySettledUsd, 900);
+  assert.equal(daily.currentDailyProfitUsd, 0);
   assert.equal(weekly.weekSettledUsd, 900);
+  assert.equal(weekly.currentWeeklyProfitUsd, 0);
   assert.equal(monthly.monthSettledUsd, 900);
-  assert.equal(growth.todayProfitUsd, 900);
+  assert.equal(monthly.currentMonthlyProfitUsd, 0);
+  assert.equal(growth.todayProfitUsd, 0);
+  assert.equal(growth.financialDataStatus, 'not_proven');
 });
 
-test('evaluateWeeklyProfitGoal tracks 7-day portfolio profit against $5,000/week top-priority minimum', () => {
+test('weekly net-profit run-rate excludes gross settlement receipts', () => {
   const today = '2026-11-12';
   const baseline = evaluateWeeklyProfitGoal(
     4731,
     INITIAL_JERRY_STATE.transactions,
-    INITIAL_JERRY_STATE.owner.weeklyProfitMinimumUsd,
+    1500,
     today
   );
 
-  assert.equal(baseline.weeklyMinimumUsd, 5000);
+  assert.equal(baseline.weeklyMinimumUsd, 1500);
   assert.equal(baseline.weeklyRunRateUsd, 1103.9);
   assert.equal(baseline.weekSettledUsd, 0);
   assert.equal(baseline.achieved, false);
-  assert.equal(baseline.remainingUsd, 3896.1);
+  assert.equal(baseline.remainingUsd, 396.1);
 
   const boosted = evaluateWeeklyProfitGoal(
     4731,
@@ -490,31 +494,31 @@ test('evaluateWeeklyProfitGoal tracks 7-day portfolio profit against $5,000/week
         note: 'Outside 7-day window',
       },
     ],
-    5000,
+    1500,
     today
   );
 
   assert.equal(boosted.weekSettledUsd, 4000);
-  assert.equal(boosted.currentWeeklyProfitUsd, 5103.9);
-  assert.equal(boosted.achieved, true);
-  assert.equal(boosted.progressPct, 100);
-  assert.equal(boosted.remainingUsd, 0);
+  assert.equal(boosted.currentWeeklyProfitUsd, 1103.9);
+  assert.equal(boosted.achieved, false);
+  assert.equal(boosted.progressPct, 73.6);
+  assert.equal(boosted.remainingUsd, 396.1);
 });
 
-test('evaluateMonthlyProfitGoal tracks monthly portfolio profit against $20,000/month minimum', () => {
+test('monthly net-profit run-rate excludes gross settlement receipts', () => {
   const today = '2026-11-12';
   const baseline = evaluateMonthlyProfitGoal(
     4731,
     INITIAL_JERRY_STATE.transactions,
-    INITIAL_JERRY_STATE.owner.monthlyProfitMinimumUsd,
+    6000,
     today
   );
 
-  assert.equal(baseline.monthlyMinimumUsd, 20000);
+  assert.equal(baseline.monthlyMinimumUsd, 6000);
   assert.equal(baseline.monthlyRunRateUsd, 4731);
   assert.equal(baseline.monthSettledUsd, 0);
   assert.equal(baseline.achieved, false);
-  assert.equal(baseline.remainingUsd, 15269);
+  assert.equal(baseline.remainingUsd, 1269);
 
   const boosted = evaluateMonthlyProfitGoal(
     4731,
@@ -563,15 +567,15 @@ test('evaluateMonthlyProfitGoal tracks monthly portfolio profit against $20,000/
         note: 'Previous month excluded',
       },
     ],
-    20000,
+    6000,
     today
   );
 
   assert.equal(boosted.monthSettledUsd, 15500);
-  assert.equal(boosted.currentMonthlyProfitUsd, 20231);
-  assert.equal(boosted.achieved, true);
-  assert.equal(boosted.progressPct, 100);
-  assert.equal(boosted.remainingUsd, 0);
+  assert.equal(boosted.currentMonthlyProfitUsd, 4731);
+  assert.equal(boosted.achieved, false);
+  assert.equal(boosted.progressPct, 78.9);
+  assert.equal(boosted.remainingUsd, 1269);
 });
 
 test('calculateUnifiedPortfolio treats saved profit reserve as a separate capital bucket', () => {
@@ -599,14 +603,14 @@ test('calculateUnifiedPortfolio never turns reserve-only capital into negative o
   assert.equal(summary.totalBalanceUsd, 5000);
 });
 
-test('buildDailyProfitPlan produces >= $1,000/day zero-capital-risk plan and tracks daily run completion', () => {
-  const plan = buildDailyProfitPlan(1000, 4731, undefined, '2026-11-12');
+test('buildDailyProfitPlan does not invent contribution before customer and cost evidence exists', () => {
+  const plan = buildDailyProfitPlan(100, 4731, undefined, '2026-11-12');
   assert.equal(plan.executedToday, false);
-  assert.equal(plan.playbookTotalUsd, 1125);
-  assert.ok(plan.projectedTotalDailyUsd >= 1000);
-  assert.ok(plan.steps.every((s) => s.capitalRiskUsd === 0));
+  assert.equal(plan.playbookTotalUsd, 0);
+  assert.equal(plan.projectedTotalDailyUsd, 157.7);
+  assert.ok(plan.steps.every((s) => s.capitalRiskUsd === 0 && s.netProfitUsd === 0));
 
-  const ran = buildDailyProfitPlan(1000, 4731, '2026-11-12', '2026-11-12');
+  const ran = buildDailyProfitPlan(100, 4731, '2026-11-12', '2026-11-12');
   assert.equal(ran.executedToday, true);
 });
 
@@ -685,7 +689,7 @@ test('daily growth uses reconciled ledger state instead of stale snapshots after
 
   const result = evaluateDailyGrowthProgression(
     [reorgedSettlement],
-    [{ date: today, profitUsd: 1200, methodsUsed: 1, summary: 'stale pre-reorg snapshot' }],
+    [{ date: today, profitUsd: 1200, methodsUsed: 1, summary: 'stale pre-reorg snapshot', financialEvidenceStatus: 'verified_from_ledger' }],
     1000,
     today
   );
@@ -697,14 +701,15 @@ test('daily growth uses reconciled ledger state instead of stale snapshots after
 test('evaluateDailyGrowthProgression tracks beating previous day profit and rising streak', () => {
   const today = '2026-11-12';
   const history = [
-    { date: '2026-11-10', profitUsd: 960, methodsUsed: 2, summary: 'verified historical test fixture' },
-    { date: '2026-11-11', profitUsd: 1085, methodsUsed: 3, summary: 'verified historical test fixture' },
+    { date: '2026-11-10', profitUsd: 960, methodsUsed: 2, summary: 'verified historical test fixture', financialEvidenceStatus: 'verified_from_ledger' as const },
+    { date: '2026-11-11', profitUsd: 1085, methodsUsed: 3, summary: 'verified historical test fixture', financialEvidenceStatus: 'verified_from_ledger' as const },
   ];
   const before = evaluateDailyGrowthProgression([], history, 1000, today);
 
   assert.equal(before.previousDayProfitUsd, 1085);
   assert.equal(before.todayProfitUsd, 0);
   assert.equal(before.beatPreviousDay, false);
+  assert.equal(before.financialDataStatus, 'verified_from_ledger');
   assert.ok(before.targetToBeatPreviousDayUsd > 1085);
 
   const after = evaluateDailyGrowthProgression(
@@ -727,11 +732,19 @@ test('evaluateDailyGrowthProgression tracks beating previous day profit and risi
     today
   );
 
-  assert.equal(after.todayProfitUsd, 1280);
-  assert.equal(after.beatPreviousDay, true);
-  assert.equal(after.deltaVsPreviousDayUsd, 195);
-  assert.ok(after.growthStreakDays >= 3);
-  assert.ok(after.nextDayMinimumToBeatTodayUsd > 1280);
+  assert.equal(after.todayProfitUsd, 0);
+  assert.equal(after.beatPreviousDay, false);
+  assert.equal(after.deltaVsPreviousDayUsd, -1085);
+  assert.ok(after.nextDayMinimumToBeatTodayUsd > 1085);
+
+  const verifiedNetProfit = evaluateDailyGrowthProgression([], [
+    ...history,
+    { date: today, profitUsd: 1280, methodsUsed: 0, summary: 'independently reconciled daily net profit', financialEvidenceStatus: 'verified_from_ledger' },
+  ], 1000, today);
+  assert.equal(verifiedNetProfit.todayProfitUsd, 1280);
+  assert.equal(verifiedNetProfit.beatPreviousDay, true);
+  assert.equal(verifiedNetProfit.deltaVsPreviousDayUsd, 195);
+  assert.ok(verifiedNetProfit.growthStreakDays >= 3);
 });
 
 test('evaluateHumanUnderstandingProgress confirms daily understanding exceeds previous day and grows with new insights', () => {
