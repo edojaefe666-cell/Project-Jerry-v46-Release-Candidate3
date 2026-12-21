@@ -89,3 +89,17 @@ A sponsorship award or pledge is a receivable/projection, not cash. Cash is reco
 - End-to-end tests cover owner isolation, source provenance, eligibility, expired deadlines, duplicates, disqualification, owner approval, pledge-versus-cash separation and financial evidence.
 
 A passing software workflow proves the capability to pursue sponsorship; it does not guarantee an award. Stage 2 must not be marked complete while the required sponsorship discovery, proposal, authorization, tracking and evidence workflows remain unimplemented or untested.
+
+## Evidence-gated proposal generation
+
+The existing opportunity radar now has a deterministic proposal-draft builder in `src/lib/sponsorshipProposal.ts`. It:
+- requires an independently verified official HTTPS programme source;
+- blocks unknown or confirmed-ineligible applicant/geographic status;
+- blocks unknown or required upfront-fee status;
+- requires a sponsor objective, current project description, capability inventory and bounded pilot;
+- requires test evidence references before a capability can be labelled implemented-and-tested;
+- labels planned and incompletely tested capabilities accurately;
+- requires measurable success criteria, deliverables and owner-approved pilot scope;
+- generates a non-binding draft for owner review only, never an application submission or acceptance of terms.
+
+Unit tests cover verified readiness, unknown eligibility, fees, missing test evidence, planned capability labels, owner authorization and invalid pilot scope. The generator does not invent award amounts, customer metrics, ROI or outcomes.
