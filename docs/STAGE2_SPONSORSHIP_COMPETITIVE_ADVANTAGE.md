@@ -165,3 +165,12 @@ Allowed decisions are `confirmed_by_owner`, `rejected_by_owner` and `needs_more_
 
 
 The Business Lab sponsorship workspace exposes these claim candidates from the latest persisted source capture. It displays the source event ID and SHA-256, permits the owner to record one decision per candidate for that capture, and shows when a decision has already been recorded. A subsequent source fetch supersedes the previous capture for new decisions: the server rejects reviews against older captures. Existing decisions remain in the immutable history and do not carry forward automatically to a refreshed page.
+
+
+## Sponsorship proposal evidence gate
+
+Saving a sponsorship proposal version is now blocked unless the latest persisted official-source capture is no more than 30 days old, uses an HTTPS source URL, and contains candidate passages in all five review categories: eligibility, geography, deadline, funding and fees. Every extracted candidate in that capture must have a matching owner-authenticated `confirmed_by_owner` decision in the append-only review history. The gate validates the exact source event ID and page digest, candidate index/category, excerpt SHA-256, event evidence reference, authenticated actor UID and the explicit `automatedVerification: not_verified` marker. Decisions from earlier captures do not carry forward.
+
+A successful gate snapshot (source event, page digest/URL/timestamp, owner UID, categories, candidate count and decision-event IDs) is stored with the proposal version's evidence metadata. The generic owner review-event endpoint cannot forge the structured `claimReview` object used by this gate. A blocked save returns the missing or unresolved evidence reasons and does not create a proposal version.
+
+This is a conservative completeness gate, not an automated determination that Jerry legally qualifies or that programme terms are favorable. Owner confirmation must mean the owner has compared each passage with current official terms. Missing candidate passages block the proposal rather than being interpreted as absence of restrictions. Proposal saving remains owner review only; it never submits an application, accepts terms or authorizes spending.
