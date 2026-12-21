@@ -76,6 +76,14 @@ Jerry may autonomously research public opportunities, verify official terms, ran
 
 A sponsorship award or pledge is a receivable/projection, not cash. Cash is recognized only after actual receipt, settlement, reconciliation and journal posting in the canonical ledger. No duplicate sponsorship ledger is permitted.
 
+## Recognition review builder from persisted evidence
+
+Migration `0078_sponsorship_recognition_evidence_trust_status.sql` distinguishes caller-supplied snapshots from snapshots assembled from persisted server-side records. The owner-only endpoint `POST /api/gsc/sponsorship/opportunities/:opportunityId/recognition-reviews/build` accepts only an agreement reference; it does not accept verification booleans or evidence objects.
+
+The store builder loads the immutable `agreement_verified` event, matching `fulfilment_verified` events, and posted deferred-receipt journal links under the authenticated owner and opportunity. It derives the recognition snapshot from those records and uses a separate persisted-evidence trust status. The result is idempotent and append-only.
+
+**Current result is intentionally blocked:** the repository has no durable independent bank-feed reconciliation record yet. The builder therefore adds `independent_settlement_reconciliation_not_persisted` and cannot mark the snapshot eligible for accounting review until that missing evidence exists. A missing posted deferred receipt is separately reported. No journal posting, revenue recognition or withdrawal is authorized. The generic caller-supplied snapshot API remains labelled `caller_supplied_unverified`.
+
 ## Executed agreement verification and fulfilment binding
 
 Migration `0077_sponsorship_agreement_verified_event.sql` adds an immutable `agreement_verified` event and a unique agreement-evidence fingerprint per opportunity. `verifySponsorshipAgreement` defines a server-side adapter contract that must independently retrieve and validate an executed agreement, counterparty identity, currency, amount cap, document digest, verifier and provider proof. `recordVerifiedSponsorshipAgreement` persists the resulting evidence with revenue recognition and journal posting explicitly disabled.
