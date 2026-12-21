@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { transitionWorkforceDispatchAttempt } from './workforceDispatchAttemptTransitionStore.ts';
+import { revokeOwnerWorkforceAgent } from './workforceActivationStore.ts';
 
 const enabled = process.env.JERRY_WORKFORCE_DISPATCH_TEST_DATABASE === '1';
 const databaseName = process.env.SQL_DB_NAME ?? '';
@@ -120,6 +121,32 @@ test('dispatch outcomes require independent evidence and append atomic owner-sco
       ['dispatch_ambiguous', 'dispatched', 'ambiguous', uid],
       ['ambiguous_reconciled', 'ambiguous', 'succeeded', uid],
     ]);
+
+    // A second already-prepared attempt must not survive owner revocation.
+    const staleAttemptId = `attempt-stale-${suffix}`;
+    await setup.query(`INSERT INTO jerry_workforce_dispatch_attempts
+      (owner_id,attempt_id,task_id,execution_id,agent_id,capability_verification_id,
+       idempotency_key,request_hash,execution_epoch,activation_authorization_epoch,status)
+      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,1,'dispatched')`,
+      [ownerId, staleAttemptId, taskId, executionId, agentId, verificationId,
+       `dispatch-stale-key-${suffix}`, 'f'.repeat(64), epoch]);
+    await setup.query(`INSERT INTO jerry_workforce_dispatch_events
+      (owner_id,attempt_id,actor_uid,event_type,from_status,to_status,execution_epoch,details_json)
+      VALUES($1,$2,$3,'dispatch_started','prepared','dispatched',$4,'{}'::jsonb)`,
+      [ownerId, staleAttemptId, uid, epoch]);
+
+    const revoked = await revokeOwnerWorkforceAgent(uid, {
+      agentId, reason: 'Integration test revokes dispatch admission',
+    });
+    assert.equal(revoked?.status, 'revoked');
+    await assert.rejects(
+      transitionWorkforceDispatchAttempt(uid, {
+        attemptId: staleAttemptId, outcome: 'ambiguous',
+        evidenceReference: 'must-not-run', reason: 'revoked grant should fence transition',
+      }, { verifyOutcome: async () => ({ verified: true }) }),
+      /DISPATCH_ADMISSION_REVOKED/,
+      'Revoked activation must fence an attempt prepared under the old authorization epoch.',
+    );
   } finally {
     try { await setup.query('ROLLBACK'); } catch { /* setup transaction may already be committed */ }
     // Dispatch lifecycle events are append-only by design. Keep this uniquely
