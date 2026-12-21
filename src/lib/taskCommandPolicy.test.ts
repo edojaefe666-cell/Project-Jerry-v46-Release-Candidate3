@@ -100,4 +100,7 @@ test('brain_analysis is limited to internal zero-spend operations tasks', () => 
   assert.equal(parseCreateTaskInput({
     ...valid, title: 'Build a feature', category: 'operations', executionKind: 'brain_analysis',
   }).ok, false);
+  assert.equal(parseCreateTaskInput({
+    ...valid, title: 'Plan: X', category: 'operations', executionKind: 'brain_analysis',
+  }).ok, false);
 });
