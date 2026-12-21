@@ -220,6 +220,7 @@ export function BusinessLab({
     currency: 'USD',
     eligibleCountries: ['US'],
     termsVersion: 'v1',
+    termsText: '',
   });
 
   const refreshCommerceOffers = async () => {
@@ -483,8 +484,9 @@ export function BusinessLab({
     if (commerceSaving) return;
     const countries = offerDraft.eligibleCountries;
     if (!offerDraft.title.trim() || !/^[1-9][0-9]*$/.test(offerDraft.amountMinorUnits) ||
-        countries.length === 0 || countries.some(country => !/^[A-Z]{2}$/.test(country))) {
-      setCommerceError('Enter a title, positive minor-unit amount and valid ISO country codes.');
+        countries.length === 0 || countries.some(country => !/^[A-Z]{2}$/.test(country)) ||
+        offerDraft.termsText.trim().length < 20 || offerDraft.termsText.trim().length > 20000) {
+      setCommerceError('Enter a title, positive minor-unit amount, valid ISO country codes and buyer-readable terms of 20–20,000 characters.');
       return;
     }
     setCommerceSaving(true);
@@ -492,7 +494,7 @@ export function BusinessLab({
     setCommerceNotice(null);
     try {
       await createGscCommerceOffer({ ...offerDraft, title: offerDraft.title.trim() });
-      setOfferDraft(current => ({ ...current, title: '', amountMinorUnits: '' }));
+      setOfferDraft(current => ({ ...current, title: '', amountMinorUnits: '', termsText: '' }));
       setCommerceNotice('Draft saved. It is not published and cannot be purchased until separately approved and checkout eligibility is verified.');
       await refreshCommerceOffers();
     } catch (error) {
@@ -2294,6 +2296,12 @@ export function BusinessLab({
               <label className="text-xs text-slate-600">Terms version
                 <input required maxLength={80} value={offerDraft.termsVersion} onChange={e => setOfferDraft(v => ({ ...v, termsVersion: e.target.value }))}
                   className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm" />
+              </label>
+              <label className="text-xs text-slate-600 md:col-span-2 xl:col-span-4">Buyer-facing offer terms
+                <textarea required minLength={20} maxLength={20000} rows={6} value={offerDraft.termsText}
+                  onChange={e => setOfferDraft(v => ({ ...v, termsText: e.target.value }))}
+                  className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+                  placeholder="Explain deliverables, delivery timing, refund conditions, support, exclusions and any recurring charges." />
               </label>
               <div className="md:col-span-2 xl:col-span-4">
                 <button type="submit" disabled={commerceSaving} className="px-4 py-2 text-xs font-medium text-white bg-slate-900 rounded-lg disabled:opacity-50">
