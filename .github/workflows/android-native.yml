@@ -39,11 +39,14 @@ jobs:
       # hosted runner so the x86_64 emulator can use hardware virtualization
       # rather than timing out Android system services under Linux TCG.
       max-parallel: 1
-      # Keep the completed API 29 artifact; this dedicated fix branch runs
-      # only the API 35 emulator while the API 35 failure is being debugged.
+      # This focused fix workflow runs only API 35. The API 29 build artifact
+      # from the earlier verified build is retained and does not need rerunning.
       matrix:
-        api-level: ${{ github.ref_name == 'fix/android-api35-recovery-dialog-foreground' && fromJSON('[35]') || fromJSON('[29,35]') }}
-    runs-on: ${{ matrix.api-level == 35 && 'macos-15-intel' || 'ubuntu-22.04' }}
+        include:
+          - api-level: 35
+            os: macos-15-intel
+            arch: x86_64
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 75
     steps:
       - name: Check out source
@@ -166,10 +169,9 @@ jobs:
           ANDROID_I_WANT_MY_TCG: ${{ matrix.os == 'ubuntu-22.04' && 'yes' || '' }}
         with:
           api-level: ${{ matrix.api-level }}
-          arch: x86_64
-          # API 35 uses the lean AOSP image; API 29 retains its proven Google APIs image.
-          target: ${{ matrix.api-level == 35 && 'default' || 'google_apis' }}
           arch: ${{ matrix.arch }}
+          # API 35 uses the lean AOSP image.
+          target: default
           profile: pixel_2
           # API 35 runs with hardware virtualization on the supported Intel macOS runner;
           # retain four guest cores instead of the slower Linux TCG configuration.
