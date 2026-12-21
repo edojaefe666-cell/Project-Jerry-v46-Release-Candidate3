@@ -166,6 +166,7 @@ jobs:
           ANDROID_I_WANT_MY_TCG: ${{ matrix.os == 'ubuntu-22.04' && 'yes' || '' }}
         with:
           api-level: ${{ matrix.api-level }}
+          arch: x86_64
           # API 35 uses the lean AOSP image; API 29 retains its proven Google APIs image.
           target: ${{ matrix.api-level == 35 && 'default' || 'google_apis' }}
           arch: ${{ matrix.arch }}
