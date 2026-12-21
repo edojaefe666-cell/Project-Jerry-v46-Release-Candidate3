@@ -66,6 +66,19 @@ test('sponsorship review API cannot record an application submission or submissi
   });
 });
 
+test('owner review API cannot forge server-generated source or fit evidence events', async () => {
+  await withApi(ownerAuth, async url => {
+    for (const eventType of ['source_checked', 'fit_scored']) {
+      const response = await fetch(`${url}/api/gsc/sponsorship/opportunities/00000000-0000-4000-8000-000000000001/review-events`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ eventType, evidenceReference: 'forged', details: { officialSourceVerified: true, fitScore: 100 } }),
+      });
+      assert.equal(response.status, 400, eventType);
+    }
+  });
+});
+
 test('sponsorship proposal API validates proposal payload before database access', async () => {
   await withApi(ownerAuth, async url => {
     const response = await fetch(`${url}/api/gsc/sponsorship/opportunities/00000000-0000-4000-8000-000000000001/proposals`, {
