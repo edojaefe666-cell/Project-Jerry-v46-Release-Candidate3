@@ -101,6 +101,7 @@ import {
   updateWorkspaceForUserAtomic,
   runIdempotentWorkspaceCommand,
     recoverStaleTaskExecutions,
+    startTaskExecution,
 } from './src/db/users.ts';
 import type {
   BusinessOpportunity,
@@ -4319,15 +4320,36 @@ const deviceApprovalRateLimit = createSharedOwnerRateLimiter('device-approval', 
     }
   });
 
-  // Task execution is fail-closed until a real, independently verifiable
-  // execution adapter is configured. An LLM-generated summary is not evidence
-  // that an external task ran, so this endpoint must not create an execution
-  // record, consume approval, or mark a task complete.
-  app.post('/api/jerry/execute-task', requireAuth, (_req: AuthRequest, res) => {
-    res.status(501).json({
-      error: 'No verified task execution adapter is configured. No task was started or marked complete.',
-      status: 'not_executed',
-    });
+  // Only the built-in read-only workspace audit executor is currently supported.
+  // Other task kinds remain blocked until their typed adapter and independent verifier exist.
+  app.post('/api/jerry/execute-task', requireAuth, requireExecutionEnabled, async (req: AuthRequest, res) => {
+    const body = req.body as { taskId?: unknown; idempotencyKey?: unknown; approvalId?: unknown };
+    if (typeof body.taskId !== 'string' || typeof body.idempotencyKey !== 'string' ||
+        (body.approvalId !== undefined && typeof body.approvalId !== 'string')) {
+      res.status(400).json({ error: 'taskId and idempotencyKey are required; approvalId must be a string when supplied.' });
+      return;
+    }
+    try {
+      const result = await startTaskExecution(
+        req.user!.uid, req.user!.email ?? 'owner@jerry.workspace',
+        body.taskId, body.idempotencyKey,
+        typeof body.approvalId === 'string' ? body.approvalId : undefined,
+      );
+      res.status(result.replayed ? 200 : 202).json({
+        status: result.status === 'running' ? 'queued' : result.status,
+        executionId: result.executionId,
+        taskId: body.taskId,
+        replayed: result.replayed,
+        worker: 'durable_read_only_workspace_audit',
+        note: 'Queue admission is durable; completion is reported only after independent verification by the worker.',
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Task admission failed.';
+      const status = /Task not found/i.test(message) ? 404
+        : /AUTONOMOUS_EXECUTOR_UNAVAILABLE|already active|already completed|approval is required|IDEMPOTENCY_CONFLICT/i.test(message) ? 409
+        : 500;
+      res.status(status).json({ error: status === 500 ? 'Task admission failed.' : message, status: 'not_queued' });
+    }
   });
 
   app.post('/api/jerry/tasks/recover', requireAuth, requireExecutionEnabled, async (req: AuthRequest, res) => {
