@@ -208,7 +208,6 @@ export class PostgresGscProspectRepository {
           confidenceScore: prospect.confidenceScore, customerSegment: prospect.customerSegment,
           buyerProblem: prospect.buyerProblem, stage: prospect.stage,
           contactPermissionStatus: prospect.contactPermissionStatus, suppressed: prospect.suppressed,
-          assessment,
         })).digest('hex');
         const inserted = await client.query<{assessedAt:string}>(
           `INSERT INTO jerry_gsc_prospect_qualification_assessments
