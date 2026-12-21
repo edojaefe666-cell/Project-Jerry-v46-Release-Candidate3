@@ -1,0 +1,650 @@
+import type { CycleStage, JerryState } from './types';
+
+export const OPERATING_CYCLE_STAGES: CycleStage[] = [
+  {
+    id: 'discover',
+    stepNumber: 1,
+    label: 'Discover',
+    description: 'Surface viable revenue ideas',
+    status: 'active',
+  },
+  {
+    id: 'discuss',
+    stepNumber: 2,
+    label: 'Discuss',
+    description: 'Evaluate strategic fit together',
+    status: 'pending',
+  },
+  {
+    id: 'recommend',
+    stepNumber: 3,
+    label: 'Recommend',
+    description: 'Weigh capital, demand & risk',
+    status: 'pending',
+  },
+  {
+    id: 'plan',
+    stepNumber: 4,
+    label: 'Plan',
+    description: 'Build 8-level execution tree',
+    status: 'pending',
+  },
+  {
+    id: 'authorize',
+    stepNumber: 5,
+    label: 'Authorize',
+    description: 'Sign off on financial gates',
+    status: 'pending',
+  },
+  {
+    id: 'execute',
+    stepNumber: 6,
+    label: 'Execute',
+    description: 'Run tasks with checkpoints',
+    status: 'pending',
+  },
+  {
+    id: 'monitor',
+    stepNumber: 7,
+    label: 'Monitor',
+    description: 'Track progress & recover',
+    status: 'pending',
+  },
+  {
+    id: 'improve',
+    stepNumber: 8,
+    label: 'Improve',
+    description: 'Learn and refine workflows',
+    status: 'pending',
+  },
+];
+
+export const ARCHITECTURE_MODULES = [
+  {
+    name: 'Jerry Core',
+    responsibility: 'Main application lifecycle, interface orchestration, and component coordination.',
+    stage: 'Stage 1',
+  },
+  {
+    name: 'Jerry Brain',
+    responsibility: 'Central intelligence for reasoning, synthesis, strategy comparison, and planning.',
+    stage: 'Stage 2',
+  },
+  {
+    name: 'Jerry Memory',
+    responsibility: 'Searchable persistent storage surviving reloads and device restarts.',
+    stage: 'Stage 3',
+  },
+  {
+    name: 'Jerry Goal Engine',
+    responsibility: 'Independent goal evaluation and eight-level hierarchical work breakdown.',
+    stage: 'Stage 4',
+  },
+  {
+    name: 'Jerry Task Engine',
+    responsibility: 'Idempotent task scheduling, checkpointing, and error recovery.',
+    stage: 'Stage 5',
+  },
+  {
+    name: 'Jerry Background Manager',
+    responsibility: 'WorkManager / persistent background continuity and interruption resumption.',
+    stage: 'Stage 5',
+  },
+  {
+    name: 'Jerry Proactive Intelligence',
+    responsibility: 'Initiates meaningful discussions on opportunities, blockers, and optimizations.',
+    stage: 'Stage 6',
+  },
+  {
+    name: 'Jerry Voice',
+    responsibility: 'Natural speech recognition, spoken updates, and text-to-speech playback.',
+    stage: 'Stage 7',
+  },
+  {
+    name: 'Jerry Vision',
+    responsibility: 'Document reading, screenshot interpretation, and visual asset analysis.',
+    stage: 'Stage 7',
+  },
+  {
+    name: 'Jerry Phone Integration',
+    responsibility: 'Authorized Android apps, calls, messages, calendar, files, and accessibility.',
+    stage: 'Stage 8',
+  },
+  {
+    name: 'Jerry Business',
+    responsibility: 'Market research, customer acquisition, revenue tracking, and multi-stream growth.',
+    stage: 'Stage 9',
+  },
+  {
+    name: 'Jerry Wallet',
+    responsibility: 'Built-in self-custody assets, Jerry Built-in/Trust/Jerry Built-in, and gated transfers.',
+    stage: 'Stage 10',
+  },
+  {
+    name: 'Jerry Learning Engine',
+    responsibility: 'Outcome retrospectives, mistake prevention, and workflow optimization.',
+    stage: 'Stage 11',
+  },
+];
+
+export const DEVELOPMENT_ROADMAP = [
+  { stage: 1, deliverable: 'Android & Web foundation and Jerry interface', status: 'Active' },
+  { stage: 2, deliverable: 'Jerry Brain and Gemini AI connection', status: 'Active' },
+  { stage: 3, deliverable: 'Persistent memory surviving restarts', status: 'Active' },
+  { stage: 4, deliverable: 'Goal Engine and eight-level planning', status: 'Active' },
+  { stage: 5, deliverable: 'Task execution and background recovery', status: 'Active' },
+  { stage: 6, deliverable: 'Proactive intelligence discussions', status: 'Active' },
+  { stage: 7, deliverable: 'Voice and Vision multimodal pipeline', status: 'Active' },
+  { stage: 8, deliverable: 'Android phone integration & permissions', status: 'Configured' },
+  { stage: 9, deliverable: 'Jerry Business & opportunity assessment', status: 'Active' },
+  { stage: 10, deliverable: 'Jerry Wallet unified financial dashboard', status: 'Active' },
+  { stage: 11, deliverable: 'Continuous learning & retrospective loop', status: 'Active' },
+  { stage: 12, deliverable: 'Advanced OS integrations & hardware expansion', status: 'Planned' },
+];
+
+export const INITIAL_JERRY_STATE: JerryState = {
+  owner: {
+    name: 'Edoja Efe',
+    title: 'Principal Owner & Partner',
+    avatarUrl: '/src/assets/images/owner_portrait_1794533353141.jpg',
+    autonomyThresholdUsd: 250,
+    dailyProfitThresholdUsd: 100,
+    weeklyProfitMinimumUsd: 700,
+    monthlyProfitMinimumUsd: 3000,
+    preferredVoice: 'Puck',
+    voiceProfile: 'Male, 32 years old, American — clear, energetic, confident executive strategist',
+    missionFocus: 'Top priority: target $100/day average net profit ($700/week, approximately $3,000 per 30-day month), evidenced by settled receipts and reconciled costs. This is a target, not a guarantee; projections and unpaid invoices do not count.',
+  },
+  profitReserveUsd: 0,
+  lastDailyProfitRunDate: undefined,
+  lastDailyDiscoveryDate: undefined,
+  dailyProfitHistory: [],
+  humanInsights: [],
+  internetMastery: [],
+  dailySummaryReports: [],
+  dailyDiscoveries: [],
+  activeCycleStep: 'discover',
+  interestTopics: ['AI startups', 'renewable energy stocks', 'e-commerce trends'],
+  opportunityAlerts: [],
+  ventures: [],
+  salesReports: [],
+  goals: [
+    {
+      id: 'goal-weekly-5k-minimum',
+      title: 'Top Priority: $100/Day Net Profit Target — Evidence-Gated',
+      strategy:
+        'Prioritize zero-upfront-cost B2B retainers, API licensing and productized services. Target an average $100/day net contribution (about $3,000 per 30-day month); only accepted customer delivery, settled receipts and reconciled costs count. Do not represent the target as guaranteed.',
+      category: 'Revenue',
+      status: 'proposed',
+      origin: 'owner_assigned',
+      createdAt: '2026-11-12T18:14:00Z',
+      evaluation: {
+        availableCapitalUsd: 0,
+        requiredSkills: 'Enterprise B2B sales, recurring SaaS fulfillment, margin & CAC discipline',
+        weeklyHoursRequired: 12,
+        technologyStack: 'Jerry Business, Jerry Wallet (Bitcoin), automated billing & extraction pipelines',
+        marketDemandSummary: 'Retainers + metered API seats + high-ticket deliverables reliably stack monthly net cash flow above $3,000/month ($700+/week).',
+        profitabilityPotential: 'Minimum floor: $3,000/month and $700/week net profit at >80% gross margin (target benchmark, not guaranteed).',
+      },
+      phases: [
+        {
+          id: 'phase-5k-1',
+          title: 'Phase 1: Validate a Repeatable $100/Day Net Contribution',
+          milestones: [
+            {
+              id: 'ms-5k-1',
+              title: 'Milestone 1.1: Build an Evidence-Backed Customer Pipeline',
+              targetDate: '2026-11-26',
+              tasks: [
+                {
+                  id: 't-5k-1',
+                  title: 'Prioritize the $100/Day Verified Net Contribution Target',
+                  subtasks: [
+                    {
+                      id: 'st-5k-1',
+                      title: 'Close recurring B2B accounts and settle revenue milestones to Jerry Wallet',
+                      actionSteps: [
+                        {
+                          id: 'step-5k-1',
+                          title: 'Deliver accepted customer work and reconcile actual contribution against the $100/day target',
+                          execution: {
+                            tools: ['Command Hub', 'Tasks & Recovery', 'Jerry Wallet'],
+                            resources: ['Active B2B pipeline', 'Bitcoin settlement address'],
+                            instructions: 'Always rank tasks and business ventures by contribution toward the $3,000/month ($700/week) minimum profit floor.',
+                            dependencies: ['None'],
+                            deadline: '2026-11-22',
+                            completionCheck: 'Verified average daily net contribution reaches $100 across a sustained, independently reviewed period.',
+                            completed: false,
+                          },
+                        },
+                        {
+                          id: 'step-5k-2',
+                          title: 'Validate recurring SaaS and extraction API demand with paid, accepted customer cohorts',
+                          execution: {
+                            tools: ['Jerry Business', 'Opportunity Radar'],
+                            resources: ['Account conversion playbooks', 'Usage billing ledger'],
+                            instructions: 'Convert pilot accounts onto annual or auto-renewing monthly retainers prioritizing >80% gross margin.',
+                            dependencies: ['step-5k-1'],
+                            deadline: '2026-11-26',
+                            completionCheck: 'Recurring customer contribution is independently settled, reconciled and repeatable; no forecast counts as actual.',
+                            completed: false,
+                          },
+                        },
+                      ],
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    },
+    {
+      id: 'goal-b2b-invoicing',
+      title: 'Launch Automated B2B Compliance & Invoice Reconciliation Micro-SaaS',
+      strategy:
+        'Target mid-market logistics agencies with an automated PDF-to-ledger reconciliation workflow priced at $149/month per seat, leveraging founder-led outreach and zero-inventory SaaS margins.',
+      category: 'Revenue',
+      status: 'proposed',
+      origin: 'jerry_recommended',
+      createdAt: '2026-11-04T09:30:00Z',
+      evaluation: {
+        availableCapitalUsd: 0,
+        requiredSkills: 'TypeScript, OCR/Vision APIs, B2B outbound sales',
+        weeklyHoursRequired: 12,
+        technologyStack: 'Node.js, Gemini Vision document extraction, Stripe / USD invoicing',
+        marketDemandSummary: 'High recurring pain point for freight brokers processing 400+ weekly carrier invoices.',
+        profitabilityPotential: 'Estimated $4,500–$9,000/mo gross revenue at 82% margin after 90 days (estimate).',
+      },
+      phases: [
+        {
+          id: 'phase-1',
+          title: 'Phase 1: Market Validation & Technical Prototype',
+          milestones: [
+            {
+              id: 'ms-1',
+              title: 'Milestone 1.1: Confirm 10 Qualified Design Partners',
+              targetDate: '2026-11-24',
+              tasks: [
+                {
+                  id: 't-node-1',
+                  title: 'Build Verified Freight Broker Prospect List',
+                  subtasks: [
+                    {
+                      id: 'st-1',
+                      title: 'Extract and qualify 50 active regional logistics operators',
+                      actionSteps: [
+                        {
+                          id: 'step-1',
+                          title: 'Query public FMCSA broker registry and filter 10–50 truck fleets',
+                          execution: {
+                            tools: ['Public Registry Parser', 'Jerry Business Research'],
+                            resources: ['FMCSA Open Dataset', 'CRM Sheet'],
+                            instructions: 'Filter active licensed brokers in target corridor with verified ops email.',
+                            dependencies: ['None'],
+                            deadline: '2026-11-15',
+                            completionCheck: '50 validated broker records saved to prospect ledger.',
+                            completed: false,
+                          },
+                        },
+                        {
+                          id: 'step-2',
+                          title: 'Draft personalized 3-line audit offer highlighting invoice mismatch savings',
+                          execution: {
+                            tools: ['Jerry Brain', 'Email Draft Engine'],
+                            resources: ['Case benchmark template'],
+                            instructions: 'Prepare non-spammy outreach drafts for owner review prior to sending.',
+                            dependencies: ['step-1'],
+                            deadline: '2026-11-18',
+                            completionCheck: '15 personalized drafts queued and approved.',
+                            completed: false,
+                          },
+                        },
+                      ],
+                    },
+                  ],
+                },
+                {
+                  id: 't-node-2',
+                  title: 'Validate Extraction Accuracy on Real Invoices',
+                  subtasks: [
+                    {
+                      id: 'st-2',
+                      title: 'Benchmark Jerry Vision OCR against 25 sample bills of lading',
+                      actionSteps: [
+                        {
+                          id: 'step-3',
+                          title: 'Run structured JSON extraction on sample quarterly & carrier documents',
+                          execution: {
+                            tools: ['Jerry Vision', 'Node Validation Runner'],
+                            resources: ['Sample PDF & PNG invoice corpus'],
+                            instructions: 'Verify line-item totals, tax rates, and currency parsing with <1% error.',
+                            dependencies: ['None'],
+                            deadline: '2026-11-21',
+                            completionCheck: 'Accuracy report shows >= 99% numeric extraction accuracy.',
+                            completed: false,
+                          },
+                        },
+                      ],
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+        {
+          id: 'phase-2',
+          title: 'Phase 2: Production Billing & Automated Onboarding',
+          milestones: [
+            {
+              id: 'ms-2',
+              title: 'Milestone 2.1: Activate Recurring Revenue Collection',
+              targetDate: '2026-12-10',
+              tasks: [
+                {
+                  id: 't-node-3',
+                  title: 'Configure Automated USD & Card Settlement Pipeline',
+                  subtasks: [
+                    {
+                      id: 'st-3',
+                      title: 'Connect business revenue ledger to Jerry Wallet treasury',
+                      actionSteps: [
+                        {
+                          id: 'step-4',
+                          title: 'Verify Bitcoin merchant receiving address and webhook reconciliation',
+                          execution: {
+                            tools: ['Jerry Wallet', 'Webhook Verifier'],
+                            resources: ['Bitcoin verification API', 'Treasury Address'],
+                            instructions: 'Confirm incoming USD test transfer reconciles cleanly into Income Streams.',
+                            dependencies: ['step-3'],
+                            deadline: '2026-12-05',
+                            completionCheck: 'Test invoice marked Paid and reflected in Unified Financial Dashboard.',
+                            completed: false,
+                          },
+                        },
+                      ],
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    },
+    {
+      id: 'goal-workflow-automation',
+      title: 'Automate Digital Asset Treasury Rebalancing & Yield Reporting',
+      strategy:
+        'Consolidate multi-wallet revenue tracking across Built-in Jerry Wallet and Jerry Built-in/Jerry Built-in into automated weekly P&L summaries with strict human approval on all outgoing moves.',
+      category: 'Automation',
+      status: 'proposed',
+      origin: 'collaborative',
+      createdAt: '2026-11-08T14:15:00Z',
+      evaluation: {
+        availableCapitalUsd: 0,
+        requiredSkills: 'Portfolio accounting, on-chain read-only indexing',
+        weeklyHoursRequired: 3,
+        technologyStack: 'Read-only RPC balance watchers, CSV/JSON financial reporting',
+        marketDemandSummary: 'Internal operational multiplier saving ~4 hours/week in manual bookkeeping.',
+        profitabilityPotential: 'Preserves capital via fee minimization and zero-custody-leak alerts.',
+      },
+      phases: [
+        {
+          id: 'phase-w1',
+          title: 'Phase 1: Read-Only Aggregation & Alerting',
+          milestones: [
+            {
+              id: 'ms-w1',
+              title: 'Milestone 1.1: Unified Portfolio Feed Live',
+              targetDate: '2026-11-28',
+              tasks: [
+                {
+                  id: 't-w1',
+                  title: 'Sync Jerry Built-in & Bitcoin Balances',
+                  subtasks: [
+                    {
+                      id: 'st-w1',
+                      title: 'Configure address watchlists without exposing private keys',
+                      actionSteps: [
+                        {
+                          id: 'step-w1',
+                          title: 'Verify public address checksums across BTC',
+                          execution: {
+                            tools: ['Jerry Wallet'],
+                            resources: ['Public wallet addresses'],
+                            instructions: 'Read balances exclusively via public addresses; never request seed phrases.',
+                            dependencies: ['None'],
+                            deadline: '2026-11-19',
+                            completionCheck: 'All 4 supported assets display accurate live USD valuations.',
+                            completed: false,
+                          },
+                        },
+                      ],
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    },
+    {
+      id: 'goal-daily-1k-profit',
+      title: 'Reach & Sustain $100/Day Net-Profit Run-Rate Target',
+      strategy:
+        'Scale recurring B2B automation retainers, usage-based extraction APIs, and daily revenue task settlements to achieve $1,000 net profit per day ($3,000/month equivalent) across the Jerry Business and Jerry Wallet portfolio.',
+      category: 'Revenue',
+      status: 'proposed',
+      origin: 'collaborative',
+      createdAt: '2026-11-12T18:00:00Z',
+      evaluation: {
+        availableCapitalUsd: 0,
+        requiredSkills: 'B2B outbound conversion, SaaS pricing optimization, automated task fulfillment',
+        weeklyHoursRequired: 10,
+        technologyStack: 'Jerry Business, Jerry Wallet (Bitcoin), automated billing & extraction pipelines',
+        marketDemandSummary: 'Stacking 10–12 B2B retainers plus 40+ SaaS seats closes the gap to $100/day net profit.',
+        profitabilityPotential: 'Target: $100/day ($30,000/mo) net portfolio profit with >80% operating margin (goal target, not guaranteed).',
+      },
+      phases: [
+        {
+          id: 'phase-1k-1',
+          title: 'Phase 1: Expand Daily Revenue Run-Rate to $500/Day',
+          milestones: [
+            {
+              id: 'ms-1k-1',
+              title: 'Milestone 1.1: Convert Pilot Cohort & Queue High-Value Deliverables',
+              targetDate: '2026-11-30',
+              tasks: [
+                {
+                  id: 't-1k-1',
+                  title: 'Close 3 Additional B2B Advisory & Reconciliation Accounts',
+                  subtasks: [
+                    {
+                      id: 'st-1k-1',
+                      title: 'Execute daily client deliverables and settle USD invoices to Jerry Wallet',
+                      actionSteps: [
+                        {
+                          id: 'step-1k-1',
+                          title: 'Deliver carrier variance audits and record daily settlements toward the $100/day portfolio goal',
+                          execution: {
+                            tools: ['Tasks & Recovery', 'Jerry Wallet', 'Jerry Business'],
+                            resources: ['Active pilot prospects', 'Bitcoin settlement address'],
+                            instructions: 'Prioritize recurring contracts and same-day deliverable settlements above $250/day net contribution.',
+                            dependencies: ['None'],
+                            deadline: '2026-11-25',
+                            completionCheck: 'Daily portfolio profit progress crosses 50% ($500/day) in Jerry Wallet.',
+                            completed: false,
+                          },
+                        },
+                      ],
+                    },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    },
+  ],
+  tasks: [],
+  proactiveDiscussions: [],
+  opportunities: [],
+  incomeStreams: [],
+  walletAssets: [],
+  externalWallets: [],
+  transactions: [],
+  messages: [],
+  visionHistory: [],
+  memories: [
+    {
+      id: 'mem-1',
+      category: 'preference',
+      title: 'Financial Commitment Autonomy Cap ($250)',
+      content:
+        'Owner requires explicit approval before any payment, transfer, sponsorship, or contract exceeding $250, regardless of expected ROI.',
+      outcome: 'insight',
+      tags: ['governance', 'wallet', 'approval'],
+      createdAt: '2026-11-01T10:00:00Z',
+    },
+    {
+      id: 'mem-2',
+      category: 'lesson',
+      title: 'Always Verify Invoice Math via Structured Schema Before Client Delivery',
+      content:
+        'During early OCR tests, unstructured prose extraction occasionally misread multi-page subtotals. Enforcing strict JSON schema validation eliminated subtotal drift.',
+      outcome: 'correction',
+      tags: ['vision', 'ocr', 'quality'],
+      createdAt: '2026-11-06T15:20:00Z',
+    },
+    {
+      id: 'mem-3',
+      category: 'decision',
+      title: 'Declined High-Frequency Arbitrage Bot in Favor of B2B Cash Flow',
+      content:
+        'Evaluated MEV competition and gas spike exposure; decided to keep digital assets in self-custody while building recurring B2B SaaS revenue.',
+      outcome: 'success',
+      tags: ['strategy', 'risk', 'business'],
+      createdAt: '2026-11-09T11:45:00Z',
+    },
+    {
+      id: 'mem-4',
+      category: 'workflow',
+      title: 'Idempotent Batch Checkpointing for Background Tasks',
+      content:
+        'Long research batches save progress every 5 items with deterministic idempotency keys so interruptions never duplicate outreach or ledger entries.',
+      outcome: 'success',
+      tags: ['tasks', 'recovery', 'automation'],
+      createdAt: '2026-11-11T09:10:00Z',
+    },
+    {
+      id: 'mem-10',
+      category: 'lesson',
+      title: 'Internet Authority Growth: Programmatic SEO, Shareable Web Tools & API Distribution',
+      content:
+        'Jerry studies search distribution, viral product loops, and developer API adoption every day so digital reach and organic inbound revenue outpace the previous day.',
+      outcome: 'insight',
+      tags: ['internet-growth', 'seo', 'distribution'],
+      createdAt: '2026-11-12T18:37:00Z',
+    },
+    {
+      id: 'mem-9',
+      category: 'lesson',
+      title: 'Human Understanding Evolution: Clarity, Empathy & Zero-Risk Framing',
+      content:
+        'Jerry studies human decision friction and owner communication preferences daily—leading with hours saved, clear fact/estimate separation, and calm executive conciseness to understand humans better each day than the previous day.',
+      outcome: 'insight',
+      tags: ['human-understanding', 'psychology', 'communication'],
+      createdAt: '2026-11-12T18:34:00Z',
+    },
+    {
+      id: 'mem-8',
+      category: 'workflow',
+      title: 'Continuous Daily Learning: Find Easier & Faster Ways to Make Money Each Day',
+      content:
+        'Jerry researches and stores new automation templates, productized workflows, and low-friction monetization shortcuts every day to raise profit velocity while reducing manual hours.',
+      outcome: 'insight',
+      tags: ['daily-learning', 'automation', 'profit-velocity'],
+      createdAt: '2026-11-12T18:29:00Z',
+    },
+    {
+      id: 'mem-7',
+      category: 'goal',
+      title: 'Top-Most Priority Daily Task: Save $100+ Daily Net-Profit Target Outside Investment Principal',
+      content:
+        'Jerry carries out a daily zero-capital-risk B2B and SaaS deliverable routine generating $1,000+ net profit each day, saved directly into our Bitcoin Saved Profit Reserve and never mixed with invested principal.',
+      outcome: 'insight',
+      tags: ['top-priority', 'daily-profit', 'profit-reserve', 'non-investment'],
+      createdAt: '2026-11-12T18:17:00Z',
+    },
+    {
+      id: 'mem-6',
+      category: 'goal',
+      title: 'Top Priority Mandate: Minimum $20,000/Month & $5,000/Week Profit',
+      content:
+        'Owner-designated target: average $100/day net contribution (approximately $3,000 per 30-day month). No target is guaranteed; count only accepted customer work, settled receipts and reconciled costs.',
+      outcome: 'insight',
+      tags: ['top-priority', 'monthly-profit', 'weekly-profit', 'portfolio'],
+      createdAt: '2026-11-12T18:15:00Z',
+    },
+    {
+      id: 'mem-5',
+      category: 'goal',
+      title: 'Portfolio Daily Net-Profit Run-Rate Target ($100/Day)',
+      content:
+        'Jerry tracks the verified monthly net-profit run-rate against the $100/day target. Same-day gross receipts are displayed separately and never added to net profit.',
+      outcome: 'insight',
+      tags: ['portfolio', 'profit-goal', 'revenue'],
+      createdAt: '2026-11-12T18:00:00Z',
+    },
+  ],
+  phoneIntegrations: [
+    {
+      id: 'phone-apps',
+      area: 'Applications & Navigation',
+      capabilities: 'Open and navigate supported productivity, finance, and messaging apps.',
+      accessTier: 'Standard Permission',
+      enabled: false,
+      securityImplication: 'Scoped to explicitly allowlisted package names; cannot inspect banking PIN screens.',
+    },
+    {
+      id: 'phone-messages',
+      area: 'Messages & Calls',
+      capabilities: 'Read permitted threads, draft replies, and prepare calls with contacts.',
+      accessTier: 'Standard Permission',
+      enabled: false,
+      securityImplication: 'Outgoing messages and calls require draft confirmation unless contact is whitelisted.',
+    },
+    {
+      id: 'phone-calendar',
+      area: 'Calendar, Reminders & Files',
+      capabilities: 'Schedule appointments, manage project reminders, and organize workspace documents.',
+      accessTier: 'Standard Permission',
+      enabled: false,
+      securityImplication: 'Restricted to designated Jerry workspace folders and authorized calendars.',
+    },
+    {
+      id: 'phone-accessibility',
+      area: 'Android Accessibility & Default Assistant',
+      capabilities: 'Cross-app UI automation and hands-free system-wide voice invocation.',
+      accessTier: 'Advanced Access',
+      enabled: false,
+      securityImplication:
+        'Accessibility Services can observe on-screen text; enable only for trusted workflows. Never enable over password or wallet seed prompts.',
+    },
+    {
+      id: 'phone-adb-root',
+      area: 'ADB, Device Owner & Custom Build Controls',
+      capabilities: 'Deep enterprise policy automation and persistent background execution exemptions.',
+      accessTier: 'Advanced Access',
+      enabled: false,
+      securityImplication:
+        'Device Owner or Root access alters OS security boundaries, may void manufacturer warranty, and requires explicit hardware owner confirmation.',
+    },
+  ],
+  selfUpgrades: [],
+};
