@@ -474,3 +474,70 @@ export async function listSponsorshipRevenueRecognitionReviews(uid: string, oppo
   );
   return result.rows;
 }
+
+/**
+ * Record the configured owner's decision on one immutable recognition snapshot.
+ * This is a review decision only: it cannot elevate evidence trust or authorize posting.
+ */
+export async function recordSponsorshipRecognitionOwnerDecision(input: {
+  uid: string;
+  opportunityId: string;
+  reviewId: string;
+  evidenceSnapshotSha256: string;
+  decision: 'approved_for_accounting_review' | 'rejected' | 'needs_more_evidence';
+  note?: string;
+}): Promise<{ eventId: string; recorded: true; journalPostingAuthorized: false }> {
+  const uid = input.uid?.trim();
+  if (!uid) throw new Error('Authenticated owner is required.');
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(input.opportunityId) ||
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(input.reviewId)) {
+    throw new Error('Valid opportunity and recognition review IDs are required.');
+  }
+  if (!/^[a-f0-9]{64}$/.test(input.evidenceSnapshotSha256)) throw new Error('Recognition evidence fingerprint is invalid.');
+  if (!['approved_for_accounting_review','rejected','needs_more_evidence'].includes(input.decision)) {
+    throw new Error('Unsupported owner recognition review decision.');
+  }
+  if (input.note !== undefined && (typeof input.note !== 'string' || input.note.length > 2000)) {
+    throw new Error('Owner decision note exceeds the permitted length.');
+  }
+  const eventId = randomUUID();
+  await transaction(async client => {
+    const owner = await client.query('SELECT id FROM users WHERE uid=$1', [uid]);
+    if (!owner.rowCount) throw new Error('Authenticated owner was not found.');
+    const review = await client.query(
+      `SELECT review_id,decision_status,evidence_snapshot_sha256,evidence_trust_status,journal_posting_authorized
+         FROM jerry_sponsorship_revenue_recognition_reviews
+        WHERE user_id=$1 AND opportunity_id=$2::uuid AND review_id=$3::uuid
+        FOR UPDATE`,
+      [owner.rows[0].id,input.opportunityId,input.reviewId],
+    );
+    if (!review.rowCount) throw new Error('Recognition review snapshot was not found for this owner.');
+    const row = review.rows[0];
+    if (row.evidence_snapshot_sha256 !== input.evidenceSnapshotSha256) throw new Error('Recognition review fingerprint does not match the persisted snapshot.');
+    if (input.decision === 'approved_for_accounting_review' && row.decision_status !== 'eligible_for_owner_review') {
+      throw new Error('Blocked recognition snapshots cannot be approved for accounting review.');
+    }
+    if (row.evidence_trust_status !== 'caller_supplied_unverified' || row.journal_posting_authorized !== false) {
+      throw new Error('Recognition snapshot trust or posting boundary is invalid.');
+    }
+    const prior = await client.query(
+      `SELECT event_id FROM jerry_sponsorship_review_events
+        WHERE user_id=$1 AND opportunity_id=$2::uuid
+          AND details_json->>'recognitionReviewId'=$3`,
+      [owner.rows[0].id,input.opportunityId,input.reviewId],
+    );
+    if (prior.rowCount) throw new Error('An owner decision has already been recorded for this recognition snapshot.');
+    await client.query(
+      `INSERT INTO jerry_sponsorship_review_events
+        (event_id,user_id,opportunity_id,event_type,actor_uid,evidence_reference,details_json)
+       VALUES($1::uuid,$2,$3::uuid,$4,$5,$6,$7::jsonb)`,
+      [eventId,owner.rows[0].id,input.opportunityId,
+       input.decision === 'rejected' ? 'owner_rejected' : 'owner_approved',
+       uid,input.evidenceSnapshotSha256,
+       JSON.stringify({ recognitionReviewId:input.reviewId, evidenceSnapshotSha256:input.evidenceSnapshotSha256,
+         decision:input.decision, note:input.note ?? null, reviewOnly:true,
+         evidenceTrustStatus:'caller_supplied_unverified', journalPostingAuthorized:false })],
+    );
+  });
+  return { eventId, recorded:true, journalPostingAuthorized:false };
+}
