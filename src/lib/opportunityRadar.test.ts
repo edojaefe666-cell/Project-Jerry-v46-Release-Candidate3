@@ -89,6 +89,10 @@ test('accepts source-matched findings and reports above-budget estimates without
     generate: async () => ({ text: validModelOutput, provider: 'google', model: 'test-model' }),
   });
   assert.equal(result.alerts.length, 1);
+  assert.equal(result.sponsorCandidates.length, 1);
+  assert.equal(result.sponsorCandidates[0].fit.status, 'needs_verification');
+  assert.equal(result.sponsorCandidates[0].fit.score, 0);
+  assert.equal(result.sponsorCandidates[0].evidenceStatus, 'research_only_needs_independent_verification');
   assert.equal(result.alerts[0].capitalFit, 'above_budget');
   assert.equal(result.alerts[0].estimatedCapitalUsd, 900);
   assert.deepEqual(result.alerts[0].verifiedSources, []);
