@@ -91,8 +91,10 @@ export function buildQueuedTask(input: CreateTaskInput, id: string, now = new Da
   return {
     id,
     goalId: input.goalId,
-    title: input.title,
-    description: input.description,
+    title: input.executionKind === 'workspace_audit' ? 'Workspace integrity audit' : input.title,
+    description: input.executionKind === 'workspace_audit'
+      ? 'Read-only audit of this authenticated owner workspace. No external actions, spending or revenue claims are permitted.'
+      : input.description,
     category: input.category,
     status: input.requiresApproval ? 'awaiting_approval' : 'queued',
     idempotencyKey: input.idempotencyKey,
