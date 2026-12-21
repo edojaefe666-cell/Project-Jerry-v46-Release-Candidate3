@@ -246,6 +246,43 @@ test('sponsorship proposal versions and review history are owner-scoped and appe
   assert.equal(receiptDetails.financialEvidence.journalStatus,'not_posted');
   assert.equal(receiptDetails.financialEvidence.reconciliationStatus,'not_reconciled');
 
+  const bankResult={
+    authenticated:true as const,bankAccountRef:'test-bank-account',
+    transactionReference:'bank-txn-'+opportunityId,amountMinorUnits:'25000',currency:'USD',
+    bookedAt:new Date().toISOString(),statementEvidenceReference:'bank-statement-proof-'+opportunityId,
+    verifierIdentity:'test-bank-verifier',providerProofReference:'bank-feed-proof-'+opportunityId,
+    canonicalEvidence:{transaction:'bank-txn-'+opportunityId,status:'posted'},
+  };
+  const bankAdapter={
+    adapterId:'test-bank-feed-adapter',
+    verifyBankTransaction:async()=>bankResult,
+  };
+  const bankReconciliation=await api.recordVerifiedSponsorshipBankReconciliation({
+    uid,opportunityId,settlementEventId:receipt.eventId,
+    bankAccountRef:'test-bank-account',transactionReference:'bank-txn-'+opportunityId,
+    expectation:{expectedBankAccountRef:'test-bank-account'},adapter:bankAdapter,
+  });
+  const bankReconciliationReplay=await api.recordVerifiedSponsorshipBankReconciliation({
+    uid,opportunityId,settlementEventId:receipt.eventId,
+    bankAccountRef:'test-bank-account',transactionReference:'bank-txn-'+opportunityId,
+    expectation:{expectedBankAccountRef:'test-bank-account'},adapter:bankAdapter,
+  });
+  assert.equal(bankReconciliation.replayed,false);
+  assert.equal(bankReconciliationReplay.replayed,true);
+  assert.equal(bankReconciliationReplay.eventId,bankReconciliation.eventId);
+  const reconciledHistory=await api.listSponsorshipReviewHistory(uid,opportunityId);
+  const reconciliationEvent=reconciledHistory.find(event=>event.event_type==='settlement_reconciled');
+  assert.ok(reconciliationEvent);
+  const reconciliationDetails=reconciliationEvent.details_json as {
+    reconciliationStatus:string;bankEvidence:{verificationMethod:string;transactionReference:string};
+    journalPostingAuthorized:boolean;revenueRecognitionAuthorized:boolean;
+  };
+  assert.equal(reconciliationDetails.reconciliationStatus,'matched');
+  assert.equal(reconciliationDetails.bankEvidence.verificationMethod,'authenticated_bank_feed');
+  assert.equal(reconciliationDetails.bankEvidence.transactionReference,'bank-txn-'+opportunityId);
+  assert.equal(reconciliationDetails.journalPostingAuthorized,false);
+  assert.equal(reconciliationDetails.revenueRecognitionAuthorized,false);
+
   // The posting path uses the existing shared execution lease and commits its
   // immutable receipt-to-journal link in the same PostgreSQL transaction.
   const { updateSharedExecutionControl } = await import('./executionControl.ts');
@@ -270,6 +307,16 @@ test('sponsorship proposal versions and review history are owner-scoped and appe
     assert.equal(String(links[0].currency).trim(), 'USD');
     assert.equal(links[0].evidence_sha256, receipt.evidenceSha256);
     assert.equal((await api.listSponsorshipReceiptJournalLinks('different-owner', opportunityId)).length, 0);
+    const afterReconciliation=await buildSponsorshipRecognitionReviewFromPersistedEvidence({
+      uid,opportunityId,agreementReference:'agreement-reference-test',
+    });
+    assert.equal(afterReconciliation.decisionStatus,'eligible_for_owner_review');
+    assert.deepEqual(afterReconciliation.blockers,[]);
+    const finalReviews=await api.listSponsorshipRevenueRecognitionReviews(uid,opportunityId);
+    const finalSnapshot=finalReviews.find(review=>review.review_id===afterReconciliation.reviewId);
+    assert.ok(finalSnapshot);
+    assert.equal(finalSnapshot.evidence_trust_status,'persisted_server_verified');
+    assert.equal(finalSnapshot.journal_posting_authorized,false);
   } finally {
     await updateSharedExecutionControl({
       stopped: true, actorUid: uid,
