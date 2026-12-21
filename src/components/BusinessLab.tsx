@@ -16,6 +16,8 @@ import {
   listSponsorshipOpportunities,
   listSponsorshipProposalVersions,
   listSponsorshipReviewHistory,
+  verifySponsorshipOfficialSource,
+  type SponsorshipOfficialSourceEvidence,
   type SponsorshipOpportunity,
   type SponsorshipProposalVersion,
   type SponsorshipReviewEvent,
@@ -170,6 +172,8 @@ export function BusinessLab({
   const [sponsorshipSourceRechecked, setSponsorshipSourceRechecked] = useState(false);
   const [sponsorshipLoading, setSponsorshipLoading] = useState(false);
   const [sponsorshipSaving, setSponsorshipSaving] = useState(false);
+  const [sponsorshipSourceVerifying, setSponsorshipSourceVerifying] = useState(false);
+  const [sponsorshipSourceVerification, setSponsorshipSourceVerification] = useState<SponsorshipOfficialSourceEvidence | null>(null);
   const [sponsorshipError, setSponsorshipError] = useState<string | null>(null);
   const [sponsorshipNotice, setSponsorshipNotice] = useState<string | null>(null);
   const [commerceOffers, setCommerceOffers] = useState<GscCommerceOffer[]>([]);
@@ -282,6 +286,28 @@ export function BusinessLab({
       setSponsorshipError(error instanceof Error ? error.message : 'Unable to save sponsorship opportunity.');
     } finally {
       setSponsorshipSaving(false);
+    }
+  };
+
+  const handleVerifySponsorshipSource = async () => {
+    if (!selectedSponsorshipId || sponsorshipSourceVerifying) return;
+    setSponsorshipSourceVerifying(true);
+    setSponsorshipError(null);
+    setSponsorshipNotice(null);
+    try {
+      const result = await verifySponsorshipOfficialSource(selectedSponsorshipId);
+      setSponsorshipSourceVerification(result.evidence);
+      setSponsorshipNotice(
+        result.evidence.status === 'domain_allowlisted_and_programme_text_matched'
+          ? 'Jerry fetched the programme page over pinned HTTPS from an owner-approved domain and matched its sponsor/programme text. Eligibility, fees and award claims remain unverified.'
+          : 'Page fetched from an owner-approved domain, but sponsor/programme text did not fully match. Manual review remains required.',
+      );
+      await refreshSponsorshipReview(selectedSponsorshipId);
+    } catch (error) {
+      setSponsorshipSourceVerification(null);
+      setSponsorshipError(error instanceof Error ? error.message : 'Official source verification failed closed.');
+    } finally {
+      setSponsorshipSourceVerifying(false);
     }
   };
 
@@ -1850,6 +1876,18 @@ export function BusinessLab({
                     <p className="text-xs font-semibold text-slate-900">{selected.sponsor_name} — {selected.program_name}</p>
                     <a href={selected.source_url} target="_blank" rel="noreferrer" className="text-xs text-blue-700 underline break-all">{selected.source_url}</a>
                     <p className="text-xs text-slate-500">{selected.geography || 'Geography unrecorded'} · {selected.eligibility_status} · {selected.status} · {selected.deadline_at ? new Date(selected.deadline_at).toLocaleDateString() : 'No deadline recorded'}</p>
+                    <button type="button" onClick={handleVerifySponsorshipSource} disabled={sponsorshipSourceVerifying} className="mt-2 inline-flex items-center gap-2 rounded-md border border-slate-300 px-3 py-2 text-xs font-medium text-slate-700 disabled:opacity-50">
+                      {sponsorshipSourceVerifying ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ShieldCheck className="h-3.5 w-3.5" />}
+                      {sponsorshipSourceVerifying ? 'Verifying source…' : 'Fetch & verify official source'}
+                    </button>
+                    {sponsorshipSourceVerification && sponsorshipSourceVerification.requestedUrl === selected.source_url && (
+                      <div className="mt-2 rounded-md bg-slate-50 p-3 text-xs text-slate-600 space-y-1">
+                        <p className="font-semibold text-slate-800">{sponsorshipSourceVerification.status === 'domain_allowlisted_and_programme_text_matched' ? 'Domain and programme text matched' : 'Fetched; manual review needed'}</p>
+                        <p>Page title: {sponsorshipSourceVerification.pageTitle || 'Not provided'} · Captured: {new Date(sponsorshipSourceVerification.fetchedAt).toLocaleString()}</p>
+                        <p>SHA-256: <span className="font-mono break-all">{sponsorshipSourceVerification.contentSha256}</span></p>
+                        <p>Eligibility, fees and award verification: not performed.</p>
+                      </div>
+                    )}
                   </div>
                 ) : null;
               })()}
