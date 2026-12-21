@@ -18,6 +18,7 @@ test('makes only independently evidenced satisfied obligations eligible for owne
   assert.deepEqual(evaluateSponsorshipRevenueRecognition(base), {
     status: 'eligible_for_owner_review', currency: 'USD', amountMinorUnits: '25000',
     recognizedObligationIds: ['milestone-1'], blockers: [], journalPostingAuthorized: false,
+    evidenceSnapshotSha256: evaluateSponsorshipRevenueRecognition(base).evidenceSnapshotSha256,
   });
 });
 
@@ -62,4 +63,14 @@ test('blocks recognition against a deferred balance held in another currency', (
   assert.equal(result.status, 'blocked');
   assert.ok(result.blockers.includes('recognition_currency_does_not_match_deferred_balance'));
   assert.equal(result.amountMinorUnits, null);
+});
+
+test('fingerprints the exact evidence snapshot independent of obligation input ordering', () => {
+  const second = { ...base.obligations[0], obligationId: 'milestone-2', evidenceReference: 'acceptance-record-2' };
+  const left = evaluateSponsorshipRevenueRecognition({ ...base, obligations: [base.obligations[0], second] });
+  const right = evaluateSponsorshipRevenueRecognition({ ...base, obligations: [second, base.obligations[0]] });
+  assert.equal(left.evidenceSnapshotSha256, right.evidenceSnapshotSha256);
+  const changed = evaluateSponsorshipRevenueRecognition({ ...base, obligations: [{ ...base.obligations[0], evidenceSha256: 'c'.repeat(64) }, second] });
+  assert.notEqual(left.evidenceSnapshotSha256, changed.evidenceSnapshotSha256);
+  assert.match(left.evidenceSnapshotSha256, /^[a-f0-9]{64}$/);
 });
