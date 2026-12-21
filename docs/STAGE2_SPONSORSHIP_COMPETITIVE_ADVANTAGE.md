@@ -116,3 +116,12 @@ The new `src/lib/sponsorshipFit.ts` scorer ranks a candidate out of 100 using a 
 - The score is a research-prioritization aid, not an award probability, application approval or guarantee.
 
 The scorer is deterministic and covered by unit tests. Proposal generation will consume its assessment so low-fit or unverified opportunities cannot be treated as ready for owner review.
+
+
+## Owner-only proposal review persistence and API
+
+Migration `0073_sponsorship_proposal_review_history.sql` adds immutable, owner-scoped proposal versions and append-only review events. Proposal versions retain the exact draft text, SHA-256 digest, source-check timestamp, fit score and evidence metadata. Event history records source checks, eligibility/fit reviews and owner decisions.
+
+The authenticated `/api/gsc/sponsorship/opportunities/:opportunityId/*` endpoints derive identity from the verified Firebase principal and additionally require the configured Jerry owner UID. The API supports listing proposal versions/history, saving a draft for owner review and recording a restricted set of review events. It explicitly rejects `submission_authorized` and `submitted` events; recording owner approval does not submit an application or authorize an external commitment.
+
+The client API is available in `src/lib/sponsorshipReviewClient.ts`. Automated route tests cover non-owner denial, malformed IDs, invalid proposal payloads and rejection of submission authorization. The proposal review API is not yet surfaced as a complete owner-facing Business Lab workflow; that remains a follow-on integration task. No live sponsor application, award, pledge or receipt is claimed.
