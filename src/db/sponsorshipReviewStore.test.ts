@@ -9,6 +9,7 @@ import {
   createSponsorshipRevenueRecognitionReview,
   listSponsorshipRevenueRecognitionReviews,
   recordVerifiedSponsorshipFulfilment,
+  recordVerifiedSponsorshipAgreement,
 } from './sponsorshipReviewStore.ts';
 
 test('sponsorship proposal persistence rejects invalid input before database access', async () => {
@@ -75,6 +76,40 @@ test('sponsorship proposal versions and review history are owner-scoped and appe
     [opportunityId,user.id,'review-' + opportunityId],
   );
   const api = await import('./sponsorshipReviewStore.ts');
+  const agreementClaim = {
+    agreementReference:'agreement-reference-test',expectedSponsorIdentity:'Example Sponsor',
+    expectedCurrency:'USD',expectedMaximumAmountMinorUnits:'25000',
+  };
+  const agreementAdapter = {
+    adapterId:'test-server-agreement-adapter',
+    verifyExecutedAgreement:async()=>({
+      executed:true as const,counterpartyIdentity:'Example Sponsor',currency:'USD',
+      maximumAmountMinorUnits:'25000',documentSha256:'b'.repeat(64),
+      verifierIdentity:'test-agreement-verifier',providerProofReference:'agreement-proof-test',
+      verifiedAt:new Date().toISOString(),canonicalEvidence:{signature:'verified',agreement:'test-fixture'},
+    }),
+  };
+  const agreement = await recordVerifiedSponsorshipAgreement({
+    uid,opportunityId,claim:agreementClaim,adapter:agreementAdapter,
+  });
+  const agreementReplay = await recordVerifiedSponsorshipAgreement({
+    uid,opportunityId,claim:agreementClaim,adapter:agreementAdapter,
+  });
+  assert.equal(agreement.replayed,false);
+  assert.equal(agreementReplay.replayed,true);
+  assert.equal(agreementReplay.eventId,agreement.eventId);
+  assert.equal(agreement.evidence.independentlyVerified,true);
+  const agreementHistory = await api.listSponsorshipReviewHistory(uid,opportunityId);
+  const agreementEvent = agreementHistory.find(event=>event.event_type==='agreement_verified');
+  assert.ok(agreementEvent);
+  const agreementDetails=agreementEvent.details_json as {
+    agreementEvidence:{agreementFingerprintSha256:string;independentlyVerified:boolean};
+    revenueRecognitionAuthorized:boolean;journalPostingAuthorized:boolean;
+  };
+  assert.equal(agreementDetails.agreementEvidence.agreementFingerprintSha256,agreement.evidence.agreementFingerprintSha256);
+  assert.equal(agreementDetails.agreementEvidence.independentlyVerified,true);
+  assert.equal(agreementDetails.revenueRecognitionAuthorized,false);
+  assert.equal(agreementDetails.journalPostingAuthorized,false);
   const fulfilmentClaim = {
     obligationId:'milestone-db-test',agreementReference:'agreement-reference-test',
     contractClauseReference:'clause-1',allocatedAmountMinorUnits:'5000',currency:'USD',
