@@ -236,10 +236,11 @@ export class PostgresGscBuyerCheckoutTokenStore {
       const updated = await client.query(
         `UPDATE jerry_gsc_buyer_checkout_tokens
             SET status='checkout_ready',payment_order_id=$2,updated_at=now()
-          WHERE token_digest=$1 AND status='initializing'`,
+          WHERE token_digest=$1 AND status='initializing'
+          RETURNING token_digest`,
         [tokenDigest, paymentOrderId],
       );
-      if (updated.rowCount !== 1) throw new Error('Buyer checkout token was not in the initializing state.');
+      if (updated.rows.length !== 1) throw new Error('Buyer checkout token was not in the initializing state.');
       const row = await client.query<{ ownerUid: string; orderId: string }>(
         'SELECT owner_uid AS "ownerUid",order_id AS "orderId" FROM jerry_gsc_buyer_checkout_tokens WHERE token_digest=$1',
         [tokenDigest],
@@ -269,10 +270,11 @@ export class PostgresGscBuyerCheckoutTokenStore {
       await client.query('BEGIN');
       const updated = await client.query(
         `UPDATE jerry_gsc_buyer_checkout_tokens SET status='needs_review',updated_at=now()
-          WHERE token_digest=$1 AND status='initializing'`,
+          WHERE token_digest=$1 AND status='initializing'
+          RETURNING token_digest`,
         [tokenDigest],
       );
-      if (updated.rowCount !== 1) throw new Error('Buyer checkout token was not in the initializing state.');
+      if (updated.rows.length !== 1) throw new Error('Buyer checkout token was not in the initializing state.');
       const row = await client.query<{ ownerUid: string; orderId: string }>(
         'SELECT owner_uid AS "ownerUid",order_id AS "orderId" FROM jerry_gsc_buyer_checkout_tokens WHERE token_digest=$1',
         [tokenDigest],
