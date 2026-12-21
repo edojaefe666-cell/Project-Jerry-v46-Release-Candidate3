@@ -8,6 +8,7 @@ import {
   completeClaimedWorkspaceAuditTask,
   executeWorkspaceAudit,
   failClaimedWorkspaceAuditTask,
+  getOwnerTaskExecutionStatus,
   readWorkspaceForClaimedTask,
   runNextWorkspaceAuditTask,
   verifyWorkspaceAudit,
@@ -71,6 +72,11 @@ test('durable task queue claims atomically, retries safely, verifies independent
       ['completed','passed','completed']);
     const completedWorkspace=await pool.query('SELECT state_json FROM workspaces WHERE user_id=$1',[ownerId]);
     assert.equal(completedWorkspace.rows[0].state_json.tasks.find((x:any)=>x.id===ids.success)?.status,'completed');
+    const ownerStatus=await getOwnerTaskExecutionStatus(ownerUid,started.executionId);
+    assert.equal(ownerStatus?.queue_status,'completed');
+    assert.equal((ownerStatus?.verification_json as Record<string,unknown>)?.status,'passed');
+    assert.equal((ownerStatus?.events as unknown[])?.length,3);
+    assert.equal(await getOwnerTaskExecutionStatus(`not-${ownerUid}`,started.executionId),null);
     assert.equal(await runNextWorkspaceAuditTask(`worker-empty-${suffix}`),false);
 
     const retryStarted=await start(ids.retry,`exec-key-retry-${suffix}`);
