@@ -81,7 +81,10 @@ export function createGscCommerceRouter(dependencies: GscCommerceRuntimeDependen
       });
     } catch (error) {
       const message = error instanceof Error ? error.message : '';
-      res.status(409).json({ error: message.slice(0, 240) || 'Buyer checkout link is not eligible.' });
+      const expectedRejection = /invalid|revoked|expired|identity|approved|terms|country|allowlist|owner|reconciliation|initializing|checkout link/i.test(message);
+      res.status(expectedRejection ? 409 : 503).json({
+        error: message.slice(0, 240) || 'Buyer checkout link could not be validated.',
+      });
       return;
     }
     try {
