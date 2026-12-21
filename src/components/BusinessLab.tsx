@@ -16,11 +16,13 @@ import {
   listSponsorshipOpportunities,
   listSponsorshipProposalVersions,
   listSponsorshipReviewHistory,
+  recordSponsorshipClaimReview,
   verifySponsorshipOfficialSource,
   type SponsorshipOfficialSourceEvidence,
   type SponsorshipOpportunity,
   type SponsorshipProposalVersion,
   type SponsorshipReviewEvent,
+  type SponsorshipClaimDecision,
 } from '../lib/sponsorshipReviewClient';
 import {
   createGscCommerceOffer,
@@ -143,6 +145,7 @@ export function BusinessLab({
   const [selectedSponsorshipId, setSelectedSponsorshipId] = useState('');
   const [sponsorshipVersions, setSponsorshipVersions] = useState<SponsorshipProposalVersion[]>([]);
   const [sponsorshipEvents, setSponsorshipEvents] = useState<SponsorshipReviewEvent[]>([]);
+  const [sponsorshipClaimReviewNote, setSponsorshipClaimReviewNote] = useState('');
   const [sponsorshipOpportunityDraft, setSponsorshipOpportunityDraft] = useState({
     sponsorName: '', programName: '', sourceUrl: '', geography: 'US', deadlineAt: '',
   });
@@ -285,6 +288,31 @@ export function BusinessLab({
       await refreshSponsorshipReview('');
     } catch (error) {
       setSponsorshipError(error instanceof Error ? error.message : 'Unable to save sponsorship opportunity.');
+    } finally {
+      setSponsorshipSaving(false);
+    }
+  };
+
+  const handleSponsorshipClaimReview = async (
+    sourceEventId: string,
+    sourceContentSha256: string,
+    candidateIndex: number,
+    decision: SponsorshipClaimDecision,
+  ) => {
+    if (!selectedSponsorshipId || sponsorshipSaving) return;
+    setSponsorshipSaving(true);
+    setSponsorshipError(null);
+    setSponsorshipNotice(null);
+    try {
+      const result = await recordSponsorshipClaimReview(selectedSponsorshipId, {
+        sourceEventId, sourceContentSha256, candidateIndex, decision,
+        ...(sponsorshipClaimReviewNote.trim() ? { note: sponsorshipClaimReviewNote.trim() } : {}),
+      });
+      setSponsorshipClaimReviewNote('');
+      setSponsorshipNotice(`Owner decision recorded for ${result.review.category}. Automated verification remains not verified; no application was submitted.`);
+      await refreshSponsorshipReview(selectedSponsorshipId);
+    } catch (error) {
+      setSponsorshipError(error instanceof Error ? error.message : 'Unable to record claim review decision.');
     } finally {
       setSponsorshipSaving(false);
     }
@@ -635,6 +663,23 @@ export function BusinessLab({
           ventureRoiSeries.reduce((sum, p) => sum + p.actualRoiPct, 0) / ventureRoiSeries.length
         )
       : 0;
+  const latestSponsorshipSourceEvent = [...sponsorshipEvents].reverse().find(item => item.event_type === 'source_checked');
+  const latestSponsorshipVerification = latestSponsorshipSourceEvent?.details_json?.verification as Record<string, unknown> | undefined;
+  const latestSponsorshipClaimEvidence = latestSponsorshipVerification?.claimEvidence as {
+    sourceContentSha256?: string;
+    candidates?: Array<{ category?: string; excerpt?: string; reviewStatus?: string; verificationStatus?: string }>;
+  } | undefined;
+  const sponsorshipClaimCandidates = latestSponsorshipClaimEvidence?.candidates ?? [];
+  const sponsorshipClaimReviewEvents = sponsorshipEvents
+    .filter(item => item.event_type === 'eligibility_reviewed')
+    .map(item => item.details_json?.claimReview as Record<string, unknown> | undefined)
+    .filter((item): item is Record<string, unknown> => Boolean(item));
+  const reviewedSponsorshipClaimIndexes = new Set(sponsorshipClaimReviewEvents
+    .filter(item => item.sourceEventId === latestSponsorshipSourceEvent?.event_id &&
+      item.sourceContentSha256 === latestSponsorshipClaimEvidence?.sourceContentSha256)
+    .map(item => item.candidateIndex)
+    .filter((value): value is number => Number.isInteger(value)));
+
   const incomeProjection = buildIncomeProjection(salesReports, totalRevenue);
 
   const handleAddInterest = (e: FormEvent) => {
@@ -2024,6 +2069,40 @@ export function BusinessLab({
                     </div>
                   </article>
                 ))}
+              </div>
+              <div className="border-t border-slate-200 pt-4 space-y-3" data-testid="sponsorship-claim-review">
+                <div>
+                  <h3 className="text-xs font-semibold text-slate-800">Official-source claim review</h3>
+                  <p className="text-xs text-slate-500 mt-1">Review excerpts from the latest saved source capture. These are candidate passages, not verified legal terms.</p>
+                </div>
+                {latestSponsorshipSourceEvent && latestSponsorshipClaimEvidence?.sourceContentSha256 ? (
+                  <>
+                    <p className="text-[10px] text-slate-500 break-all">Capture event: {latestSponsorshipSourceEvent.event_id} · SHA-256: {latestSponsorshipClaimEvidence.sourceContentSha256}</p>
+                    <label className="block text-xs text-slate-600">Owner review note (optional)
+                      <textarea maxLength={2000} rows={2} value={sponsorshipClaimReviewNote} onChange={e => setSponsorshipClaimReviewNote(e.target.value)} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm" placeholder="Record how the excerpt was checked against the current official terms." />
+                    </label>
+                    {sponsorshipClaimCandidates.length === 0 && <p className="text-xs text-slate-500">No candidate passages were extracted. This does not prove that the source contains no relevant terms.</p>}
+                    {sponsorshipClaimCandidates.map((candidate, index) => (
+                      <article key={`${latestSponsorshipSourceEvent.event_id}-${index}`} className="rounded-md border border-slate-200 p-3 space-y-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-xs font-semibold text-slate-800">{(candidate.category ?? 'unknown').replaceAll('_', ' ')}</span>
+                          <span className="text-[10px] text-slate-500">{candidate.verificationStatus ?? 'not verified'} · {candidate.reviewStatus ?? 'review required'}</span>
+                        </div>
+                        <p className="text-xs text-slate-700 whitespace-pre-wrap">{candidate.excerpt ?? 'No excerpt available.'}</p>
+                        {reviewedSponsorshipClaimIndexes.has(index) ? (
+                          <p className="text-xs text-slate-600">Owner decision already recorded for this exact source capture.</p>
+                        ) : candidate.reviewStatus === 'human_verification_required' && candidate.verificationStatus === 'not_verified' && (
+                          <div className="flex flex-wrap gap-2">
+                            <button type="button" disabled={sponsorshipSaving} onClick={() => void handleSponsorshipClaimReview(latestSponsorshipSourceEvent.event_id, latestSponsorshipClaimEvidence.sourceContentSha256!, index, 'confirmed_by_owner')} className="px-3 py-1.5 text-xs border border-slate-300 rounded-md disabled:opacity-50">Confirm against official terms</button>
+                            <button type="button" disabled={sponsorshipSaving} onClick={() => void handleSponsorshipClaimReview(latestSponsorshipSourceEvent.event_id, latestSponsorshipClaimEvidence.sourceContentSha256!, index, 'rejected_by_owner')} className="px-3 py-1.5 text-xs border border-slate-300 rounded-md disabled:opacity-50">Reject claim</button>
+                            <button type="button" disabled={sponsorshipSaving} onClick={() => void handleSponsorshipClaimReview(latestSponsorshipSourceEvent.event_id, latestSponsorshipClaimEvidence.sourceContentSha256!, index, 'needs_more_evidence')} className="px-3 py-1.5 text-xs border border-slate-300 rounded-md disabled:opacity-50">Needs more evidence</button>
+                          </div>
+                        )}
+                      </article>
+                    ))}
+                  </>
+                ) : <p className="text-xs text-slate-500">Fetch and save an official-source capture to review its extracted claim passages.</p>}
+                <p className="text-xs text-slate-500">Owner decisions are immutable attestations only. They do not change automated verification status, prove legal eligibility, or authorize applications, awards or payments.</p>
               </div>
               <div className="border-t border-slate-200 pt-4 space-y-2">
                 <h3 className="text-xs font-semibold text-slate-800">Immutable review history</h3>

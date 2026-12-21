@@ -15,10 +15,13 @@ import { validateGscSeoCrawlTarget } from '../lib/gscSeoAuditEngine.ts';
 import { validateGscCountryEvidence, type GscCountryEvidenceEnvelope } from '../lib/gscCustomerCountryEvidence.ts';
 import { PostgresGscCommerceOrderRepository } from '../db/gscCommerceOrderRepository.ts';
 import { PostgresGscProspectRepository } from '../db/gscProspectRepository.ts';
-import { createSponsorshipProposalVersion, appendSponsorshipReviewEvent, listSponsorshipReviewHistory, listSponsorshipProposalVersions, listSponsorshipOpportunities, createSponsorshipOpportunity } from '../db/sponsorshipReviewStore.ts';
+import { createSponsorshipProposalVersion, appendSponsorshipReviewEvent, listSponsorshipReviewHistory, listSponsorshipProposalVersions, listSponsorshipReceiptJournalLinks, listSponsorshipOpportunities, createSponsorshipOpportunity, recordSponsorshipRecognitionOwnerDecision, buildSponsorshipRecognitionReviewFromPersistedEvidence } from '../db/sponsorshipReviewStore.ts';
 import { prepareOwnerSubmittedSponsorshipDraft } from '../lib/sponsorshipReviewPolicy.ts';
 import { verifySponsorshipOfficialSource } from '../lib/sponsorshipOfficialSourceVerification.ts';
 import { pinnedHttpsSourceTransport } from '../lib/primarySourceFetch.ts';
+import { prepareSponsorshipClaimReview, type SponsorshipClaimDecision } from '../lib/sponsorshipClaimReview.ts';
+import { evaluateSponsorshipProposalEvidenceGate } from '../lib/sponsorshipProposalEvidenceGate.ts';
+import { buildSponsorshipLifecycleProjection } from '../lib/sponsorshipLifecycleProjection.ts';
 
 export interface GscCompetitorRouterDependencies {
   /** Reuse the application's PostgreSQL pool; do not create a second pool per request. */
@@ -791,6 +794,27 @@ export function createGscCompetitorRouter(dependencies: GscCompetitorRouterDepen
     }
   });
 
+  router.get('/sponsorship/opportunities/:opportunityId/lifecycle', async (request: Request, response: Response): Promise<void> => {
+    const uid = requireConfiguredSponsorshipOwner(request, response);
+    if (!uid) return;
+    if (!validOpportunityId(request.params.opportunityId)) { response.status(400).json({ error: 'A valid sponsorship opportunity ID is required.' }); return; }
+    try {
+      const [events, versions, receiptJournalLinks] = await Promise.all([
+        listSponsorshipReviewHistory(uid, request.params.opportunityId),
+        listSponsorshipProposalVersions(uid, request.params.opportunityId),
+        listSponsorshipReceiptJournalLinks(uid, request.params.opportunityId),
+      ]);
+      const lifecycle = buildSponsorshipLifecycleProjection(events, versions);
+      response.json({
+        lifecycle,
+        receiptJournalLinks,
+        evidenceBoundary: 'Receipt-to-journal links prove only that a provider-verified receipt was posted to deferred income. They do not prove bank reconciliation, earned revenue, profit or withdrawable funds.',
+      });
+    } catch {
+      response.status(503).json({ error: 'Sponsorship lifecycle projection is unavailable.' });
+    }
+  });
+
   router.post('/sponsorship/opportunities/:opportunityId/proposals', async (request: Request, response: Response): Promise<void> => {
     const uid = requireConfiguredSponsorshipOwner(request, response);
     if (!uid) return;
@@ -806,12 +830,101 @@ export function createGscCompetitorRouter(dependencies: GscCompetitorRouterDepen
       response.status(400).json({ error: error instanceof Error ? error.message : 'Proposal draft is invalid.' }); return;
     }
     try {
+      const history = await listSponsorshipReviewHistory(uid, request.params.opportunityId);
+      const claimGate = evaluateSponsorshipProposalEvidenceGate(history, uid);
+      if (!claimGate.ready || !claimGate.snapshot) {
+        response.status(409).json({
+          error: 'Proposal saving is blocked until every required claim in the latest official-source capture has a valid owner confirmation.',
+          blockers: claimGate.blockers,
+          submissionAuthorized: false,
+        });
+        return;
+      }
+      draft.evidence = {
+        ...draft.evidence,
+        claimReviewGate: claimGate.snapshot,
+      };
       const version = await createSponsorshipProposalVersion({
         uid, opportunityId: request.params.opportunityId, ...draft,
       });
       response.status(201).json({ ...version, savedForOwnerReview: true, submissionAuthorized: false });
     } catch (error) {
       response.status(400).json({ error: error instanceof Error ? error.message : 'Sponsorship proposal could not be saved.' });
+    }
+  });
+
+  router.post('/sponsorship/opportunities/:opportunityId/claim-reviews', async (request: Request, response: Response): Promise<void> => {
+    const uid = requireConfiguredSponsorshipOwner(request, response);
+    if (!uid) return;
+    if (!validOpportunityId(request.params.opportunityId)) { response.status(400).json({ error: 'A valid sponsorship opportunity ID is required.' }); return; }
+    const body = request.body as { sourceEventId?: unknown; sourceContentSha256?: unknown; candidateIndex?: unknown; decision?: unknown; note?: unknown } | null;
+    if (!body || typeof body.sourceEventId !== 'string' || typeof body.sourceContentSha256 !== 'string' ||
+        !Number.isInteger(body.candidateIndex) || typeof body.decision !== 'string' ||
+        (body.note !== undefined && typeof body.note !== 'string')) {
+      response.status(400).json({ error: 'A source event, content digest, candidate index and owner decision are required.' }); return;
+    }
+    try {
+      const history = await listSponsorshipReviewHistory(uid, request.params.opportunityId);
+      const review = prepareSponsorshipClaimReview({
+        sourceEventId: body.sourceEventId,
+        sourceContentSha256: body.sourceContentSha256,
+        candidateIndex: body.candidateIndex as number,
+        decision: body.decision as SponsorshipClaimDecision,
+        note: body.note as string | undefined,
+      }, history);
+      const eventId = await appendSponsorshipReviewEvent({
+        uid, opportunityId: request.params.opportunityId, eventType: 'eligibility_reviewed',
+        evidenceReference: review.excerptSha256,
+        details: { claimReview: review },
+      });
+      response.status(201).json({ eventId, review, recorded: true, submissionAuthorized: false });
+    } catch (error) {
+      response.status(400).json({ error: error instanceof Error ? error.message : 'Claim review could not be recorded.' });
+    }
+  });
+
+  router.post('/sponsorship/opportunities/:opportunityId/recognition-reviews/build', async (request: Request, response: Response): Promise<void> => {
+    const uid = requireConfiguredSponsorshipOwner(request, response);
+    if (!uid) return;
+    if (!validOpportunityId(request.params.opportunityId)) {
+      response.status(400).json({ error: 'A valid sponsorship opportunity ID is required.' }); return;
+    }
+    const body = request.body as { agreementReference?: unknown } | null;
+    if (!body || typeof body.agreementReference !== 'string' || !body.agreementReference.trim() || body.agreementReference.length > 2048) {
+      response.status(400).json({ error: 'A bounded persisted agreement reference is required.' }); return;
+    }
+    try {
+      const result = await buildSponsorshipRecognitionReviewFromPersistedEvidence({
+        uid, opportunityId:request.params.opportunityId, agreementReference:body.agreementReference,
+      });
+      response.status(201).json({ ...result, evidenceOrigin:'server_persisted_records',
+        accountingReviewOnly:true, journalPostingAuthorized:false, withdrawalAuthorized:false });
+    } catch (error) {
+      response.status(400).json({ error:error instanceof Error?error.message:'Persisted recognition review could not be built.' });
+    }
+  });
+
+  router.post('/sponsorship/opportunities/:opportunityId/recognition-reviews/:reviewId/owner-decision', async (request: Request, response: Response): Promise<void> => {
+    const uid = requireConfiguredSponsorshipOwner(request, response);
+    if (!uid) return;
+    if (!validOpportunityId(request.params.opportunityId) || !validOpportunityId(request.params.reviewId)) {
+      response.status(400).json({ error: 'Valid opportunity and recognition review IDs are required.' }); return;
+    }
+    const body = request.body as { evidenceSnapshotSha256?: unknown; decision?: unknown; note?: unknown } | null;
+    if (!body || typeof body.evidenceSnapshotSha256 !== 'string' || typeof body.decision !== 'string' ||
+        (body.note !== undefined && typeof body.note !== 'string')) {
+      response.status(400).json({ error: 'Evidence fingerprint and owner decision are required.' }); return;
+    }
+    try {
+      const result = await recordSponsorshipRecognitionOwnerDecision({
+        uid, opportunityId: request.params.opportunityId, reviewId: request.params.reviewId,
+        evidenceSnapshotSha256: body.evidenceSnapshotSha256,
+        decision: body.decision as 'approved_for_accounting_review' | 'rejected' | 'needs_more_evidence',
+        note: body.note as string | undefined,
+      });
+      response.status(201).json({ ...result, accountingReviewOnly: true, submissionAuthorized: false });
+    } catch (error) {
+      response.status(400).json({ error: error instanceof Error ? error.message : 'Recognition owner decision could not be recorded.' });
     }
   });
 
@@ -826,7 +939,7 @@ export function createGscCompetitorRouter(dependencies: GscCompetitorRouterDepen
     if (!body || typeof body.eventType !== 'string' || !allowed.includes(body.eventType) ||
         (body.proposalVersion !== undefined && body.proposalVersion !== null && (!Number.isInteger(body.proposalVersion) || (body.proposalVersion as number) < 1)) ||
         (body.evidenceReference !== undefined && body.evidenceReference !== null && typeof body.evidenceReference !== 'string') ||
-        (body.details !== undefined && (!body.details || Array.isArray(body.details) || typeof body.details !== 'object' || JSON.stringify(body.details).length > 20_000))) {
+        (body.details !== undefined && (!body.details || Array.isArray(body.details) || typeof body.details !== 'object' || JSON.stringify(body.details).length > 20_000 || Object.prototype.hasOwnProperty.call(body.details, 'claimReview')))) {
       response.status(400).json({ error: 'Only manual eligibility review and owner decision events may be recorded here; source and fit events are server-generated.' }); return;
     }
     try {

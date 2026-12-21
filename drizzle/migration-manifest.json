@@ -338,6 +338,46 @@
       "filename": "0073_sponsorship_proposal_review_history.sql",
       "sha256": "637d5d2b41eca6b2692fdebaac505919a40e33d064261215a42464e28775ecfa",
       "provenance": "repository_snapshot"
+    },
+    {
+      "filename": "0074_sponsorship_receipt_journal_links.sql",
+      "sha256": "ff7e224654abfa83af3ea6f937c8678a763fd076c8ec9d56622f2d9db46d2942",
+      "provenance": "repository_snapshot"
+    },
+    {
+      "filename": "0075_sponsorship_revenue_recognition_reviews.sql",
+      "sha256": "8994473fabe1973d4cfb61e49184bd0c37d64d246809710c8038482358b8abb9",
+      "provenance": "repository_snapshot"
+    },
+    {
+      "filename": "0076_sponsorship_fulfilment_verified_event.sql",
+      "sha256": "a51da43144fc3ae9850ba123c51a0ec950dccedfeaaa54d9823093159882bca1",
+      "provenance": "repository_snapshot"
+    },
+    {
+      "filename": "0077_sponsorship_agreement_verified_event.sql",
+      "sha256": "9c9c202ddac74f76301b58f6b1ad99e925ccebed94fe5610426ff8d2d90c4408",
+      "provenance": "repository_snapshot"
+    },
+    {
+      "filename": "0078_sponsorship_recognition_evidence_trust_status.sql",
+      "sha256": "8cd10fbb7ba5cfb30aad1bcd847a5fedaf5418763a662b85482e796301a59592",
+      "provenance": "repository_snapshot"
+    },
+    {
+      "filename": "0079_sponsorship_fulfilment_agreement_binding.sql",
+      "sha256": "08f6ef05cff5587457b6182591e20e476c3c139cd47c8af377c2d5cb49d3c0ef",
+      "provenance": "repository_snapshot"
+    },
+    {
+      "filename": "0080_sponsorship_settlement_reconciliation_events.sql",
+      "sha256": "00e0b30a63b9b9023d5f5b84af0862e798b1686a9f3e5f891bffa00ea7310d9b",
+      "provenance": "repository_snapshot"
+    },
+    {
+      "filename": "0081_sponsorship_reconciliation_single_match.sql",
+      "sha256": "748c83eba1aabe06cd38a4af3edf52bda3b495c9261fe07973421c50f92f304e",
+      "provenance": "repository_snapshot"
     }
   ]
 }

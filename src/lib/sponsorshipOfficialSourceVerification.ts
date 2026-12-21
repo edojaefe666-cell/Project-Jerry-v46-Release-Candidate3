@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { fetchPrimarySource, type PinnedSourceTransport } from './primarySourceFetch.ts';
+import { extractSponsorshipClaimCandidates, type SponsorshipClaimEvidenceBundle } from './sponsorshipClaimEvidence.ts';
 
 export interface SponsorshipOfficialSourceEvidence {
   status: 'domain_allowlisted_and_programme_text_matched' | 'domain_allowlisted_content_needs_review';
@@ -18,6 +19,7 @@ export interface SponsorshipOfficialSourceEvidence {
   eligibilityVerified: false;
   feesVerified: false;
   awardVerified: false;
+  claimEvidence: SponsorshipClaimEvidenceBundle;
 }
 
 function normalizeDomain(value: string): string {
@@ -84,6 +86,7 @@ export async function verifySponsorshipOfficialSource(input: {
   const finalHost = new URL(document.finalUrl).hostname.toLowerCase();
   if (!hostIsAllowed(finalHost, input.approvedDomains)) throw new Error('Redirect left the owner-approved official sponsor domain allowlist.');
   const text = plainText(document.body);
+  const fetchedAt = input.now?.().toISOString() ?? document.fetchedAt;
   const sponsorNameMatch = text.includes(input.sponsorName.trim().toLowerCase());
   const programmeNameMatch = text.includes(input.programmeName.trim().toLowerCase());
   return {
@@ -97,7 +100,7 @@ export async function verifySponsorshipOfficialSource(input: {
     programmeNameMatch,
     pageTitle: extractTitle(document.body),
     contentType: document.contentType,
-    fetchedAt: input.now?.().toISOString() ?? document.fetchedAt,
+    fetchedAt,
     contentSha256: createHash('sha256').update(document.body, 'utf8').digest('hex'),
     redirects: document.redirects,
     trustBoundary: 'owner_configured_domain_allowlist_and_tls_page_capture',
@@ -105,5 +108,10 @@ export async function verifySponsorshipOfficialSource(input: {
     eligibilityVerified: false,
     feesVerified: false,
     awardVerified: false,
+    claimEvidence: extractSponsorshipClaimCandidates({
+      sourceUrl: document.finalUrl,
+      fetchedAt,
+      sourceBody: document.body,
+    }),
   };
 }
