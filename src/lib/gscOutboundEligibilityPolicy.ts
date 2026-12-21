@@ -41,15 +41,20 @@ export function assessGscOutboundEligibility(input: GscOutboundEligibilityInput)
   if (input.suppressed || input.permission === 'opted_out') return blocked('The recipient is suppressed or opted out.');
   if (!input.contactEmailPresent) return blocked('No verified business contact address is available.');
   if (input.permission === 'unknown') return blocked('Contact permission is unknown.');
+  const now = input.now ?? Date.now();
+  if (!Number.isFinite(now)) return blocked('Current time is invalid.');
   if (input.permission === 'opted_in') {
-    if (!input.permissionEvidenceRef?.trim() || !input.permissionRecordedAt || !Number.isFinite(Date.parse(input.permissionRecordedAt))) {
+    const permissionRecordedAt = input.permissionRecordedAt ? Date.parse(input.permissionRecordedAt) : Number.NaN;
+    if (!input.permissionEvidenceRef?.trim() || !Number.isFinite(permissionRecordedAt)) {
       return blocked('Recorded opt-in evidence and timestamp are required.');
+    }
+    if (permissionRecordedAt > now) {
+      return blocked('Opt-in evidence is future-dated and cannot authorize contact.');
     }
   }
   if (input.permission === 'public_business_contact' && !input.permissionEvidenceRef?.trim()) {
     return blocked('Evidence that the address is a public business contact is required.');
   }
-  const now = input.now ?? Date.now();
   const maxAge = input.maxEvidenceAgeMs ?? 30 * 24 * 60 * 60 * 1000;
   const observed = Date.parse(input.sourceObservedAt);
   if (!Number.isFinite(now) || !Number.isFinite(maxAge) || maxAge < 0 ||
