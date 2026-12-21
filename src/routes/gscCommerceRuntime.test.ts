@@ -25,8 +25,8 @@ class FakePool {
       query: async <Row = Record<string, unknown>>(sql: string, values: unknown[] = []): Promise<{ rows: Row[]; rowCount?: number }> => {
         this.queries.push({ sql, values });
         if (sql.includes('FROM jerry_gsc_commerce_orders o') && sql.includes('FOR UPDATE OF o,f')) return { rows: this.issueOrderRows as Row[] };
-        if (sql.includes('FROM jerry_gsc_buyer_checkout_tokens') && sql.includes('FOR UPDATE')) return { rows: this.priorTokenRows as Row[] };
         if (sql.includes('FROM jerry_gsc_buyer_checkout_tokens t')) return { rows: this.claimRows as Row[] };
+        if (sql.includes('FROM jerry_gsc_buyer_checkout_tokens') && sql.includes('FOR UPDATE')) return { rows: this.priorTokenRows as Row[] };
         if (sql.includes('FROM jerry_gsc_customer_country_evidence')) return { rows: this.countryRows as Row[] };
         if (sql.startsWith('UPDATE jerry_gsc_buyer_checkout_tokens')) return { rows: [] as Row[], rowCount: 1 };
         if (sql.startsWith('SELECT owner_uid AS "ownerUid"')) return { rows: this.tokenOwnerRows as Row[] };
