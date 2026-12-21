@@ -76,6 +76,12 @@ Jerry may autonomously research public opportunities, verify official terms, ran
 
 A sponsorship award or pledge is a receivable/projection, not cash. Cash is recognized only after actual receipt, settlement, reconciliation and journal posting in the canonical ledger. No duplicate sponsorship ledger is permitted.
 
+## Persisted sponsorship fulfilment verification events
+
+Migration `0076_sponsorship_fulfilment_verified_event.sql` adds the `fulfilment_verified` event type to the append-only sponsorship review history. The store function `recordVerifiedSponsorshipFulfilment` invokes a server-instantiated adapter, checks the owner and opportunity scope, and persists the verifier identity, adapter identity, provider proof reference, evidence fingerprint and verification timestamp in an immutable event. Replays with the same evidence fingerprint return the existing event.
+
+This is not yet a production integration. The adapter interface is a trust contract, not cryptographic proof by itself; production must use an independently authenticated sponsor/provider source and validate its signatures or equivalent provider assurance. The test adapter is a fixture only. The persisted event explicitly records `agreementVerification: not_performed`, `revenueRecognitionAuthorized: false` and `journalPostingAuthorized: false`. No client endpoint accepts adapter objects or can forge `fulfilment_verified` through the generic review-event route.
+
 ## Owner decision on recognition review snapshots
 
 The owner-only `POST /api/gsc/sponsorship/opportunities/:opportunityId/recognition-reviews/:reviewId/owner-decision` endpoint records a decision against the exact persisted recognition review ID and complete evidence fingerprint. It locks and checks the owner-scoped snapshot, rejects mismatched fingerprints and blocks approval of a blocked snapshot. Only one owner decision is accepted per snapshot. The event is immutable in the existing review history.
