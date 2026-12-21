@@ -1,0 +1,106 @@
+# Jerry Stage 2 comprehensive capability audit — 2026-12-21
+
+**Audited tree:** sponsorship competitive-advantage candidate, commit lineage based on the GSC customer-acquisition branch. This is a source-code and workflow inspection, not a production penetration test, provider-account verification, device test performed by the owner, or proof of commercial performance.
+
+## Executive verdict
+
+- **$100/day net profit: NOT PROVEN.** No reliable code path can guarantee demand, customer acceptance, sponsor awards, payment-provider availability, settlement timing or positive contribution. Keep $100/day as a target, never a guarantee.
+- **Stage 2: NOT COMPLETE.** Several meaningful foundations exist, but live commercial proof, verified agent dispatch, cross-platform release coverage and final Android release verification remain incomplete.
+- **Production/live money: NOT VERIFIED.** Flutterwave hosted checkout and payout code, payment state policies, settlement allocation and ledger controls exist. The repository does not establish an eligible live merchant account, owner-controlled live credentials, a completed real customer settlement, or a successful real owner payout.
+- **Cross-platform: INCOMPLETE.** The inspected tree contains an Android native shell only; no iOS, Windows or macOS client project/build/release evidence was found.
+- **Competitive position: promising architecture, not yet a proven market leader.** A broad capability catalogue is not equivalent to a reliable, adopted product with measurable customer outcomes.
+
+## Capability inventory
+
+| Capability | Evidence in the inspected tree | Honest status |
+|---|---|---|
+| Jerry workspace and nine original product destinations | `src/App.tsx`, workspace components, authenticated workspace persistence | Implemented; exact production readiness still needs release verification |
+| Jerry Brain and specialist planning | `brainTaskRouter.ts`, `brainSpecialists.ts`, `brainWorkforcePlan.ts`, chat route | Planning/routing implemented; not proof of an autonomous specialist workforce |
+| 8-level goals, tasks and recovery | `types.ts`, `goalExecutionControlPlane.ts`, task execution and approval modules | Foundations implemented; end-to-end execution coverage must be assessed per task type |
+| Memory and device security | ciphertext-only memory, device enrollment/signing, owner approval challenges, revocation and STOP modules | Significant foundations; recovery setup/restore UX and full-account key rotation remain incomplete per security consolidation notes |
+| Research and opportunity radar | Tavily adapter, source-bound parser, model-backed opportunity analysis, rate/budget controls | Implemented when provider configuration is available; provider use is not free by default |
+| Scheduled opportunity monitoring | PostgreSQL schedules, leases, bounded retries, owner enable/pause routes | Implemented, opt-in and disabled until configured; depends on research provider and budget configuration |
+| Sponsorship/airdrop lifecycle | persistence, owner gates, receipt verification boundaries, monitoring and journal linkage in stacked Stage 2 lineage | Partial; no award, claim, receipt or cash outcome proven |
+| Sponsorship fit scoring and proposal drafting | deterministic scorer, evidence freshness gates, proposal draft builder and tests | Implemented as pure modules; not yet a live candidate-ranking and owner-facing proposal workflow |
+| AI capability catalogue | 190 capability definitions across 15 domains | Catalogue/planning only for many entries; docs state no persisted agent records and `dispatchAllowed: false` |
+| Global Sales offer management | offer API, approval history, commerce UI and country-evidence gate | Implemented foundation; checkout remains fail-closed until all policy/evidence requirements pass |
+| Prospect acquisition | owner-scoped prospect repository, API, event history, permission/suppression controls | Backend implemented; owner-facing prospect capture/pipeline UI added in this PR |
+| Customer/order/fulfilment | customer and order repositories, explicit order transitions, delivery references and acceptance states | Implemented workflow foundation; real paid/accepted cohort not proven |
+| Flutterwave checkout | server-only hosted checkout, test/live mode gate, canonical order and webhook/transaction verification | Integration code present; live merchant onboarding and real transactions not proven |
+| Payouts | destination verification, payout requests, owner approval, transfer client and outcome persistence | Integration code present; actual live payout to owner not proven |
+| Accounting/financial truth | double-entry journal, settlement allocation, reconciliation, immutable audit and read-only financial evidence route | Strong control foundations; actual profitable commercial cohort not proven |
+| Android | native WebView shell, min API 29, target API 35, instrumentation workflows | API 29/35 CI verification still required on exact head; debug APK is not an owner-signed upgrade |
+| iOS/Windows/macOS | no corresponding native project or platform release workflow in inspected tree | Not implemented/verified in this candidate |
+
+## The $100/day question
+
+A guarantee is impossible to establish from code alone. The commercial objective should be measured as:
+
+`Verified net contribution = settled customer receipts - refunds - chargebacks - provider fees - direct fulfilment costs - attributable acquisition costs - allocated operating costs`
+
+Tax, restricted funds, reserves and other liabilities must remain separately visible before calculating owner-withdrawable cash. Currency must not be silently combined.
+
+At $100/day, the 30-day target is $3,000 of verified net contribution. The required number of sales depends on the real contribution per sale; for example, $25 contribution would require four completed sales each day. That is a planning calculation, not a forecast.
+
+A $100/day claim is accepted only after multiple independent customers, delivered and accepted outcomes, provider-settled and reconciled receipts, complete cost coverage, positive contribution, repeat purchase/retention evidence and successful owner-authorized payout evidence are independently reviewed for a sustained period.
+
+## Confirmed gaps and risks
+
+1. **Commercial conversion is not yet proven.** Offer/order/fulfilment and payment components exist, but no real customer cohort with accepted delivery and reconciled positive contribution is evidenced.
+2. **Checkout is intentionally gated.** Country evidence, owner configuration, provider mode, merchant eligibility and verified settlement must pass. An initialized checkout URL is not payment.
+3. **Payout is not a proven withdrawal.** A request, approval or submitted transfer is not paid. Provider-confirmed completion and ledger reconciliation are required.
+4. **AI workforce execution is incomplete.** The registry/catalogue is not 190 deployed agents. Persisted verified agent records and durable dispatch/worker lifecycle are not present in the described Stage 2 integration.
+5. **Sponsorship scoring is not yet on the discovery path.** The scorer gates proposal drafts, but Opportunity Radar currently emits generic opportunity alerts; it does not yet parse, independently verify and rank structured sponsorship candidates through the scorer.
+6. **Proposal workflow is not owner-facing end-to-end.** Proposal generation is a deterministic module, not yet a persisted proposal/application/terms review lifecycle in the UI.
+7. **Research has a cost dependency.** Live research checks the hosted-provider spending gate and requires configured provider credentials. A zero-budget plan must not assume a paid Tavily/API service is available.
+8. **Cross-platform delivery is incomplete.** Android is the only native project found. Shared web code does not prove iOS, Windows or macOS packaging, device integration, release signing or support.
+9. **Android release continuity is incomplete.** The inspected build config is version 2.12.3, min API 29/target API 35. CI debug APKs do not prove the same signing certificate, in-place upgrade, owner keystore custody or preserved phone data.
+10. **Operational reliability needs proof.** Offline behavior, background execution limits, sync conflict resolution, observability, backups/restore drills, disaster recovery, latency and accessibility require measurable acceptance tests.
+11. **No independent security assurance is evidenced here.** Unit tests and controls are useful but do not replace threat-led review, external penetration testing, incident response rehearsal and production monitoring.
+12. **The repository has a large stacked PR queue.** Stage 2 commercial work is spread across draft, unmerged PRs. Passing one head's CI does not mean the whole chain is merged, deployed or live.
+
+## Competitive recommendations
+
+Build defensible product advantages rather than adding a large number of disconnected features:
+
+1. **Verified outcome engine:** every task, customer deliverable, payment, sponsor application and automation produces a timestamped evidence receipt with provenance, confidence, cost and owner approvals.
+2. **Commercial autopilot with human control:** discover a specific buyer problem, qualify a prospect, prepare a bounded offer, obtain owner approval, track the order, deliver, request acceptance, reconcile payment and report contribution. No unapproved outreach or commitments.
+3. **Industry-specific workflows:** start with a small number of repeatable vertical workflows (for example document/invoice reconciliation and small-business growth operations) instead of claiming universal capability.
+4. **Persistent verified workforce:** migrate the capability registry safely, persist agent/capability verification records, connect dispatch to the existing task, approval, spend, STOP and audit controls, and prove recovery/idempotency.
+5. **Cross-platform parity:** shared capability contracts plus native iOS, Windows and macOS clients; test device permissions, secure storage, notifications, offline sync, accessibility and release upgrades separately on each platform.
+6. **Trust and privacy as a feature:** data minimization, tenant isolation, encryption, transparent retention/export/delete, permission receipts, explainable decisions, auditable autonomy and clear user control.
+7. **Reliable integrations ecosystem:** versioned APIs, documented webhooks, OAuth/credential vault, least-privilege connectors, idempotency, retries, provider health and a reviewed integration SDK.
+8. **Measurable learning/evaluation:** task-specific benchmark suites, real-world acceptance metrics, regression gates, model-cost/latency quality dashboards and human correction tracking.
+9. **Offline-first resilience:** encrypted local queue, conflict-safe sync, deterministic recovery and explicit stale-data indicators.
+10. **Accessible global product:** localization, time zones, currency/locale correctness, low-bandwidth mode, assistive technology support and market-specific legal/compliance controls.
+11. **Transparent commercial analytics:** cohort conversion, CAC, retention, contribution margin, support/refund rates, concentration risk and cash conversion—only from reconciled evidence.
+12. **Customer proof before scale:** design partners, paid pilots, independently inspectable case studies and repeatable retention before expanding verticals or paid acquisition.
+
+## Implementation sequence
+
+### Stage 2 release blockers
+- Finish exact-head CI, PostgreSQL and Android API 29/API 35 checks.
+- Obtain owner-controlled release signing identity and verify in-place upgrade identity; do not install a mismatched APK.
+- Complete one genuine paid offer through customer order, hosted checkout, signed provider event, independent settlement, journal, reconciliation, owner-approved payout and provider-confirmed payout.
+- Complete cost capture and independent commercial viability review.
+- Integrate sponsorship candidate parsing, source verification, fit scoring, proposal review and owner-authorized submission controls into the existing Opportunity Radar/GSC lifecycle.
+- Verify sponsorship/airdrop receipts only through trusted provider/chain adapters and the existing journal.
+- Persist and verify workforce records before enabling any autonomous dispatch.
+- Confirm Stage 2 cross-platform scope honestly; native iOS/Windows/macOS releases cannot be claimed from the current Android-only project.
+
+### After Stage 2
+- Broaden vertical workflows only after repeatable positive contribution.
+- Add cross-platform native clients and connector SDK.
+- Add marketplace/ecosystem only after security, support and developer documentation are ready.
+- Add advanced finance, treasury and investment capabilities only in their later stages.
+
+## Changes in this PR
+
+- Added deterministic sponsor-fit scoring and proposal gating.
+- Added an owner-facing Global Sales prospect capture and pipeline panel in Business Lab, reusing the existing prospect API/repository and event ledger. It records evidence, market, problem, confidence and permission state; it does not send outreach or spend money.
+- Added client functions for prospect listing, capture, stage transitions and suppression.
+- Kept all changes in the existing GSC customer pipeline; no duplicate CRM, payment or ledger was introduced.
+
+## Acceptance status
+
+**$100/day: NOT PROVEN. Stage 2: NOT COMPLETE. Live earning/withdrawal: NOT LIVE-VERIFIED. iOS/Windows/macOS: NOT IMPLEMENTED IN THIS CANDIDATE.** Do not change these labels until the exact evidence described above exists.
