@@ -172,7 +172,9 @@ test('buyer checkout link issuance is owner-only and stores only a token digest'
     assert.equal(payload.checkoutPath, `/api/gsc/public/checkout/${payload.token}`);
     assert.ok(payload.expiresAt);
     assert.equal(pool.queries.some(query => query.values.includes(payload.token)), false);
-  });
+  }, 'firebase-owner-123', 'test-gsc-email-hmac-secret-at-least-32-bytes',
+  'test-gsc-unsubscribe-secret-at-least-32-bytes', true,
+  async () => ({ paymentOrderId: 'payment-1', checkoutUrl: 'https://checkout.flutterwave.com/session/test' }));
 });
 
 test('public buyer checkout fails closed when provider configuration is disabled', async () => {
