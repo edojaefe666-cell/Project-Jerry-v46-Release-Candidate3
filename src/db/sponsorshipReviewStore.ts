@@ -564,7 +564,6 @@ export async function recordVerifiedSponsorshipFulfilment(input: {
       evidence.obligationId !== input.claim.obligationId) {
     throw new Error('Verified fulfilment evidence does not match the submitted obligation.');
   }
-  const evidenceJson = JSON.stringify(evidence);
   const eventId = randomUUID();
   return transaction(async client => {
     const owner = await client.query('SELECT id FROM users WHERE uid=$1', [uid]);
@@ -590,7 +589,7 @@ export async function recordVerifiedSponsorshipFulfilment(input: {
       `INSERT INTO jerry_sponsorship_review_events
         (event_id,user_id,opportunity_id,event_type,actor_uid,evidence_reference,details_json)
        VALUES($1::uuid,$2,$3::uuid,'fulfilment_verified',$4,$5,$6::jsonb)
-       ON CONFLICT (user_id,opportunity_id,(details_json->'fulfilmentEvidence'->>'evidenceSha256'))
+       ON CONFLICT (user_id,opportunity_id,(details_json->'fulfilmentEvidence'->>'fulfilmentFingerprintSha256'))
          WHERE event_type='fulfilment_verified'
        DO NOTHING
        RETURNING event_id::text`,
@@ -605,7 +604,7 @@ export async function recordVerifiedSponsorshipFulfilment(input: {
         WHERE user_id=$1 AND opportunity_id=$2::uuid AND event_type='fulfilment_verified'
           AND details_json->'fulfilmentEvidence'->>'evidenceSha256'=$3
         LIMIT 1`,
-      [owner.rows[0].id,input.opportunityId,evidence.evidenceSha256],
+      [owner.rows[0].id,input.opportunityId,evidence.fulfilmentFingerprintSha256],
     );
     if (!concurrentReplay.rowCount) throw new Error('Fulfilment evidence idempotency conflict could not be resolved.');
     return {
