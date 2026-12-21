@@ -14,7 +14,7 @@ class FakePool {
   issueOrderRows: Record<string, unknown>[] = [{ status: 'proposal_approved', ownerApprovalRef: 'approval-1', offerStatus: 'approved' }];
   priorTokenRows: Record<string, unknown>[] = [];
   claimRows: Record<string, unknown>[] = [];
-  countryRows: Record<string, unknown>[] = [{ countryCode: 'US' }];
+  countryRows: Record<string, unknown>[] = [{ countryCode: 'US', source: 'verified_provider_profile', verifiedAt: '2026-12-20T12:00:00.000Z' }];
   tokenOwnerRows: Record<string, unknown>[] = [{ ownerUid: 'firebase-owner-123', orderId: 'order-1' }];
   async query<Row = Record<string, unknown>>(sql: string, values: unknown[] = []): Promise<{ rows: Row[] }> {
     this.queries.push({ sql, values });
@@ -199,6 +199,7 @@ test('public buyer checkout validates identity, terms and country before provide
     orderStatus: 'proposal_approved', offerId: 'offer-1', amountMinorUnits: '2500',
     currency: 'USD', termsVersion: 'v1', ownerApprovalRef: 'approval-1',
     offerStatus: 'approved', customerEmailHmac: emailHmac, eligibleCountries: ['US'],
+    offerAmountMinorUnits: '2500', offerCurrency: 'USD', offerTermsVersion: 'v1', offerOwnerApprovalRef: 'offer-approval-1',
   }];
   let initialized = false;
   await withApi(pool, ownerAuth, async baseUrl => {
@@ -231,6 +232,7 @@ test('public buyer checkout rejects a customer identity mismatch without invokin
     orderStatus: 'proposal_approved', offerId: 'offer-1', amountMinorUnits: '2500',
     currency: 'USD', termsVersion: 'v1', ownerApprovalRef: 'approval-1',
     offerStatus: 'approved', customerEmailHmac: 'a'.repeat(64), eligibleCountries: ['US'],
+    offerAmountMinorUnits: '2500', offerCurrency: 'USD', offerTermsVersion: 'v1', offerOwnerApprovalRef: 'offer-approval-1',
   }];
   let initialized = false;
   await withApi(pool, ownerAuth, async baseUrl => {
