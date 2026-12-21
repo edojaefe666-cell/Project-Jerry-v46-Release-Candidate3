@@ -79,9 +79,9 @@ export function buildGlobalDiscoveryBrief(
   const topicText = topics.length ? topics.join('; ') : 'AI automation, business productivity and digital services';
   const dailyFocus = DAILY_FOCUS[dayIndex];
   const query = [
-    'Global earning opportunities: US first, Nigeria second, then worldwide (UK/EU, Canada, India, South Africa, Kenya, Ghana, Singapore, Australia, remote).',
+    'Global earning opportunities: US first, Nigeria second, worldwide; also UK/EU, Canada, India, Africa, Asia-Pacific and remote markets.',
     'Daily focus: ' + dailyFocus + '.',
-    'Find no-cost paid AI/workflow pilots, data/SEO/API services, digital templates, official affiliate programmes, paid research tasks, bounties, grants and sponsors.',
+    'Find no-cost paid AI/workflow pilots, data/SEO/API services, digital templates, affiliate programmes, research tasks, bounties, grants and sponsors.',
     'Verify buyer demand, eligibility, fees, pricing, costs and payout terms. Topics: ' + topicText.slice(0, 35) + '.',
   ].join(' ');
   return {
