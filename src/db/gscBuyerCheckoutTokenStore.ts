@@ -63,8 +63,16 @@ export class PostgresGscBuyerCheckoutTokenStore {
     const client = await this.pool.connect();
     try {
       await client.query('BEGIN');
-      const order = await client.query<{ status: string; ownerApprovalRef: string | null; offerStatus: string }>(
-        `SELECT o.status,o.owner_approval_ref AS "ownerApprovalRef",f.status AS "offerStatus"
+      const order = await client.query<{
+        status: string; ownerApprovalRef: string | null; offerStatus: string; offerOwnerApprovalRef: string | null;
+        amountMinorUnits: string; currency: 'USD' | 'NGN'; termsVersion: string;
+        offerAmountMinorUnits: string; offerCurrency: 'USD' | 'NGN'; offerTermsVersion: string;
+      }>(
+        `SELECT o.status,o.owner_approval_ref AS "ownerApprovalRef",f.status AS "offerStatus",
+                f.owner_approval_ref AS "offerOwnerApprovalRef",
+                o.amount_minor_units::text AS "amountMinorUnits",o.currency,o.terms_version AS "termsVersion",
+                f.amount_minor_units::text AS "offerAmountMinorUnits",f.currency AS "offerCurrency",
+                f.terms_version AS "offerTermsVersion"
            FROM jerry_gsc_commerce_orders o
            JOIN jerry_gsc_commerce_offers f ON f.owner_uid=o.owner_uid AND f.offer_id=o.offer_id
           WHERE o.owner_uid=$1 AND o.order_id=$2
@@ -72,7 +80,9 @@ export class PostgresGscBuyerCheckoutTokenStore {
         [ownerUid, orderId],
       );
       const row = order.rows[0];
-      if (!row || row.status !== 'proposal_approved' || !row.ownerApprovalRef || row.offerStatus !== 'approved') {
+      if (!row || row.status !== 'proposal_approved' || !row.ownerApprovalRef || row.offerStatus !== 'approved' ||
+          !row.offerOwnerApprovalRef || row.amountMinorUnits !== row.offerAmountMinorUnits ||
+          row.currency !== row.offerCurrency || row.termsVersion !== row.offerTermsVersion) {
         throw new Error('Only an owner-approved order for a currently approved offer can receive a buyer checkout link.');
       }
       const prior = await client.query<{ tokenDigest: string; status: string }>(
