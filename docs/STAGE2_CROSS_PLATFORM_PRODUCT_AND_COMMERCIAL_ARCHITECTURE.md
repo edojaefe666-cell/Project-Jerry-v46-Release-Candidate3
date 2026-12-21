@@ -92,3 +92,11 @@ The commercial acceptance gate is separate: platform availability does not prove
 The shared Vite client now includes `public/manifest.webmanifest`, a scalable `public/jerry-app-icon.svg`, and document metadata linking the manifest, theme color, mobile viewport safe-area support and mobile web-app launch hints. This is a browser-install surface only. No service worker or offline data cache is introduced; authenticated workspace, customer and financial data must continue to come from the server and must not be cached indiscriminately on shared devices.
 
 Validation still required before claiming installability on a given browser/OS: serve the production build over HTTPS, verify manifest and icon fetches, test the browser's install/Add to Home Screen flow, verify standalone launch and safe-area layout, and confirm sign-in/session revocation. Safari/iOS may require a platform-specific raster touch icon and native packaging; this SVG manifest icon alone does not prove iOS home-screen polish or App Store support. The web-app manifest does not replace the dedicated iOS, macOS or Windows native projects.
+
+## Platform-neutral commercial workspace contract
+
+The shared client contract is implemented in `src/lib/commerceWorkspace.ts`. It composes the existing authenticated offer, prospect, customer and order API operations into one typed snapshot for any platform shell. It uses partial-failure reporting so a failed API section is never silently presented as an empty customer or order pipeline. The snapshot explicitly keeps outbound messaging, checkout, payment actions and withdrawals disabled; it does not confer financial authority.
+
+Prospect review and contact permission are separate: unknown permission may be queued for owner review but cannot be contacted. Contact eligibility requires explicit opt-in or a public business contact classification, and suppression always blocks contact. This is a client-side convenience policy only; server-side authorization and consent enforcement remain mandatory.
+
+Contract tests cover complete/partial/unavailable service responses, disabled financial actions, and prospect permission/suppression rules. The tests are included in the repository's standard `npm test` script. This is a shared data contract, not yet a complete cross-platform UI or evidence that any native client is shipped.
