@@ -41,7 +41,7 @@ test('does not count an unsupported funds-received event as settled cash or reve
   assert.equal(result.receiptClassification, 'unverified_receipt_record');
   assert.equal(result.settledReceiptCount, 0);
   assert.deepEqual(result.settledCashByCurrency, {});
-  assert.deepEqual(result.recognizedCashRevenueMinorUnits, {});
+  assert.deepEqual(result.postedRevenueMinorUnits, {});
   assert.ok(result.blockers.some(item => item.includes('excluded from cash revenue')));
 });
 
@@ -59,7 +59,7 @@ test('counts only posted, settled and reconciled financial ledger evidence', () 
   assert.equal(result.receiptClassification, 'settled_and_reconciled');
   assert.equal(result.settledReceiptCount, 1);
   assert.deepEqual(result.settledCashByCurrency, { USD: '125000' });
-  assert.deepEqual(result.recognizedCashRevenueMinorUnits, { USD: '125000' });
+  assert.deepEqual(result.postedRevenueMinorUnits, { USD: '125000' });
 });
 
 test('rejects incomplete, malformed and unsafe settlement evidence', () => {
@@ -77,7 +77,7 @@ test('rejects incomplete, malformed and unsafe settlement evidence', () => {
   ];
   const result = buildSponsorshipLifecycleProjection(events, []);
   assert.equal(result.settledReceiptCount, 0);
-  assert.deepEqual(result.recognizedCashRevenueMinorUnits, {});
+  assert.deepEqual(result.postedRevenueMinorUnits, {});
   assert.equal(result.receiptClassification, 'unverified_receipt_record');
 });
 
