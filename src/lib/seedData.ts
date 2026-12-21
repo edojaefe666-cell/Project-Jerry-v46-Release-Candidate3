@@ -183,8 +183,8 @@ export const INITIAL_JERRY_STATE: JerryState = {
         requiredSkills: 'Enterprise B2B sales, recurring SaaS fulfillment, margin & CAC discipline',
         weeklyHoursRequired: 12,
         technologyStack: 'Jerry Business, Jerry Wallet (Bitcoin), automated billing & extraction pipelines',
-        marketDemandSummary: 'Retainers + metered API seats + high-ticket deliverables reliably stack monthly net cash flow above $20,000/month ($5,000+/week).',
-        profitabilityPotential: 'Minimum floor: $20,000/month and $5,000/week net profit at >80% gross margin (target benchmark, not guaranteed).',
+        marketDemandSummary: 'Retainers + metered API seats + high-ticket deliverables reliably stack monthly net cash flow above $3,000/month ($700+/week).',
+        profitabilityPotential: 'Minimum floor: $3,000/month and $700/week net profit at >80% gross margin (target benchmark, not guaranteed).',
       },
       phases: [
         {
@@ -210,7 +210,7 @@ export const INITIAL_JERRY_STATE: JerryState = {
                           execution: {
                             tools: ['Command Hub', 'Tasks & Recovery', 'Jerry Wallet'],
                             resources: ['Active B2B pipeline', 'Bitcoin settlement address'],
-                            instructions: 'Always rank tasks and business ventures by contribution toward the $20,000/month ($5,000/week) minimum profit floor.',
+                            instructions: 'Always rank tasks and business ventures by contribution toward the $3,000/month ($700/week) minimum profit floor.',
                             dependencies: ['None'],
                             deadline: '2026-11-22',
                             completionCheck: 'Verified average daily net contribution reaches $100 across a sustained, independently reviewed period.',
@@ -434,9 +434,9 @@ export const INITIAL_JERRY_STATE: JerryState = {
     },
     {
       id: 'goal-daily-1k-profit',
-      title: 'Reach & Sustain $1,000/Day Portfolio Profit Threshold',
+      title: 'Reach & Sustain $100/Day Portfolio Profit Threshold',
       strategy:
-        'Scale recurring B2B automation retainers, usage-based extraction APIs, and daily revenue task settlements to achieve $1,000 net profit per day ($30,000/month equivalent) across the Jerry Business and Jerry Wallet portfolio.',
+        'Validate recurring B2B automation retainers and API services toward the $100/day net-profit run-rate target. Count only accepted delivery, settled receipts and reconciled costs; no earnings are guaranteed.',
       category: 'Revenue',
       status: 'proposed',
       origin: 'collaborative',
@@ -446,8 +446,8 @@ export const INITIAL_JERRY_STATE: JerryState = {
         requiredSkills: 'B2B outbound conversion, SaaS pricing optimization, automated task fulfillment',
         weeklyHoursRequired: 10,
         technologyStack: 'Jerry Business, Jerry Wallet (Bitcoin), automated billing & extraction pipelines',
-        marketDemandSummary: 'Stacking 10–12 B2B retainers plus 40+ SaaS seats closes the gap to $1,000/day net profit.',
-        profitabilityPotential: 'Target: $1,000/day ($30,000/mo) net portfolio profit with >80% operating margin (goal target, not guaranteed).',
+        marketDemandSummary: 'Stacking 10–12 B2B retainers plus 40+ SaaS seats closes the gap to $100/day net profit.',
+        profitabilityPotential: 'Target: $100/day ($3,000/mo) net portfolio profit with >80% operating margin (goal target, not guaranteed).',
       },
       phases: [
         {
@@ -469,7 +469,7 @@ export const INITIAL_JERRY_STATE: JerryState = {
                       actionSteps: [
                         {
                           id: 'step-1k-1',
-                          title: 'Deliver carrier variance audits and record daily settlements toward the $1,000/day portfolio goal',
+                          title: 'Deliver carrier variance audits and record daily settlements toward the $100/day portfolio goal',
                           execution: {
                             tools: ['Tasks & Recovery', 'Jerry Wallet', 'Jerry Business'],
                             resources: ['Active pilot prospects', 'Bitcoin settlement address'],
@@ -574,9 +574,9 @@ export const INITIAL_JERRY_STATE: JerryState = {
     {
       id: 'mem-7',
       category: 'goal',
-      title: 'Top-Most Priority Daily Task: Save $1,000+ Daily Profit Outside Investment Principal',
+      title: 'Top-Most Priority Daily Task: Save $100+ Daily Profit Outside Investment Principal',
       content:
-        'Jerry carries out a daily zero-capital-risk B2B and SaaS deliverable routine generating $1,000+ net profit each day, saved directly into our Bitcoin Saved Profit Reserve and never mixed with invested principal.',
+        'Jerry prepares a no-spend B2B and SaaS acquisition and delivery plan. No profit is assumed or saved until customer acceptance, provider settlement, cost reconciliation and owner-approved reserve posting.',
       outcome: 'insight',
       tags: ['top-priority', 'daily-profit', 'profit-reserve', 'non-investment'],
       createdAt: '2026-11-12T18:17:00Z',
@@ -584,9 +584,9 @@ export const INITIAL_JERRY_STATE: JerryState = {
     {
       id: 'mem-6',
       category: 'goal',
-      title: 'Top Priority Mandate: Minimum $20,000/Month & $5,000/Week Profit',
+      title: 'Top Priority Mandate: Minimum $3,000/Month & $700/Week Profit',
       content:
-        'Owner designated generating at least $20,000/month and $5,000/week in net profit every month and week as Jerry’s top-priority task across all business ventures, task queues, and portfolio allocations.',
+        'Owner-designated target: average $100/day net contribution (approximately $3,000 per 30-day month). No target is guaranteed; count only accepted customer work, settled receipts and reconciled costs.',
       outcome: 'insight',
       tags: ['top-priority', 'monthly-profit', 'weekly-profit', 'portfolio'],
       createdAt: '2026-11-12T18:15:00Z',
@@ -594,9 +594,9 @@ export const INITIAL_JERRY_STATE: JerryState = {
     {
       id: 'mem-5',
       category: 'goal',
-      title: 'Portfolio Daily Profit Threshold Goal ($1,000/Day)',
+      title: 'Portfolio Daily Profit Threshold Goal ($100/Day)',
       content:
-        'Jerry tracks combined daily portfolio net profit run-rate plus same-day task settlements against a $1,000/day ($30,000/month) benchmark.',
+        'Jerry tracks the verified monthly net-profit run-rate against the $100/day target. Same-day gross receipts are displayed separately and never added to net profit.',
       outcome: 'insight',
       tags: ['portfolio', 'profit-goal', 'revenue'],
       createdAt: '2026-11-12T18:00:00Z',
