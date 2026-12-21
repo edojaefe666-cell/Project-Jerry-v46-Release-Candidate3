@@ -267,9 +267,11 @@ class MainActivitySmokeTest {
             // singleTop Activity task back to the foreground before exercising
             // the native confirmation window.
             val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
-            device.executeShellCommand(
-                "am start -W -n com.projectjerry.android/.ui.MainActivity -f 0x20000000"
-            )
+            // Android 15 blocks this background ActivityScenario host from
+            // directly starting Jerry with am start. Use a launcher-style user
+            // launch so the app receives legitimate foreground ownership.
+            device.pressHome()
+            device.executeShellCommand("monkey -p com.projectjerry.android 1")
             assertTrue(
                 "Jerry's Activity task must return to the foreground after recreation",
                 device.wait(Until.hasObject(By.pkg("com.projectjerry.android")), 10_000L)
