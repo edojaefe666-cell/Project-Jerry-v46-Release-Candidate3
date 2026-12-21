@@ -137,8 +137,12 @@ export async function crawlGscSeoPage(
       throw new Error('Crawler accepts HTML content types only.');
     }
     const declaredLength = header(response.headers, 'content-length');
-    if (declaredLength && (!/^\d+$/.test(declaredLength) || Number(declaredLength) > maxBytes)) {
+    if (declaredLength !== undefined &&
+        (!/^\d+$/.test(declaredLength) || !Number.isSafeInteger(Number(declaredLength)) || Number(declaredLength) > maxBytes)) {
       throw new Error('Crawler response declared an invalid or excessive Content-Length.');
+    }
+    if (declaredLength !== undefined && Number(declaredLength) !== response.body.byteLength) {
+      throw new Error('Crawler response Content-Length does not match the received body.');
     }
     const html = new TextDecoder('utf-8', { fatal: true }).decode(response.body);
     return {
