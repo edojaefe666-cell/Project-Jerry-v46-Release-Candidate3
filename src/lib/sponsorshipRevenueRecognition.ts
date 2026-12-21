@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 export type SponsorshipRecognitionBasis =
   | 'sponsor_acceptance'
   | 'objective_milestone_evidence'
@@ -34,6 +36,8 @@ export interface SponsorshipRevenueRecognitionDecision {
   recognizedObligationIds: string[];
   blockers: string[];
   journalPostingAuthorized: false;
+  /** Integrity fingerprint of the exact submitted evidence snapshot; not proof of source authenticity. */
+  evidenceSnapshotSha256: string;
 }
 
 /**
@@ -97,9 +101,30 @@ export function evaluateSponsorshipRevenueRecognition(
   }
   if (eligibleAmount > 9_223_372_036_854_775_807n) blockers.push('recognition_amount_exceeds_journal_capacity');
 
+  const canonicalEvidence = {
+    agreementReference: input.agreementReference,
+    agreementSha256: input.agreementSha256,
+    agreementVerified: input.agreementVerified,
+    currency: input.currency,
+    deferredBalanceCurrency: input.deferredBalanceCurrency,
+    deferredBalanceMinorUnits: input.deferredBalanceMinorUnits,
+    obligations: [...(input.obligations ?? [])].map(item => ({
+      obligationId: item.obligationId,
+      contractClauseReference: item.contractClauseReference,
+      allocatedAmountMinorUnits: item.allocatedAmountMinorUnits,
+      status: item.status,
+      recognitionBasis: item.recognitionBasis,
+      evidenceReference: item.evidenceReference,
+      evidenceSha256: item.evidenceSha256,
+      evidencedAt: item.evidencedAt,
+      independentlyVerified: item.independentlyVerified,
+      verifierReference: item.verifierReference,
+    })).sort((a, b) => String(a.obligationId).localeCompare(String(b.obligationId))),
+  };
+  const evidenceSnapshotSha256 = createHash('sha256').update(JSON.stringify(canonicalEvidence)).digest('hex');
   const uniqueBlockers = [...new Set(blockers)];
   return uniqueBlockers.length
-    ? { status: 'blocked', currency: null, amountMinorUnits: null, recognizedObligationIds: [], blockers: uniqueBlockers, journalPostingAuthorized: false }
+    ? { status: 'blocked', currency: null, amountMinorUnits: null, recognizedObligationIds: [], blockers: uniqueBlockers, journalPostingAuthorized: false, evidenceSnapshotSha256 }
     : {
         status: 'eligible_for_owner_review',
         currency: input.currency,
@@ -107,5 +132,6 @@ export function evaluateSponsorshipRevenueRecognition(
         recognizedObligationIds: eligibleIds,
         blockers: [],
         journalPostingAuthorized: false,
+        evidenceSnapshotSha256,
       };
 }
