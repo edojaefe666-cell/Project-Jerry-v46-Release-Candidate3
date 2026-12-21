@@ -88,7 +88,7 @@ test('commerce APIs fail closed when owner identity or HMAC secret is not config
   await withApi(ownerPool, ownerAuth, async baseUrl => {
     const response = await fetch(`${baseUrl}/api/gsc/commerce/prospects`);
     assert.equal(response.status, 403);
-  }, undefined);
+  }, '');
   assert.equal(ownerPool.queries.length, 0);
 
   const secretPool = new FakePool();
