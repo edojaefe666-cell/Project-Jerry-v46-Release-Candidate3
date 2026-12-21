@@ -125,12 +125,21 @@ export class PostgresGscSeoProspectRefreshQueue {
     const workerId = required(workerIdInput,'worker identity',160);
     if (!Number.isInteger(leaseMs) || leaseMs < 5_000 || leaseMs > 120_000) throw new Error('Lease must be between 5 and 120 seconds.');
     return tx(this.pool, async client => {
-      await client.query(
+      const exhausted=await client.query<{job_id:string;attempt_count:number}>(
         `UPDATE jerry_gsc_seo_prospect_refresh_jobs
             SET status='failed',lease_owner=NULL,lease_expires_at=NULL,last_error='lease_expired_after_retry_limit',
                 updated_at=now()
-          WHERE owner_uid=$1 AND status='claimed' AND lease_expires_at<=now() AND attempt_count>=max_attempts`,
+          WHERE owner_uid=$1 AND status='claimed' AND lease_expires_at<=now() AND attempt_count>=max_attempts
+          RETURNING job_id,attempt_count`,
         [this.ownerUid]);
+      for (const row of exhausted.rows) {
+        await client.query(
+          `INSERT INTO jerry_gsc_seo_prospect_refresh_events(event_id,owner_uid,job_id,event_type,details)
+           VALUES($1,$2,$3,'failed',$4::jsonb)`,
+          [randomUUID(),this.ownerUid,row.job_id,JSON.stringify({
+            reason:'lease_expired_after_retry_limit',attemptCount:Number(row.attempt_count)
+          })]);
+      }
       const selected = await client.query<Record<string,unknown>>(
         `SELECT * FROM jerry_gsc_seo_prospect_refresh_jobs
           WHERE owner_uid=$1 AND attempt_count<max_attempts
