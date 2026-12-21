@@ -11,6 +11,7 @@ import { buildSponsorshipResearchBrief } from './sponsorshipAdvantage';
 import { buildDailyOpportunityExecutionPlan, buildGlobalDiscoveryBrief } from './globalOpportunityDiscovery';
 import { assessDiscoveredIncomeOpportunities } from './incomeOpportunityIntake';
 import type { IncomeOpportunityAssessment } from './incomeOpportunityChannels';
+import { discoverIncomeChannels, type IncomeChannelDiscoveryResult } from './incomeOpportunityDiscovery';
 
 export class OpportunityRadarError extends Error {
   constructor(
@@ -61,6 +62,7 @@ export interface OpportunityRadarResult {
   sources: Array<{ title: string; uri: string; publishedDate: string | null }>;
   dailyExecutionPlan: ReturnType<typeof buildDailyOpportunityExecutionPlan>;
   incomeOpportunityAssessments: IncomeOpportunityAssessment[];
+  incomeChannelDiscovery: IncomeChannelDiscoveryResult;
 }
 
 /** Runs the source-grounded research pipeline; dependencies are injectable for deterministic tests. */
@@ -86,18 +88,41 @@ export async function runOpportunityRadar(options: OpportunityRadarOptions): Pro
 
   const search = options.search ?? searchLiveResearch;
   const generate = options.generate ?? generateWithModelFallback;
-  if (options.ownerUid) await reserveConfiguredProviderOperation(options.ownerUid);
-  else if (process.env.NODE_ENV === 'production') throw new OpportunityRadarError('Authenticated owner identity is required for research provider budgeting.',503,'OWNER_BUDGET_IDENTITY_REQUIRED');
-  const researchRequest = () => search({
-    query: globalBrief.query,
-    apiKey,
-    maxResults: 5,
-    signal: options.signal,
-  });
-  const research = options.ownerUid
-    ? await withSharedExecutionLease(researchRequest)
-    : await researchRequest();
+  if (!options.ownerUid && process.env.NODE_ENV === 'production') {
+    throw new OpportunityRadarError('Authenticated owner identity is required for research provider budgeting.',503,'OWNER_BUDGET_IDENTITY_REQUIRED');
+  }
+  let incomeChannelDiscovery: IncomeChannelDiscoveryResult;
+  try {
+    incomeChannelDiscovery = await discoverIncomeChannels({
+      apiKey,
+      interests,
+      signal: options.signal,
+      maxResultsPerChannel: 2,
+      search: async request => {
+        const execute = async () => {
+          if (options.ownerUid) await reserveConfiguredProviderOperation(options.ownerUid);
+          return search(request);
+        };
+        return options.ownerUid ? withSharedExecutionLease(execute) : execute();
+      },
+    });
+  } catch (error) {
+    throwIfAborted();
+    throw new OpportunityRadarError(
+      error instanceof Error ? error.message : 'Income channel discovery failed.',
+      503,
+      'INCOME_CHANNEL_DISCOVERY_FAILED',
+    );
+  }
   throwIfAborted();
+  const uniqueSources = new Map<string, LiveResearchResult['sources'][number]>();
+  for (const item of incomeChannelDiscovery.sources) {
+    if (!uniqueSources.has(item.source.url)) uniqueSources.set(item.source.url, item.source);
+  }
+  const research: LiveResearchResult = {
+    query: 'Multi-channel income opportunity discovery',
+    sources: [...uniqueSources.values()].slice(0, 30),
+  };
   if (research.sources.length === 0) {
     throw new OpportunityRadarError(
       'The research provider returned no usable source material. No opportunities were generated.',
@@ -166,5 +191,6 @@ export async function runOpportunityRadar(options: OpportunityRadarOptions): Pro
     // Country is intentionally unknown here until the owner supplies verified profile context.
     // These findings therefore remain in verification rather than being treated as executable work.
     incomeOpportunityAssessments: assessDiscoveredIncomeOpportunities({ alerts, applicantCountry: '' }),
+    incomeChannelDiscovery,
   };
 }
