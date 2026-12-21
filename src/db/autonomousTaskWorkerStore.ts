@@ -359,6 +359,20 @@ export async function completeClaimedWorkspaceAuditTask(
       [item.ownerId,item.executionId],
     );
     if(execution.rows[0]?.status!=='running') throw new Error('WORKER_EXECUTION_NOT_RUNNING: canonical execution cannot be completed.');
+    // Re-read and lock the canonical workspace at the commit boundary. The earlier
+    // worker snapshot may have become stale, and callers must not be able to forge
+    // a "passed" verification object to bypass the independent verifier.
+    const workspace=await client.query(
+      `SELECT state_json FROM workspaces WHERE user_id=$1 FOR UPDATE`,
+      [item.ownerId],
+    );
+    if(workspace.rows.length!==1) throw new Error('WORKER_WORKSPACE_MISSING: canonical owner workspace is unavailable.');
+    const verifiedNow=verifyWorkspaceAudit(workspace.rows[0].state_json,result,item.taskId,item.executionId);
+    if(!verifiedNow || verifiedNow.evidenceDigest!==verification.evidenceDigest ||
+       verification.verifierId!=='workspace-audit-verifier-v1' ||
+       JSON.stringify(verifiedNow.criteriaResults)!==JSON.stringify(verification.criteriaResults)) {
+      throw new Error('WORKER_VERIFICATION_STALE_OR_FORGED: completion evidence must be independently recomputed from the locked workspace.');
+    }
     const checkpoint=`Workspace audit ${item.executionId} independently verified.`;
     const output=JSON.stringify({
       executionId:result.executionId,taskId:result.taskId,workspaceDigest:result.workspaceDigest,
