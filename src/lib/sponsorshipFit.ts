@@ -61,12 +61,17 @@ export function scoreSponsorFit(input: SponsorFitEvidence, now = new Date()): Sp
   if (!input.officialSourceVerified || !/^https:\/\//i.test(input.officialSourceUrl)) {
     verificationNeeded.push('Independently verify the official HTTPS programme source.');
   }
+  if (!input.sourceCheckedAt) verificationNeeded.push('Record when the official programme source was last checked.');
   if (input.sourceCheckedAt && !Number.isFinite(Date.parse(input.sourceCheckedAt))) {
     verificationNeeded.push('Replace the invalid source-check timestamp.');
   }
-  if (input.sourceCheckedAt && now.getTime() - Date.parse(input.sourceCheckedAt) > 30 * 24 * 60 * 60 * 1000) {
+  if (input.sourceCheckedAt && Number.isFinite(Date.parse(input.sourceCheckedAt)) && Date.parse(input.sourceCheckedAt) > now.getTime()) {
+    verificationNeeded.push('The source-check timestamp cannot be in the future.');
+  }
+  if (input.sourceCheckedAt && Number.isFinite(Date.parse(input.sourceCheckedAt)) && now.getTime() - Date.parse(input.sourceCheckedAt) > 30 * 24 * 60 * 60 * 1000) {
     verificationNeeded.push('Refresh official programme evidence; the source check is older than 30 days.');
   }
+  if (score < 75 && verificationNeeded.length === 0) verificationNeeded.push('Evidence-backed score is below the 75-point owner-review threshold.');
   const status: SponsorFitStatus = blockers.length ? 'blocked' :
     verificationNeeded.length || score < 75 ? 'needs_verification' : 'qualified_for_owner_review';
   const rationale = [
