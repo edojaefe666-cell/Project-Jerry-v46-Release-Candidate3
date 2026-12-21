@@ -12,6 +12,7 @@ export interface GscCommerceOffer {
   currency: 'USD' | 'NGN';
   eligibleCountries: string[];
   termsVersion: string;
+  termsText: string;
   ownerApprovalRef?: string | null;
   approvedAt?: string | null;
   createdAt?: string;
@@ -34,6 +35,7 @@ export interface CreateGscOfferInput {
   currency: GscCommerceOffer['currency'];
   eligibleCountries: string[];
   termsVersion: string;
+  termsText: string;
 }
 
 export const listGscCommerceOffers = () =>
