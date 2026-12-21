@@ -15,7 +15,7 @@ import { validateGscSeoCrawlTarget } from '../lib/gscSeoAuditEngine.ts';
 import { validateGscCountryEvidence, type GscCountryEvidenceEnvelope } from '../lib/gscCustomerCountryEvidence.ts';
 import { PostgresGscCommerceOrderRepository } from '../db/gscCommerceOrderRepository.ts';
 import { PostgresGscProspectRepository } from '../db/gscProspectRepository.ts';
-import { createSponsorshipProposalVersion, appendSponsorshipReviewEvent, listSponsorshipReviewHistory, listSponsorshipProposalVersions, listSponsorshipOpportunities, createSponsorshipOpportunity } from '../db/sponsorshipReviewStore.ts';
+import { createSponsorshipProposalVersion, appendSponsorshipReviewEvent, listSponsorshipReviewHistory, listSponsorshipProposalVersions, listSponsorshipReceiptJournalLinks, listSponsorshipOpportunities, createSponsorshipOpportunity } from '../db/sponsorshipReviewStore.ts';
 import { prepareOwnerSubmittedSponsorshipDraft } from '../lib/sponsorshipReviewPolicy.ts';
 import { verifySponsorshipOfficialSource } from '../lib/sponsorshipOfficialSourceVerification.ts';
 import { pinnedHttpsSourceTransport } from '../lib/primarySourceFetch.ts';
@@ -799,14 +799,16 @@ export function createGscCompetitorRouter(dependencies: GscCompetitorRouterDepen
     if (!uid) return;
     if (!validOpportunityId(request.params.opportunityId)) { response.status(400).json({ error: 'A valid sponsorship opportunity ID is required.' }); return; }
     try {
-      const [events, versions] = await Promise.all([
+      const [events, versions, receiptJournalLinks] = await Promise.all([
         listSponsorshipReviewHistory(uid, request.params.opportunityId),
         listSponsorshipProposalVersions(uid, request.params.opportunityId),
+        listSponsorshipReceiptJournalLinks(uid, request.params.opportunityId),
       ]);
       const lifecycle = buildSponsorshipLifecycleProjection(events, versions);
       response.json({
         lifecycle,
-        evidenceBoundary: 'A receipt event is not settled cash. Only posted, settled and reconciled financial-ledger evidence is included in cash totals.',
+        receiptJournalLinks,
+        evidenceBoundary: 'Receipt-to-journal links prove only that a provider-verified receipt was posted to deferred income. They do not prove bank reconciliation, earned revenue, profit or withdrawable funds.',
       });
     } catch {
       response.status(503).json({ error: 'Sponsorship lifecycle projection is unavailable.' });
