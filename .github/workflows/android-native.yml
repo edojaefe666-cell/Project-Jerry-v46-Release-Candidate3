@@ -39,15 +39,11 @@ jobs:
       # hosted runner so the x86_64 emulator can use hardware virtualization
       # rather than timing out Android system services under Linux TCG.
       max-parallel: 1
+      # Keep the completed API 29 artifact; this dedicated fix branch runs
+      # only the API 35 emulator while the API 35 failure is being debugged.
       matrix:
-        include:
-          - api-level: 29
-            os: ubuntu-22.04
-            arch: x86_64
-          - api-level: 35
-            os: macos-15-intel
-            arch: x86_64
-    runs-on: ${{ matrix.os }}
+        api-level: ${{ github.ref_name == 'fix/android-api35-recovery-dialog-foreground' && fromJSON('[35]') || fromJSON('[29,35]') }}
+    runs-on: ${{ matrix.api-level == 35 && 'macos-15-intel' || 'ubuntu-22.04' }}
     timeout-minutes: 75
     steps:
       - name: Check out source
