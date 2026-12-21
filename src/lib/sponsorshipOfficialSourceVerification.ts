@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { fetchPrimarySource, type PinnedSourceTransport } from './primarySourceFetch.ts';
+import { extractSponsorshipClaimCandidates, type SponsorshipClaimEvidenceBundle } from './sponsorshipClaimEvidence.ts';
 
 export interface SponsorshipOfficialSourceEvidence {
   status: 'domain_allowlisted_and_programme_text_matched' | 'domain_allowlisted_content_needs_review';
@@ -18,6 +19,7 @@ export interface SponsorshipOfficialSourceEvidence {
   eligibilityVerified: false;
   feesVerified: false;
   awardVerified: false;
+  claimEvidence: SponsorshipClaimEvidenceBundle;
 }
 
 function normalizeDomain(value: string): string {
@@ -105,5 +107,10 @@ export async function verifySponsorshipOfficialSource(input: {
     eligibilityVerified: false,
     feesVerified: false,
     awardVerified: false,
+    claimEvidence: extractSponsorshipClaimCandidates({
+      sourceUrl: document.finalUrl,
+      fetchedAt: input.now?.().toISOString() ?? document.fetchedAt,
+      sourceBody: document.body,
+    }),
   };
 }
