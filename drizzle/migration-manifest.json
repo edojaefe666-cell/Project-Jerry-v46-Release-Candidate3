@@ -338,6 +338,10 @@
       "filename": "0073_sponsorship_proposal_review_history.sql",
       "sha256": "637d5d2b41eca6b2692fdebaac505919a40e33d064261215a42464e28775ecfa",
       "provenance": "repository_snapshot"
-    }
-  ]
+    },
+    {
+      "filename": "0074_sponsorship_receipt_journal_links.sql",
+      "sha256": "ea662d21e2086274e3093461929b3b6e99b4cd05a62273db5be83451b5a33167",
+      "provenance": "repository_snapshot"
+    }  ]
 }
