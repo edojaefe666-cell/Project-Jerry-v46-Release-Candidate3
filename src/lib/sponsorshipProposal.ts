@@ -1,3 +1,5 @@
+import { scoreSponsorFit, type SponsorFitEvidence } from './sponsorshipFit';
+
 export type EvidenceMaturity = 'implemented_tested' | 'implemented_not_fully_tested' | 'planned';
 
 export interface SponsorProposalOpportunity {
@@ -10,6 +12,7 @@ export interface SponsorProposalOpportunity {
   publishedBenefits: string[];
   applicationDeadline?: string;
   upfrontFeeStatus: 'none_confirmed' | 'required' | 'unknown';
+  fitEvidence: SponsorFitEvidence;
 }
 
 export interface JerryCapabilityEvidence {
@@ -49,6 +52,7 @@ export interface SponsorshipProposalResult {
 export function buildSponsorshipProposalDraft(input: SponsorshipProposalInput): SponsorshipProposalResult {
   const blockers: string[] = [];
   const { opportunity, pilot } = input;
+  const fit = scoreSponsorFit(opportunity.fitEvidence);
 
   if (!opportunity.programmeName.trim()) blockers.push('Programme name is required.');
   if (!opportunity.sponsorName.trim()) blockers.push('Sponsor name is required.');
@@ -60,6 +64,10 @@ export function buildSponsorshipProposalDraft(input: SponsorshipProposalInput): 
       : 'Applicant and geographic eligibility must be confirmed before drafting a submission-ready proposal.',
   );
   if (opportunity.upfrontFeeStatus !== 'none_confirmed') blockers.push('Any application or participation fee must be checked; pay-to-apply opportunities are not permitted.');
+  if (fit.status !== 'qualified_for_owner_review') {
+    blockers.push(`Sponsor fit is ${fit.status} (${fit.score}/100); resolve the scoring blockers and verification items before proposal review.`);
+    blockers.push(...fit.blockers, ...fit.verificationNeeded);
+  }
   if (!opportunity.sponsorObjective.trim()) blockers.push('A source-grounded sponsor objective is required.');
   if (!input.projectDescription.trim()) blockers.push('A truthful project description is required.');
   if (input.capabilities.length === 0) blockers.push('At least one current Jerry capability must be documented.');
@@ -104,6 +112,7 @@ export function buildSponsorshipProposalDraft(input: SponsorshipProposalInput): 
     `**Prepared for:** ${opportunity.sponsorName}`,
     `**Official programme:** ${opportunity.officialProgrammeUrl}`,
     `**Sponsor objective:** ${opportunity.sponsorObjective}`,
+    `**Evidence-backed sponsor fit:** ${fit.score}/100 (qualified for owner review; not an award probability).`,
     `**Published benefits:** ${opportunity.publishedBenefits.length ? opportunity.publishedBenefits.join('; ') : 'No specific benefit amount or package is assumed.'}`,
     deadline,
     '',
