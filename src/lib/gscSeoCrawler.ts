@@ -113,6 +113,7 @@ export async function crawlGscSeoPage(
       maxBytes,
       signal: options.signal
     });
+    if (options.signal?.aborted) throw new Error('SEO crawl aborted by owner emergency stop.');
 
     if (!response || !Number.isInteger(response.statusCode) ||
         !(response.body instanceof Uint8Array) || !response.headers ||
