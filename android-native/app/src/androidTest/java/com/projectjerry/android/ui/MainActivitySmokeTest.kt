@@ -13,6 +13,7 @@ import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
 import androidx.webkit.WebViewFeature
+import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -269,10 +270,18 @@ class MainActivitySmokeTest {
                 Until.findObject(By.text("Create an offline Jerry recovery key?")),
                 10_000L
             )
-            assertNotNull(
-                "The recreated Activity must show the owner recovery confirmation before cancellation",
-                recoveryDialogTitle
-            )
+            if (recoveryDialogTitle == null) {
+                val hierarchyFile = File(
+                    InstrumentationRegistry.getInstrumentation().targetContext.cacheDir,
+                    "recovery-dialog-window-hierarchy.xml"
+                )
+                device.dumpWindowHierarchy(hierarchyFile)
+                val hierarchy = runCatching { hierarchyFile.readText() }.getOrDefault("window_hierarchy_unavailable")
+                throw AssertionError(
+                    "The recreated Activity must show the owner recovery confirmation before cancellation. " +
+                        "Foreground package=${device.currentPackageName}; window hierarchy=$hierarchy"
+                )
+            }
             // AlertDialog's negative action is the framework button2 view. Targeting
             // its stable resource ID avoids text/accessibility matching differences
             // across Android API levels and emulator locale configurations.
