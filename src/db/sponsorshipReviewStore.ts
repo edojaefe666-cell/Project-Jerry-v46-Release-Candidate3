@@ -6,6 +6,7 @@ import { withSharedExecutionLease } from './executionControl.ts';
 import { captureVerifiedSponsorshipSettlement } from '../lib/sponsorshipSettlementCapture.ts';
 import type { SponsorshipSettlementExpectation, SponsorshipSettlementSource } from '../lib/receiptEvidenceVerification.ts';
 import { verifySponsorshipFulfilmentClaim, type SponsorshipFulfilmentClaim, type TrustedSponsorshipFulfilmentAdapter } from '../lib/sponsorshipFulfilmentEvidence.ts';
+import { verifySponsorshipAgreement, type SponsorshipAgreementVerificationClaim, type TrustedSponsorshipAgreementAdapter } from '../lib/sponsorshipAgreementEvidence.ts';
 
 export type SponsorshipReviewEventType =
   | 'source_checked' | 'eligibility_reviewed' | 'fit_scored' | 'proposal_drafted'
@@ -612,6 +613,66 @@ export async function recordVerifiedSponsorshipFulfilment(input: {
     return {
       eventId: concurrentReplay.rows[0].event_id as string,
       evidence: (concurrentReplay.rows[0].details_json as { fulfilmentEvidence: typeof evidence }).fulfilmentEvidence,
+      replayed:true,
+    };
+  });
+}
+
+/** Verify an executed agreement through a server-instantiated adapter and persist immutable evidence. */
+export async function recordVerifiedSponsorshipAgreement(input: {
+  uid:string;
+  opportunityId:string;
+  claim:Omit<SponsorshipAgreementVerificationClaim,'opportunityId'>;
+  adapter:TrustedSponsorshipAgreementAdapter;
+}): Promise<{eventId:string;evidence:Awaited<ReturnType<typeof verifySponsorshipAgreement>>;replayed:boolean}> {
+  const uid=input.uid?.trim();
+  if(!uid) throw new Error('Authenticated owner is required.');
+  if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(input.opportunityId)) {
+    throw new Error('A valid sponsorship opportunity ID is required.');
+  }
+  const evidence=await verifySponsorshipAgreement({...input.claim,opportunityId:input.opportunityId},input.adapter);
+  const eventId=randomUUID();
+  return transaction(async client=>{
+    const owner=await client.query('SELECT id FROM users WHERE uid=$1',[uid]);
+    if(!owner.rowCount) throw new Error('Authenticated owner was not found.');
+    const opportunity=await client.query(
+      'SELECT id FROM sponsorship_opportunities WHERE user_id=$1 AND id=$2::uuid',
+      [owner.rows[0].id,input.opportunityId],
+    );
+    if(!opportunity.rowCount) throw new Error('Sponsorship opportunity was not found for this owner.');
+    const existing=await client.query(
+      `SELECT event_id::text,details_json FROM jerry_sponsorship_review_events
+        WHERE user_id=$1 AND opportunity_id=$2::uuid AND event_type='agreement_verified'
+          AND details_json->'agreementEvidence'->>'agreementFingerprintSha256'=$3 LIMIT 1`,
+      [owner.rows[0].id,input.opportunityId,evidence.agreementFingerprintSha256],
+    );
+    if(existing.rowCount) return {
+      eventId:existing.rows[0].event_id as string,
+      evidence:(existing.rows[0].details_json as {agreementEvidence:typeof evidence}).agreementEvidence,
+      replayed:true,
+    };
+    const inserted=await client.query(
+      `INSERT INTO jerry_sponsorship_review_events
+        (event_id,user_id,opportunity_id,event_type,actor_uid,evidence_reference,details_json)
+       VALUES($1::uuid,$2,$3::uuid,'agreement_verified',$4,$5,$6::jsonb)
+       ON CONFLICT (user_id,opportunity_id,(details_json->'agreementEvidence'->>'agreementFingerprintSha256'))
+         WHERE event_type='agreement_verified'
+       DO NOTHING RETURNING event_id::text`,
+      [eventId,owner.rows[0].id,input.opportunityId,uid,evidence.agreementFingerprintSha256,
+       JSON.stringify({agreementEvidence:evidence,evidenceTrustBoundary:'trusted_server_adapter_contract',
+         revenueRecognitionAuthorized:false,journalPostingAuthorized:false})],
+    );
+    if(inserted.rowCount) return {eventId,evidence,replayed:false};
+    const replay=await client.query(
+      `SELECT event_id::text,details_json FROM jerry_sponsorship_review_events
+        WHERE user_id=$1 AND opportunity_id=$2::uuid AND event_type='agreement_verified'
+          AND details_json->'agreementEvidence'->>'agreementFingerprintSha256'=$3 LIMIT 1`,
+      [owner.rows[0].id,input.opportunityId,evidence.agreementFingerprintSha256],
+    );
+    if(!replay.rowCount) throw new Error('Agreement evidence idempotency conflict could not be resolved.');
+    return {
+      eventId:replay.rows[0].event_id as string,
+      evidence:(replay.rows[0].details_json as {agreementEvidence:typeof evidence}).agreementEvidence,
       replayed:true,
     };
   });
