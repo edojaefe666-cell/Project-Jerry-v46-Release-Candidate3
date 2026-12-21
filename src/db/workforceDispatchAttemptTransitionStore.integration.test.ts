@@ -64,7 +64,7 @@ test('dispatch outcomes require independent evidence and append atomic owner-sco
        JSON.stringify([verificationId]), epoch, uid]);
     await setup.query(`INSERT INTO jerry_workforce_dispatch_attempts
       (owner_id,attempt_id,task_id,execution_id,agent_id,capability_verification_id,idempotency_key,request_hash,execution_epoch,activation_authorization_epoch,status)
-      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,1,'dispatched')`,
+      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,1,'prepared')`,
       [ownerId, attemptId, taskId, executionId, agentId, verificationId,
        `dispatch-key-${suffix}`, 'd'.repeat(64), epoch]);
     await setup.query(`INSERT INTO jerry_workforce_dispatch_events
@@ -132,21 +132,26 @@ test('dispatch outcomes require independent evidence and append atomic owner-sco
        `dispatch-stale-key-${suffix}`, 'f'.repeat(64), epoch]);
     await setup.query(`INSERT INTO jerry_workforce_dispatch_events
       (owner_id,attempt_id,actor_uid,event_type,from_status,to_status,execution_epoch,details_json)
-      VALUES($1,$2,$3,'dispatch_started','prepared','dispatched',$4,'{}'::jsonb)`,
+      VALUES($1,$2,$3,'prepared',NULL,'prepared',$4,'{}'::jsonb)`,
       [ownerId, staleAttemptId, uid, epoch]);
 
     const revoked = await revokeOwnerWorkforceAgent(uid, {
       agentId, reason: 'Integration test revokes dispatch admission',
     });
     assert.equal(revoked?.status, 'revoked');
+    let staleVerifierCalled = false;
     await assert.rejects(
       transitionWorkforceDispatchAttempt(uid, {
-        attemptId: staleAttemptId, outcome: 'ambiguous',
-        evidenceReference: 'must-not-run', reason: 'revoked grant should fence transition',
-      }, { verifyOutcome: async () => ({ verified: true }) }),
+        attemptId: staleAttemptId, outcome: 'dispatched',
+        evidenceReference: 'must-not-run',
+      }, {
+        verifyCapability: async () => { staleVerifierCalled = true; return true; },
+        verifyAdapter: async () => { staleVerifierCalled = true; return { verified: true, adapterIdentity: 'test-adapter' }; },
+      }),
       /DISPATCH_ADMISSION_REVOKED/,
-      'Revoked activation must fence an attempt prepared under the old authorization epoch.',
+      'Revoked activation must fence a prepared attempt before adapter dispatch.',
     );
+    assert.equal(staleVerifierCalled, false, 'No adapter verifier may run after revocation blocks admission.');
   } finally {
     try { await setup.query('ROLLBACK'); } catch { /* setup transaction may already be committed */ }
     // Dispatch lifecycle events are append-only by design. Keep this uniquely
