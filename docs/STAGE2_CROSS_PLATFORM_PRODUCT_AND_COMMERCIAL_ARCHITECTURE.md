@@ -100,3 +100,5 @@ The shared client contract is implemented in `src/lib/commerceWorkspace.ts`. It 
 Prospect review and contact permission are separate: unknown permission may be queued for owner review but cannot be contacted. Contact eligibility requires explicit opt-in or a public business contact classification, and suppression always blocks contact. This is a client-side convenience policy only; server-side authorization and consent enforcement remain mandatory.
 
 Contract tests cover complete/partial/unavailable service responses, disabled financial actions, and prospect permission/suppression rules. The tests are included in the repository's standard `npm test` script. This is a shared data contract, not yet a complete cross-platform UI or evidence that any native client is shipped.
+
+The concrete web-client adapter `src/lib/gscCommerceWorkspaceAdapter.ts` now binds that contract to Jerry's existing authenticated offer, prospect, customer and order endpoints. Platform-specific shells can reuse the same adapter contract and snapshot semantics; they must not create independent customer or payment records.
