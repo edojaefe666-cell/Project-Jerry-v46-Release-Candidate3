@@ -35,6 +35,16 @@ test('sponsorship proposal persistence rejects invalid input before database acc
     uid:'owner',opportunityId:randomUUID(),agreementReference:'agreement',currency:'USD',
     deferredBalanceMinorUnits:'-1',decisionStatus:'blocked',blockers:[],evidenceSnapshot:{},
   }), /BIGINT amount/);
+  await assert.rejects(createSponsorshipRevenueRecognitionReview({
+    uid:'owner',opportunityId:randomUUID(),agreementReference:'agreement',currency:'USD',
+    deferredBalanceMinorUnits:'100',proposedRecognitionMinorUnits:'101',
+    decisionStatus:'eligible_for_owner_review',blockers:[],evidenceSnapshot:{},
+  }), /positive proposed amount within the deferred balance/);
+  await assert.rejects(createSponsorshipRevenueRecognitionReview({
+    uid:'owner',opportunityId:randomUUID(),agreementReference:'agreement',currency:'USD',
+    deferredBalanceMinorUnits:'100',proposedRecognitionMinorUnits:'50',
+    decisionStatus:'eligible_for_owner_review',blockers:['verification_missing'],evidenceSnapshot:{},
+  }), /no blockers/);
 });
 
 test('sponsorship proposal versions and review history are owner-scoped and append-only', {
