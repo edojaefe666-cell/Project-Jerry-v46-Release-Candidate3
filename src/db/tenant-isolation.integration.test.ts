@@ -59,6 +59,7 @@ test('PostgreSQL tenant isolation: workspace, approvals, idempotency, tasks, led
   const userA = { uid: `tenant-test-A-${suffix}`, email: `tenant-a-${suffix}@example.invalid` };
   const userB = { uid: `tenant-test-B-${suffix}`, email: `tenant-b-${suffix}@example.invalid` };
   const taskId = `shared-looking-task-${suffix}`;
+  const auditTaskId = `shared-looking-audit-task-${suffix}`;
   const approvalId = `approval-A-${suffix}`;
   const approvalIdB = `approval-B-${suffix}`;
   const idempotencyKey = `same-key-${suffix}`;
@@ -73,6 +74,17 @@ test('PostgreSQL tenant isolation: workspace, approvals, idempotency, tasks, led
     expectedRevenueUsd: 0,
     projectedRevenueUsd: 0,
     attempts: 0,
+  };
+  const auditTask = {
+    ...task,
+    id: auditTaskId,
+    title: 'Read-only workspace integrity audit',
+    description: 'Read-only owner workspace audit for tenant-isolation integration coverage.',
+    category: 'operations' as const,
+    status: 'queued' as const,
+    requiresApproval: false,
+    backgroundEligible: true,
+    executionKind: 'workspace_audit' as const,
   };
   const approval: ApprovalRequest = {
     id: approvalId,
@@ -92,7 +104,7 @@ test('PostgreSQL tenant isolation: workspace, approvals, idempotency, tasks, led
   const makeState = (ownerName: string, approvals: ApprovalRequest[] = []): JerryState => ({
     ...structuredClone(INITIAL_JERRY_STATE),
     owner: { ...INITIAL_JERRY_STATE.owner, name: ownerName },
-    tasks: [{ ...task }],
+    tasks: [{ ...task }, { ...auditTask }],
     approvals,
     transactions: [],
   });
@@ -208,19 +220,19 @@ test('PostgreSQL tenant isolation: workspace, approvals, idempotency, tasks, led
     await saveWorkspaceForUser(userA.uid, userA.email, makeState('Tenant A', [approval]));
 
     const [executionA, executionB] = await Promise.all([
-      startTaskExecution(userA.uid, userA.email, taskId, `exec-${suffix}`, approvalId),
-      startTaskExecution(userB.uid, userB.email, taskId, `exec-${suffix}`, approvalIdB),
+      startTaskExecution(userA.uid, userA.email, auditTaskId, `exec-${suffix}`),
+      startTaskExecution(userB.uid, userB.email, auditTaskId, `exec-${suffix}`),
     ]);
     assert.notEqual(executionA.executionId, executionB.executionId,
       'Execution identities must be tenant-specific even for matching task/key values.');
 
-    const replayA = await startTaskExecution(userA.uid, userA.email, taskId, `exec-${suffix}`, approvalId);
+    const replayA = await startTaskExecution(userA.uid, userA.email, auditTaskId, `exec-${suffix}`);
     assert.equal(replayA.replayed, true, 'An identical task command must replay its original execution.');
     assert.equal(replayA.executionId, executionA.executionId);
 
     const changedPayloadState = {
       ...executionA.state,
-      tasks: executionA.state.tasks.map((item) => item.id === taskId
+      tasks: executionA.state.tasks.map((item) => item.id === auditTaskId
         ? { ...item, description: item.description + ' changed after initial admission' }
         : item),
     };
