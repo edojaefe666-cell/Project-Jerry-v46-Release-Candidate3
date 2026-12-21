@@ -118,3 +118,17 @@ export async function listSponsorshipReviewHistory(uid: string, opportunityId: s
   );
   return result.rows;
 }
+
+export async function listSponsorshipProposalVersions(uid: string, opportunityId: string): Promise<Array<Record<string, unknown>>> {
+  if (!uid.trim()) throw new Error('Authenticated owner is required.');
+  const result = await createPool().query(
+    `SELECT v.proposal_version,v.proposal_text,v.proposal_sha256,v.source_checked_at,
+            v.fit_score,v.evidence_json,v.created_at
+       FROM jerry_sponsorship_proposal_versions v
+       JOIN users u ON u.id=v.user_id
+      WHERE u.uid=$1 AND v.opportunity_id=$2::uuid
+      ORDER BY v.proposal_version DESC`,
+    [uid.trim(),opportunityId],
+  );
+  return result.rows;
+}
