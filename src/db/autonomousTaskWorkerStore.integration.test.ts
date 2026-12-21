@@ -6,6 +6,7 @@ import { startTaskExecution } from './users.ts';
 import {
   claimNextWorkspaceAuditTask,
   completeClaimedWorkspaceAuditTask,
+  completeClaimedBrainAnalysisTask,
   executeWorkspaceAudit,
   failClaimedWorkspaceAuditTask,
   getOwnerTaskExecutionStatus,
@@ -14,6 +15,7 @@ import {
   readOwnerGscCommercialPipelineSnapshot,
   verifyWorkspaceAudit,
 } from './autonomousTaskWorkerStore.ts';
+import { executeBrainAnalysis, verifyBrainAnalysis } from '../lib/brainAnalysisExecutor.ts';
 
 const enabled=process.env.JERRY_TASK_EXECUTION_TEST_DATABASE==='1';
 const databaseName=process.env.SQL_DB_NAME??'';
@@ -37,14 +39,16 @@ test('durable task queue claims atomically, retries safely, verifies independent
   const suffix=randomUUID();
   const ownerUid=`worker-owner-${suffix}`;
   const email=`${suffix}@worker.invalid`;
-  const ids={success:`task-success-${suffix}`,retry:`task-retry-${suffix}`,race:`task-race-${suffix}`,stale:`task-stale-${suffix}`,changed:`task-changed-${suffix}`,commercial:`task-commercial-${suffix}`};
+  const ids={success:`task-success-${suffix}`,retry:`task-retry-${suffix}`,race:`task-race-${suffix}`,stale:`task-stale-${suffix}`,changed:`task-changed-${suffix}`,commercial:`task-commercial-${suffix}`,brain:`task-brain-${suffix}`};
   try {
     const user=await pool.query('INSERT INTO users(uid,email) VALUES($1,$2) RETURNING id',[ownerUid,email]);
     const ownerId=Number(user.rows[0].id);
     const state={
       goals:[{id:'goal-worker-test',title:'Worker test goal'}],
       approvals:[],
-      tasks:[task(ids.success),task(ids.retry),task(ids.race),task(ids.stale),task(ids.changed),task(ids.commercial)],
+      tasks:[task(ids.success),task(ids.retry),task(ids.race),task(ids.stale),task(ids.changed),task(ids.commercial),{
+        ...task(ids.brain),title:'Prepare a safe execution plan',description:'Create a structured plan for the next owner-authorized engineering milestone.',executionKind:'brain_analysis',
+      }],
     };
     await pool.query('INSERT INTO workspaces(user_id,state_json) VALUES($1,$2::jsonb)',[ownerId,JSON.stringify(state)]);
     await pool.query(
@@ -209,6 +213,29 @@ test('durable task queue claims atomically, retries safely, verifies independent
       [ownerId,staleStarted.executionId],
     );
     assert.deepEqual(staleEvents.rows.map(x=>x.event_type),['enqueued','blocked']);
+
+    const brainStarted=await start(ids.brain,`exec-key-brain-${suffix}`);
+    const brainClaim=await claimNextWorkspaceAuditTask(`worker-brain-${suffix}`);
+    assert.equal(brainClaim?.executionId,brainStarted.executionId);
+    assert.equal(brainClaim?.executionKind,'brain_analysis');
+    const brainWorkspace=await readWorkspaceForClaimedTask(brainClaim!);
+    const brainTask=(brainWorkspace.tasks as Array<Record<string,unknown>>).find(item=>item.id===ids.brain)!;
+    const brainTitle=String(brainTask.title);
+    const brainResult=await executeBrainAnalysis({
+      ownerUid,taskId:ids.brain,executionId:brainStarted.executionId,
+      title:brainTitle,description:String(brainTask.description),
+    },{
+      generate:async()=>({
+        text:`## Objective\n${brainTitle}\n\n## Recommended plan\nBreak the objective into small, reversible steps. Confirm required access and dependencies before work begins.\n\n## Dependencies and risks\nIdentify missing inputs, authorization gates, operational risks and rollback requirements before any action.\n\n## Acceptance criteria\nDefine observable outcomes, measurable checks and explicit evidence required for each criterion.\n\n## Verification plan\nRun independent checks, preserve their outputs, compare results with the acceptance criteria and report unresolved failures honestly.`,
+        provider:'local',model:'integration-test',
+      }),
+    });
+    const brainVerification=verifyBrainAnalysis(brainWorkspace,brainResult,ids.brain,brainStarted.executionId);
+    assert.ok(brainVerification);
+    await completeClaimedBrainAnalysisTask(brainClaim!,brainResult,brainVerification!);
+    const brainStatus=await getOwnerTaskExecutionStatus(ownerUid,brainStarted.executionId);
+    assert.equal(brainStatus?.queue_status,'completed');
+    assert.equal(brainStatus?.execution_status,'completed');
   } finally {
     // Queue and audit events are append-only. The uniquely scoped fixture is retained only in disposable CI.
     await pool.end();
