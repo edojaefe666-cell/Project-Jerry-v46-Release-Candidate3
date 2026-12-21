@@ -5,6 +5,7 @@ import test from 'node:test';
 import express, { type RequestHandler } from 'express';
 import type { AuthRequest } from '../middleware/auth.ts';
 import { createGscCommerceRouter } from './gscCommerceRuntime.ts';
+import { createGscUnsubscribeToken } from '../lib/gscUnsubscribeToken.ts';
 
 class FakePool {
   readonly queries: Array<{ sql: string; values: unknown[] }> = [];
@@ -39,10 +40,11 @@ async function withApi(
   run: (baseUrl: string) => Promise<void>,
   configuredOwnerUid: string | undefined = 'firebase-owner-123',
   emailHmacSecret = 'test-gsc-email-hmac-secret-at-least-32-bytes',
+  unsubscribeSecret = 'test-gsc-unsubscribe-secret-at-least-32-bytes',
 ): Promise<void> {
   const app = express();
   app.use(express.json());
-  app.use('/api/gsc', createGscCommerceRouter({ pool, requireAuth: auth, configuredOwnerUid, emailHmacSecret }));
+  app.use('/api/gsc', createGscCommerceRouter({ pool, requireAuth: auth, configuredOwnerUid, emailHmacSecret, unsubscribeSecret }));
   const server = createServer(app);
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
   const address = server.address() as AddressInfo;
@@ -97,6 +99,49 @@ test('commerce APIs fail closed when owner identity or HMAC secret is not config
     assert.equal(response.status, 503);
   }, 'firebase-owner-123', '');
   assert.equal(secretPool.queries.length, 0);
+});
+
+test('one-click unsubscribe is public, token-scoped, POST-only and idempotently suppresses the prospect', async () => {
+  const pool = new FakePool();
+  pool.nextRows = [{ suppressed: false, contactPermissionStatus: 'unknown' }];
+  const token = createGscUnsubscribeToken({ ownerUid: 'firebase-owner-123', prospectId: 'prospect-1' },
+    'test-gsc-unsubscribe-secret-at-least-32-bytes');
+  const rejectAuth: RequestHandler = (_request, response) => { response.status(401).json({ error: 'authentication required' }); };
+  await withApi(pool, rejectAuth, async baseUrl => {
+    const response = await fetch(`${baseUrl}/api/gsc/public/unsubscribe/${token}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: 'List-Unsubscribe=One-Click',
+    });
+    assert.equal(response.status, 200);
+    const payload = await response.json() as { unsubscribed: boolean; alreadySuppressed: boolean };
+    assert.equal(payload.unsubscribed, true);
+    assert.equal(payload.alreadySuppressed, false);
+  });
+  assert.ok(pool.queries.some(query => query.sql.includes("UPDATE jerry_gsc_prospects SET contact_permission_status='opted_out'")));
+  assert.ok(pool.queries.some(query => query.sql.includes("'recipient-unsubscribe'")));
+});
+
+test('one-click unsubscribe rejects invalid tokens and missing RFC 8058 request body', async () => {
+  const pool = new FakePool();
+  const rejectAuth: RequestHandler = (_request, response) => { response.status(401).json({ error: 'authentication required' }); };
+  await withApi(pool, rejectAuth, async baseUrl => {
+    const invalid = await fetch(`${baseUrl}/api/gsc/public/unsubscribe/not-a-token`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: 'List-Unsubscribe=One-Click',
+    });
+    assert.equal(invalid.status, 400);
+    const token = createGscUnsubscribeToken({ ownerUid: 'firebase-owner-123', prospectId: 'prospect-1' },
+      'test-gsc-unsubscribe-secret-at-least-32-bytes');
+    const missingBody = await fetch(`${baseUrl}/api/gsc/public/unsubscribe/${token}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: 'wrong=value',
+    });
+    assert.equal(missingBody.status, 400);
+  });
+  assert.equal(pool.queries.length, 0);
 });
 
 test('order creation requires an idempotency key before any database operation', async () => {
