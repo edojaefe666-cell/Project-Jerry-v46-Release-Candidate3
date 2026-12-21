@@ -131,6 +131,18 @@ export async function prepareWorkforceDispatchAttempt(
             replayAgent.rows[0].execution_mode !== 'execution') {
           throw new Error('DISPATCH_AGENT_UNAVAILABLE: replay requires an owner-scoped available execution-mode agent.');
         }
+        // Hold a row lock through COMMIT so a concurrent evidence revocation
+        // cannot race between verification and returning the prepared attempt.
+        const replayEvidence = await client.query(
+          `SELECT verification_id
+             FROM jerry_agent_capability_verifications
+            WHERE owner_id = $1 AND agent_id = $2 AND verification_id = $3
+            FOR SHARE`,
+          [owner.userId, agentId, row.capability_verification_id],
+        );
+        if (replayEvidence.rows.length !== 1) {
+          throw new Error('DISPATCH_CAPABILITY_UNVERIFIED: the exact capability evidence record no longer exists.');
+        }
         const exactCapabilityStillValid = await verifyOwnerCapabilityVerification(
           client, owner.ownerUid, String(row.capability_verification_id), verifierSecret, new Date(),
         );
