@@ -57,7 +57,10 @@ A $100/day claim is accepted only after multiple independent customers, delivere
 9. **Android release continuity is incomplete.** The inspected build config is version 2.12.3, min API 29/target API 35. CI debug APKs do not prove the same signing certificate, in-place upgrade, owner keystore custody or preserved phone data.
 10. **Operational reliability needs proof.** Offline behavior, background execution limits, sync conflict resolution, observability, backups/restore drills, disaster recovery, latency and accessibility require measurable acceptance tests.
 11. **No independent security assurance is evidenced here.** Unit tests and controls are useful but do not replace threat-led review, external penetration testing, incident response rehearsal and production monitoring.
-12. **The repository has a large stacked PR queue.** Stage 2 commercial work is spread across draft, unmerged PRs. Passing one head's CI does not mean the whole chain is merged, deployed or live.
+12. **Customer checkout is not a complete public buyer flow.** The inspected `/api/payments/flutterwave/checkout` handler requires Firebase authentication and the configured Jerry owner UID. The Business Lab shows checkout readiness but does not expose a buyer-facing checkout initiation path. A customer cannot be assumed to purchase through this owner-only route.
+13. **Prospect outreach is not implemented.** The prospect panel records research, permission evidence and funnel stages; it does not send email, messages, campaigns or follow-ups. A public business contact or stored email is not permission to contact.
+14. **Several monetization models remain specifications or manual processes.** Affiliate commission tracking, subscription lifecycle/renewals, customer self-service, automated support/retention and a public integration marketplace are not established as working end-to-end in this candidate.
+15. **The repository has a large stacked PR queue.** Stage 2 commercial work is spread across draft, unmerged PRs. Passing one head's CI does not mean the whole chain is merged, deployed or live. Stage 2 commercial work is spread across draft, unmerged PRs. Passing one head's CI does not mean the whole chain is merged, deployed or live.
 
 ## Competitive recommendations
 
@@ -81,7 +84,8 @@ Build defensible product advantages rather than adding a large number of disconn
 ### Stage 2 release blockers
 - Finish exact-head CI, PostgreSQL and Android API 29/API 35 checks.
 - Obtain owner-controlled release signing identity and verify in-place upgrade identity; do not install a mismatched APK.
-- Complete one genuine paid offer through customer order, hosted checkout, signed provider event, independent settlement, journal, reconciliation, owner-approved payout and provider-confirmed payout.
+- Design and implement a secure public buyer checkout route distinct from owner administration; require an approved offer, exact price/currency/country/terms, rate limits, idempotency, verified provider callbacks and the existing settlement/ledger controls.
+- Complete one genuine paid offer through customer order, customer-facing checkout, signed provider event, independent settlement, journal, reconciliation, owner-approved payout and provider-confirmed payout.
 - Complete cost capture and independent commercial viability review.
 - Integrate sponsorship candidate parsing, source verification, fit scoring, proposal review and owner-authorized submission controls into the existing Opportunity Radar/GSC lifecycle.
 - Verify sponsorship/airdrop receipts only through trusted provider/chain adapters and the existing journal.
