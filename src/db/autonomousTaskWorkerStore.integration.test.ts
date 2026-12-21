@@ -71,7 +71,8 @@ test('durable task queue claims atomically, retries safely, verifies independent
     assert.deepEqual([completed.rows[0]?.status,completed.rows[0]?.verification_status,completed.rows[0]?.execution_status],
       ['completed','passed','completed']);
     const completedWorkspace=await pool.query('SELECT state_json FROM workspaces WHERE user_id=$1',[ownerId]);
-    assert.equal(completedWorkspace.rows[0].state_json.tasks.find((x:any)=>x.id===ids.success)?.status,'completed');
+    const completedState=completedWorkspace.rows[0]?.state_json as {tasks?:Array<{id?:string;status?:string}>};
+    assert.equal(completedState.tasks?.find(x=>x.id===ids.success)?.status,'completed');
     const ownerStatus=await getOwnerTaskExecutionStatus(ownerUid,started.executionId);
     assert.equal(ownerStatus?.queue_status,'completed');
     assert.equal((ownerStatus?.verification_json as Record<string,unknown>)?.status,'passed');
