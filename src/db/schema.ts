@@ -430,44 +430,7 @@ export const storageObjectsRelations = relations(storageObjects, ({ one }) => ({
 export const deviceRegistrationsRelations = relations(deviceRegistrations, ({ one }) => ({
   owner: one(users, { fields: [deviceRegistrations.userId], references: [users.id] }),
 }));
-`),
-  statusCheck: check('jerry_task_queue_status_check',sql`status IN ('queued','claimed','retry_wait','completed','failed','blocked','cancelled')`),
-  priorityCheck: check('jerry_task_queue_priority_check',sql`priority BETWEEN -100 AND 100`),
-  attemptsCheck: check('jerry_task_queue_attempts_check',sql`attempt_count >= 0 AND max_attempts BETWEEN 1 AND 10`),
-  stopEpochCheck: check('jerry_task_queue_stop_epoch_check',sql`stop_epoch > 0`),
-  resultJsonCheck: check('jerry_task_queue_result_json_check',sql`result_json IS NULL OR jsonb_typeof(result_json) = 'object'`),
-  verificationJsonCheck: check('jerry_task_queue_verification_json_check',sql`verification_json IS NULL OR jsonb_typeof(verification_json) = 'object'`),
-  leaseConsistencyCheck: check('jerry_task_queue_lease_consistency',sql`(status = 'claimed' AND lease_owner IS NOT NULL AND lease_expires_at IS NOT NULL AND heartbeat_at IS NOT NULL) OR (status <> 'claimed' AND lease_owner IS NULL AND lease_expires_at IS NULL AND heartbeat_at IS NULL)`),
-  completionConsistencyCheck: check('jerry_task_queue_completion_consistency',sql`(status = 'completed' AND completed_at IS NOT NULL AND result_json IS NOT NULL AND verification_json IS NOT NULL) OR (status <> 'completed' AND completed_at IS NULL)`),
-  executionForeignKey: foreignKey({
-    name: 'jerry_task_queue_execution_id_fk',
-    columns: [table.executionId],
-    foreignColumns: [taskExecutions.executionId],
-  }),
-}));
 
-export const jerryTaskExecutionQueueEvents = pgTable('jerry_task_execution_queue_events', {
-  eventId: serial('event_id').primaryKey(),
-  ownerId: integer('owner_id').notNull().references(() => users.id),
-  queueId: text('queue_id').notNull(),
-  executionId: text('execution_id').notNull(),
-  actorId: text('actor_id').notNull(),
-  eventType: text('event_type').notNull(),
-  detailsJson: jsonb('details_json').notNull().default({}),
-  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
-}, (table) => ({
-  ownerQueueIndex: index('jerry_task_execution_queue_events_owner_idx').on(table.ownerId, table.queueId, table.eventId),
-  queueIdForeignKey: foreignKey({
-    name: 'jerry_task_queue_events_queue_id_fk',
-    columns: [table.queueId],
-    foreignColumns: [jerryTaskExecutionQueue.queueId],
-  }),
-  executionIdForeignKey: foreignKey({
-    name: 'jerry_task_queue_events_execution_id_fk',
-    columns: [table.executionId],
-    foreignColumns: [taskExecutions.executionId],
-  }),
-}));
 
 export const taskApprovalEvents = pgTable('task_approval_events', {
   id: serial('id').primaryKey(),
