@@ -5,12 +5,12 @@ import { PostgresGscBuyerCheckoutTokenStore } from './gscBuyerCheckoutTokenStore
 
 class FakePool {
   readonly queries: Array<{ sql: string; values: unknown[] }> = [];
-  issueOrderRows: unknown[] = [{ status: 'proposal_approved', ownerApprovalRef: 'owner-approval-1', offerStatus: 'approved', offerOwnerApprovalRef: 'offer-approval-1', amountMinorUnits: '2500', currency: 'USD', termsVersion: 'v1', offerAmountMinorUnits: '2500', offerCurrency: 'USD', offerTermsVersion: 'v1' }];
-  priorTokenRows: unknown[] = [];
-  claimRows: unknown[] = [];
-  countryRows: unknown[] = [{ countryCode: 'US', source: 'verified_provider_profile', verifiedAt: '2026-12-20T12:00:00.000Z' }];
+  issueOrderRows: Array<Record<string, unknown>> = [{ status: 'proposal_approved', ownerApprovalRef: 'owner-approval-1', offerStatus: 'approved', offerOwnerApprovalRef: 'offer-approval-1', amountMinorUnits: '2500', currency: 'USD', termsVersion: 'v1', offerAmountMinorUnits: '2500', offerCurrency: 'USD', offerTermsVersion: 'v1' }];
+  priorTokenRows: Array<Record<string, unknown>> = [];
+  claimRows: Array<Record<string, unknown>> = [];
+  countryRows: Array<Record<string, unknown>> = [{ countryCode: 'US', source: 'verified_provider_profile', verifiedAt: '2026-12-20T12:00:00.000Z' }];
   transitionRowCount = 1;
-  tokenOwnerRows: unknown[] = [{ ownerUid: 'owner-1', orderId: 'order-1' }];
+  tokenOwnerRows: Array<Record<string, unknown>> = [{ ownerUid: 'owner-1', orderId: 'order-1' }];
 
   async query<Row = Record<string, unknown>>(sql: string, values: unknown[] = []): Promise<{ rows: Row[]; rowCount?: number }> {
     this.queries.push({ sql, values });
