@@ -9,6 +9,8 @@ import type { OpportunityAlert } from './types';
 import { scoreSponsorFit, type SponsorFitAssessment } from './sponsorshipFit';
 import { buildSponsorshipResearchBrief } from './sponsorshipAdvantage';
 import { buildDailyOpportunityExecutionPlan, buildGlobalDiscoveryBrief } from './globalOpportunityDiscovery';
+import { assessDiscoveredIncomeOpportunities } from './incomeOpportunityIntake';
+import type { IncomeOpportunityAssessment } from './incomeOpportunityChannels';
 
 export class OpportunityRadarError extends Error {
   constructor(
@@ -58,6 +60,7 @@ export interface OpportunityRadarResult {
   modelUsed: string;
   sources: Array<{ title: string; uri: string; publishedDate: string | null }>;
   dailyExecutionPlan: ReturnType<typeof buildDailyOpportunityExecutionPlan>;
+  incomeOpportunityAssessments: IncomeOpportunityAssessment[];
 }
 
 /** Runs the source-grounded research pipeline; dependencies are injectable for deterministic tests. */
@@ -160,5 +163,8 @@ export async function runOpportunityRadar(options: OpportunityRadarOptions): Pro
     modelUsed: generated.model,
     sources: research.sources.map(({ title, url, publishedDate }) => ({ title, uri: url, publishedDate })),
     dailyExecutionPlan: buildDailyOpportunityExecutionPlan(alerts),
+    // Country is intentionally unknown here until the owner supplies verified profile context.
+    // These findings therefore remain in verification rather than being treated as executable work.
+    incomeOpportunityAssessments: assessDiscoveredIncomeOpportunities({ alerts, applicantCountry: '' }),
   };
 }
