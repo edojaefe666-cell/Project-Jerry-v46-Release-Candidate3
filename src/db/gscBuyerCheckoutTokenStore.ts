@@ -131,8 +131,9 @@ export class PostgresGscBuyerCheckoutTokenStore {
     }
   }
 
-  async claim(input: { token: string; customerEmailHmac: string; customerEmailSha256: string; acceptedTermsVersion: string; now?: number }): Promise<GscBuyerCheckoutClaim> {
+  async claim(input: { token: string; expectedOwnerUid: string; customerEmailHmac: string; customerEmailSha256: string; acceptedTermsVersion: string; now?: number }): Promise<GscBuyerCheckoutClaim> {
     const tokenDigest = digestGscBuyerCheckoutToken(input.token);
+    const expectedOwnerUid = clean(input.expectedOwnerUid, 256, 'Expected owner UID');
     const customerEmailHmac = clean(input.customerEmailHmac, 64, 'Customer email HMAC');
     if (!/^[a-f0-9]{64}$/.test(customerEmailHmac) || !/^[a-f0-9]{64}$/.test(input.customerEmailSha256)) throw new Error('Customer email identity digest is invalid.');
     const acceptedTermsVersion = clean(input.acceptedTermsVersion, 80, 'Accepted terms version');
@@ -169,6 +170,7 @@ export class PostgresGscBuyerCheckoutTokenStore {
       if (!row || row.tokenStatus === 'revoked' || Date.parse(row.expiresAt) <= now) {
         throw new Error('Buyer checkout link is invalid, revoked or expired.');
       }
+      if (row.ownerUid !== expectedOwnerUid) throw new Error('Buyer checkout token does not belong to the configured owner.');
       if (row.customerEmailHmac !== customerEmailHmac) throw new Error('Customer identity does not match this buyer checkout link.');
       if (!row.ownerApprovalRef || row.offerStatus !== 'approved' || !row.offerOwnerApprovalRef ||
           row.offerAmountMinorUnits !== row.amountMinorUnits || row.offerCurrency !== row.currency ||
