@@ -284,6 +284,48 @@ export async function listVerifiedOwnerCapabilityKeys(
 }
 
 
+export interface OwnerWorkforceAgentAdminProjection {
+  id: string;
+  status: 'paused' | 'available' | 'disabled';
+  executionMode: 'advisory' | 'execution';
+  capabilityTags: string[];
+  activeAuthorizationEpoch?: number;
+  authorizationStopEpoch?: number;
+}
+
+export async function listOwnerWorkforceAgents(
+  queryable: WorkforceRegistryQueryable,
+  authenticatedOwnerUid: string,
+): Promise<OwnerWorkforceAgentAdminProjection[]> {
+  const owner = await resolveOwnerIdentity(queryable, authenticatedOwnerUid);
+  const result = await queryable.query(
+    `SELECT a.agent_id,a.status,a.execution_mode,a.capability_tags,
+            g.authorization_epoch,g.stop_epoch
+       FROM jerry_agents a
+       LEFT JOIN jerry_workforce_activation_authorizations g
+         ON g.owner_id=a.owner_id AND g.agent_id=a.agent_id AND g.revoked_at IS NULL
+      WHERE a.owner_id=$1
+      ORDER BY a.updated_at DESC,a.agent_id
+      LIMIT 100`,
+    [owner.userId],
+  );
+  return result.rows.map(row => {
+    const raw = row.capability_tags;
+    let tags: unknown = raw;
+    if (typeof raw === 'string') {
+      try { tags = JSON.parse(raw); } catch { tags = []; }
+    }
+    return {
+      id: String(row.agent_id),
+      status: row.status as OwnerWorkforceAgentAdminProjection['status'],
+      executionMode: row.execution_mode as OwnerWorkforceAgentAdminProjection['executionMode'],
+      capabilityTags: Array.isArray(tags) ? tags.filter((item): item is string => typeof item === 'string') : [],
+      ...(row.authorization_epoch == null ? {} : { activeAuthorizationEpoch: Number(row.authorization_epoch) }),
+      ...(row.stop_epoch == null ? {} : { authorizationStopEpoch: Number(row.stop_epoch) }),
+    };
+  });
+}
+
 export interface OwnerWorkforceAgentProjection {
   id: string;
   status: 'available';
