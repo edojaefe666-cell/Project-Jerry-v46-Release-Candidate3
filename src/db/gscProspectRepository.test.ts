@@ -4,9 +4,10 @@ import { PostgresGscProspectRepository } from './gscProspectRepository.ts';
 
 class FakePool {
   readonly queries: Array<{sql:string;values:unknown[]}> = [];
+  listRows: unknown[] = [];
   async query<Row = Record<string, unknown>>(sql:string,values:unknown[]=[]):Promise<{rows:Row[]}> {
     this.queries.push({sql,values});
-    return {rows:[]};
+    return {rows:this.listRows as Row[]};
   }
   async connect() {
     return {
@@ -84,4 +85,45 @@ test('GSC prospect repository rejects weak HMAC keys and malformed research evid
   await assert.rejects(repo.create({...base,confidenceScore:101}),/confidence score/i);
   await assert.rejects(repo.create({...base,sourceReference:'http://insecure.example'}),/Source reference must be an HTTPS URL/i);
   assert.equal(pool.queries.length,0);
+});
+
+test('qualification assessment reads only the authenticated owner researched funnel and never selects contact data', async () => {
+  const pool = new FakePool();
+  pool.listRows = [{
+    id:'prospect-fresh',sourceType:'public_web',sourceReference:'https://example.com',
+    sourceObservedAt:'2026-12-20T12:00:00.000Z',evidenceSummary:'Current public evidence.',
+    confidenceScore:84,countryCode:'US',customerSegment:'Small firms',
+    buyerProblem:'Manual intake creates avoidable delays.',stage:'researched',
+    contactPermissionStatus:'unknown',suppressed:false,nextAction:null,
+    createdAt:'2026-12-20T12:00:00.000Z',updatedAt:'2026-12-20T12:00:00.000Z',
+  }];
+  const repo = new PostgresGscProspectRepository(pool as never,'owner-a','a-customer-email-hmac-secret-that-is-at-least-32-bytes');
+  const results = await repo.listQualificationAssessments(Date.parse('2026-12-21T12:00:00.000Z'));
+  assert.equal(results.length,1);
+  assert.equal(results[0].prospectId,'prospect-fresh');
+  assert.equal(results[0].decision,'qualify_candidate');
+  assert.equal(results[0].contactActionAllowed,false);
+  const query = pool.queries[0];
+  assert.equal(query.values[0],'owner-a');
+  assert.equal(query.values[1],'researched');
+  assert.match(query.sql,/WHERE owner_uid=\$1/);
+  assert.doesNotMatch(query.sql,/contact_email|email_hmac/i);
+});
+
+test('qualification assessment preserves suppression and does not mutate prospect stage', async () => {
+  const pool = new FakePool();
+  pool.listRows = [{
+    id:'prospect-suppressed',sourceType:'public_web',sourceReference:'https://example.com',
+    sourceObservedAt:'2026-12-20T12:00:00.000Z',evidenceSummary:'Current public evidence.',
+    confidenceScore:95,countryCode:'US',customerSegment:'Small firms',
+    buyerProblem:'Manual intake creates avoidable delays.',stage:'researched',
+    contactPermissionStatus:'opted_out',suppressed:true,nextAction:null,
+    createdAt:'2026-12-20T12:00:00.000Z',updatedAt:'2026-12-20T12:00:00.000Z',
+  }];
+  const repo = new PostgresGscProspectRepository(pool as never,'owner-a','a-customer-email-hmac-secret-that-is-at-least-32-bytes');
+  const results = await repo.listQualificationAssessments(Date.parse('2026-12-21T12:00:00.000Z'));
+  assert.equal(results[0].decision,'suppressed');
+  assert.equal(results[0].contactActionAllowed,false);
+  assert.equal(pool.queries.length,1);
+  assert.doesNotMatch(pool.queries[0].sql,/UPDATE|INSERT|DELETE/i);
 });
