@@ -16,10 +16,10 @@ class FakePool {
         if (sql.startsWith('INSERT INTO jerry_gsc_prospects')) {
           return {rows:[{id:'prospect-1',stage:'researched',contactPermissionStatus:values[11],suppressed:values[14]} as Row]};
         }
-        if (sql.startsWith('UPDATE jerry_gsc_prospects')) {
+        if (sql.startsWith('UPDATE jerry_gsc_prospects SET source_type=')) {\n          return {rows:[{id:'prospect-1',stage:'researched',sourceType:values[2],sourceReference:values[3],sourceObservedAt:values[4],evidenceSummary:values[5],confidenceScore:values[6]} as Row]};\n        }\n        if (sql.startsWith('UPDATE jerry_gsc_prospects')) {
           return {rows:[{id:'prospect-1',stage:values[2] ?? 'researched',contactPermissionStatus:'opted_out',suppressed:true} as Row]};
         }
-        if (sql.startsWith('SELECT prospect_id AS id')) {\n          return {rows:this.listRows as Row[]};\n        }\n        if (sql.startsWith('INSERT INTO jerry_gsc_prospect_qualification_assessments')) {\n          return {rows:[{assessedAt:'2026-12-21T12:00:00.000Z'} as Row]};\n        }\n        if (sql.startsWith('SELECT stage,suppressed')) {
+        if (sql.startsWith('SELECT prospect_id AS id')) {\n          return {rows:this.listRows as Row[]};\n        }\n        if (sql.startsWith('INSERT INTO jerry_gsc_prospect_qualification_assessments')) {\n          return {rows:[{assessedAt:'2026-12-21T12:00:00.000Z'} as Row]};\n        }\n        if (sql.startsWith('SELECT stage,suppressed,source_reference')) {\n          return {rows:[{stage:'researched',suppressed:false,sourceReference:'https://example.com/old'} as Row]};\n        }\n        if (sql.startsWith('SELECT stage,suppressed')) {
           return {rows:[{stage:'researched',suppressed:false} as Row]};
         }
         return {rows:[] as Row[]};
@@ -196,4 +196,45 @@ test('qualification evidence fingerprint stays stable when unchanged evidence is
   const first = await repo.assessAndRecordQualification(Date.parse('2026-12-21T12:00:00.000Z'));
   const second = await repo.assessAndRecordQualification(Date.parse('2026-12-21T12:01:00.000Z'));
   assert.equal(first[0].evidenceFingerprint,second[0].evidenceFingerprint);
+});
+
+
+test('research evidence refresh is owner-scoped, audited and leaves prospect stage unchanged', async () => {
+  const pool = new FakePool();
+  const repo = new PostgresGscProspectRepository(pool as never,'owner-a','a-customer-email-hmac-secret-that-is-at-least-32-bytes');
+  const updated = await repo.refreshResearchEvidence('prospect-1',{
+    sourceType:'public_web',sourceReference:'https://example.com/new-pricing',
+    sourceObservedAt:'2026-12-21T11:00:00.000Z',
+    evidenceSummary:'Updated pricing page now documents the monthly service tiers.',confidenceScore:91,
+  });
+  assert.equal(updated.stage,'researched');
+  const select = pool.queries.find(q=>q.sql.startsWith('SELECT stage,suppressed,source_reference'));
+  assert.ok(select);
+  assert.equal(select.values[0],'owner-a');
+  assert.equal(select.values[1],'prospect-1');
+  const update = pool.queries.find(q=>q.sql.startsWith('UPDATE jerry_gsc_prospects SET source_type='));
+  assert.ok(update);
+  assert.equal(update.values[0],'owner-a');
+  assert.equal(update.values[1],'prospect-1');
+  const event = pool.queries.find(q=>q.sql.includes("VALUES ($1,$2,$3,'updated'"));
+  assert.ok(event);
+  assert.equal(event.values[1],'owner-a');
+  assert.equal(event.values[3],'https://example.com/new-pricing');
+  assert.ok(pool.queries.some(q=>q.sql==='COMMIT'));
+  assert.equal(pool.queries.some(q=>/contact_email|email_hmac|send.*message/i.test(q.sql)),false);
+});
+
+test('research evidence refresh rejects malformed evidence before opening a transaction', async () => {
+  const pool = new FakePool();
+  const repo = new PostgresGscProspectRepository(pool as never,'owner-a','a-customer-email-hmac-secret-that-is-at-least-32-bytes');
+  await assert.rejects(repo.refreshResearchEvidence('prospect-1',{
+    sourceType:'public_web',sourceReference:'http://unsafe.example',
+    sourceObservedAt:'2026-12-21T11:00:00.000Z',
+    evidenceSummary:'Updated pricing page documents the monthly service tiers.',confidenceScore:91,
+  }),/HTTPS URL/i);
+  await assert.rejects(repo.refreshResearchEvidence('prospect-1',{
+    sourceType:'public_web',sourceReference:'https://example.com/new-pricing',
+    sourceObservedAt:'yesterday',evidenceSummary:'Updated pricing page documents the monthly service tiers.',confidenceScore:91,
+  }),/canonical UTC ISO timestamp/i);
+  assert.equal(pool.queries.length,0);
 });
