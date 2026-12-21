@@ -319,6 +319,7 @@ async function startServer() {
     requireAuth,
     configuredOwnerUid: process.env.JERRY_OWNER_UID?.trim() || undefined,
     emailHmacSecret: process.env.JERRY_GSC_CUSTOMER_EMAIL_HMAC_SECRET?.trim() || '',
+    unsubscribeSecret: process.env.JERRY_GSC_UNSUBSCRIBE_SECRET?.trim() || '',
   }));
 
   // Shared owner approvals, approved contacts, security audit history and
