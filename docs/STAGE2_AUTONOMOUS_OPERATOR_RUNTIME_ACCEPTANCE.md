@@ -148,3 +148,7 @@ Before any agent can enter `available` + `execution` mode, the implementation mu
 - Make dispatch admission re-check the active authorization and its capability evidence at the point of use. A stale activation record, revoked authorization, changed STOP epoch or missing audit evidence must fail closed.
 
 No agent activation is authorized by this repository audit. All existing agents must remain paused/advisory until this gate is implemented, tested and separately approved by the owner. The current runtime remains **NOT DISPATCH-ENABLED**.
+
+### Authentication boundary clarification
+
+The current generic approval repository accepts `ownerUid` / `actorUid` as function arguments and enforces equality and owner scoping in its SQL, but the repository function itself does not establish that those strings came from a verified owner session. Therefore, the agent activation implementation must be called only from a server-side boundary that derives the owner identity from verified authentication; it must not pass through client-supplied identity fields. The activation transaction must independently resolve that authenticated UID to the canonical owner row and compare the approval actor/owner against it. Existing generic approval APIs are not, by themselves, proof of authenticated owner consent for agent activation.
