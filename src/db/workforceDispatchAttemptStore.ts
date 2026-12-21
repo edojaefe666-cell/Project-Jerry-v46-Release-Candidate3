@@ -150,6 +150,16 @@ export async function prepareWorkforceDispatchAttempt(
         if (!exactCapabilityStillValid) {
           throw new Error('DISPATCH_CAPABILITY_UNVERIFIED: the exact capability evidence attached to this prepared attempt is expired, revoked or invalid.');
         }
+        const replayGrant = await client.query(
+          `SELECT authorization_id FROM jerry_workforce_activation_authorizations
+            WHERE owner_id=$1 AND agent_id=$2 AND revoked_at IS NULL
+              AND stop_epoch=$3 AND capability_verification_ids ? $4
+            FOR SHARE`,
+          [owner.userId, agentId, lease.epoch, String(row.capability_verification_id)],
+        );
+        if (replayGrant.rows.length !== 1) {
+          throw new Error('DISPATCH_ACTIVATION_REVOKED: no current owner authorization covers this exact prepared capability and STOP epoch.');
+        }
         await client.query('COMMIT');
         return {
           replayed: true, attemptId: String(row.attempt_id), status: 'prepared',
@@ -186,6 +196,16 @@ export async function prepareWorkforceDispatchAttempt(
       );
       const verificationId = evidenceResult.rows[0]?.verification_id;
       if (!verificationId) throw new Error('DISPATCH_CAPABILITY_UNVERIFIED: capability evidence expired or was revoked during admission.');
+      const activationGrant = await client.query(
+        `SELECT authorization_id FROM jerry_workforce_activation_authorizations
+          WHERE owner_id=$1 AND agent_id=$2 AND revoked_at IS NULL
+            AND stop_epoch=$3 AND capability_verification_ids ? $4
+          FOR SHARE`,
+        [owner.userId, agentId, lease.epoch, String(verificationId)],
+      );
+      if (activationGrant.rows.length !== 1) {
+        throw new Error('DISPATCH_ACTIVATION_REQUIRED: a current owner-approved activation grant for this exact capability and STOP epoch is required.');
+      }
 
       const attemptId = `dispatch-${randomUUID()}`;
       await client.query(
