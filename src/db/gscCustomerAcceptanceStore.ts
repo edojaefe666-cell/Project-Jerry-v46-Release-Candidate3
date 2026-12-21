@@ -104,13 +104,13 @@ export async function acceptGscCustomerDelivery(input: {
       `UPDATE jerry_gsc_customer_acceptance_tokens SET consumed_at=$2::timestamptz
         WHERE token_id=$1 AND consumed_at IS NULL AND revoked_at IS NULL AND expires_at>$2::timestamptz`,
       [row.tokenId, acceptedAt],
-    );
+    ) as unknown as { rowCount?: number };
     if (consumed.rowCount !== 1) throw new Error('Acceptance link has already been consumed.');
     const updated = await client.query(
       `UPDATE jerry_gsc_commerce_orders SET status='accepted',updated_at=$3::timestamptz
         WHERE owner_uid=$1 AND order_id=$2 AND status='delivered'`,
       [row.ownerUid, row.orderId, acceptedAt],
-    );
+    ) as unknown as { rowCount?: number };
     if (updated.rowCount !== 1) throw new Error('Delivered order changed before acceptance could be recorded.');
     await client.query(
       `INSERT INTO jerry_gsc_commerce_order_events
