@@ -84,6 +84,17 @@ CREATE TABLE IF NOT EXISTS jerry_task_execution_queue_events (
 
 DO $do$
 BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='jerry_task_queue_events_queue_fk') THEN
+    ALTER TABLE jerry_task_execution_queue_events
+      ADD CONSTRAINT jerry_task_queue_events_queue_fk
+      FOREIGN KEY (owner_id,queue_id)
+      REFERENCES jerry_task_execution_queue(owner_id,queue_id) ON DELETE RESTRICT;
+  END IF;
+END;
+$do$;
+
+DO $do$
+BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname='jerry_task_queue_events_execution_fk') THEN
     ALTER TABLE jerry_task_execution_queue_events
       ADD CONSTRAINT jerry_task_queue_events_execution_fk
