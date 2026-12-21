@@ -131,7 +131,18 @@ export function verifyBrainAnalysis(
   const normalized = output.toLocaleLowerCase();
   if (!String(task.title).trim() || !normalized.includes(String(task.title).trim().toLocaleLowerCase())) return null;
   if (!REQUIRED_SECTIONS.every(section => output.includes(section))) return null;
-  if (/\b(?:i|we|jerry)\s+(?:(?:have|has|['’]ve|['’]s)\s+)?(?:already\s+)?(?:executed|deployed|published|purchased|paid|sent|deleted|modified|implemented)\b/i.test(output)) return null;
+  const executionVerbs = new Set(['executed', 'deployed', 'published', 'purchased', 'paid', 'sent', 'deleted', 'modified', 'implemented']);
+  const claimsExecution = output.split(/[\\n.!?]+/).some(sentence => {
+    const words = sentence.toLocaleLowerCase().match(/[a-z’']+/g) ?? [];
+    return words.some((word, index) => {
+      if (!['i', 'we', 'jerry'].includes(word)) return false;
+      let cursor = index + 1;
+      if (['have', 'has', 'had', '’ve', "'ve", '’s', "'s"].includes(words[cursor])) cursor += 1;
+      if (['already', 'successfully', 'just'].includes(words[cursor])) cursor += 1;
+      return executionVerbs.has(words[cursor] ?? '');
+    });
+  });
+  if (claimsExecution) return null;
 
   const criteriaResults = [
     { criterion: 'exact_running_owner_task_matches', passed: true as const },
