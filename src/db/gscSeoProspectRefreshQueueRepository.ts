@@ -200,6 +200,25 @@ export class PostgresGscSeoProspectRefreshQueue {
         [randomUUID(),this.ownerUid,item.prospectId,item.jobId,item.attemptCount,evidence.requestedUrl,
          evidence.retrievedUrl,evidence.observedAt,evidence.bytesReceived,evidence.contentSha256,
          evidence.extractedSummary,evidence.redirectsFollowed]);
+      const stored = await client.query<Record<string,unknown>>(
+        `SELECT requested_url,retrieved_url,http_status,observed_at,bytes_received,content_sha256,
+                extracted_summary,redirects_followed,verification_status
+           FROM jerry_gsc_seo_prospect_retrieval_evidence
+          WHERE owner_uid=$1 AND job_id=$2 AND attempt_number=$3 FOR SHARE`,
+        [this.ownerUid,item.jobId,item.attemptCount]);
+      const storedRow=stored.rows[0];
+      if (!storedRow ||
+          storedRow.requested_url!==evidence.requestedUrl ||
+          storedRow.retrieved_url!==evidence.retrievedUrl ||
+          Number(storedRow.http_status)!==200 ||
+          new Date(String(storedRow.observed_at)).toISOString()!==evidence.observedAt ||
+          Number(storedRow.bytes_received)!==evidence.bytesReceived ||
+          String(storedRow.content_sha256).trim()!==evidence.contentSha256 ||
+          storedRow.extracted_summary!==evidence.extractedSummary ||
+          Number(storedRow.redirects_followed)!==evidence.redirectsFollowed ||
+          storedRow.verification_status!=='verified') {
+        throw new Error('DURABLE_EVIDENCE_READBACK_FAILED: persisted retrieval evidence does not match the verified crawl result.');
+      }
       await client.query(
         `UPDATE jerry_gsc_seo_prospect_refresh_jobs SET status='completed',lease_owner=NULL,
           lease_expires_at=NULL,completed_at=now(),updated_at=now(),last_error=NULL
