@@ -125,3 +125,12 @@ Migration `0073_sponsorship_proposal_review_history.sql` adds immutable, owner-s
 The authenticated `/api/gsc/sponsorship/opportunities/:opportunityId/*` endpoints derive identity from the verified Firebase principal and additionally require the configured Jerry owner UID. The API supports listing proposal versions/history, saving a draft for owner review and recording a restricted set of review events. It explicitly rejects `submission_authorized` and `submitted` events; recording owner approval does not submit an application or authorize an external commitment.
 
 The client API is available in `src/lib/sponsorshipReviewClient.ts`. Automated route tests cover non-owner denial, malformed IDs, invalid proposal payloads and rejection of submission authorization. The proposal review API is not yet surfaced as a complete owner-facing Business Lab workflow; that remains a follow-on integration task. No live sponsor application, award, pledge or receipt is claimed.
+
+
+## Business Lab sponsorship review workspace
+
+The Business Lab now exposes a Sponsorship Review tab backed by the authenticated API. The owner can record a researched programme using its official HTTPS URL, review owner-scoped opportunities, save versioned non-binding proposal drafts after affirming that the official terms were rechecked, and record approval/rejection decisions with immutable history.
+
+New opportunity records always begin as `discovered` with eligibility `unknown`; adding a record does not prove programme eligibility or source authenticity. The UI requires the owner to affirm a current official-source review before saving a proposal version. Proposal approval records an internal review decision only. No endpoint in this workspace submits applications, accepts terms, creates sponsor commitments or spends funds.
+
+This is a review and record-keeping workflow, not yet a complete autonomous sponsorship acquisition engine. It still requires reliable official-source discovery/verification, evidence-backed eligibility and fit assessment, a validated proposal generator integration, and owner-authorized external submission through a separately controlled workflow.
