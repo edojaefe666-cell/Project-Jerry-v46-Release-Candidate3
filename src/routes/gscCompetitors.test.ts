@@ -22,7 +22,7 @@ class FakePool {
     return {
       query: async <Row = Record<string, unknown>>(sql: string, values: unknown[] = []): Promise<{ rows: Row[] }> => {
         this.transactionQueries.push({ sql, values });
-        if (sql.includes('INSERT INTO jerry_gsc_seo_prospect_refresh_jobs')) return { rows: [{ job_id: 'job-1', status: 'queued' }] as Row[] };
+        if (sql.includes('INSERT INTO jerry_gsc_seo_prospect_refresh_jobs')) return { rows: [{ job_id: values[0], status: 'queued' }] as Row[] };
         if (sql.startsWith('SELECT status FROM jerry_gsc_commerce_offers')) return { rows: this.nextRows as Row[] };
         if (sql.startsWith('UPDATE jerry_gsc_commerce_offers')) {
           return { rows: [{ offerId: values[1], status: 'approved', ownerApprovalRef: values[2], approvedAt: '2026-12-01T12:00:00.000Z' }] as Row[] };
@@ -82,7 +82,7 @@ test('prospect refresh enqueue is owner-only, exact-source scoped and persists i
     });
     assert.equal(response.status, 202);
     const payload = await response.json() as { job: { jobId: string; status: string }; executionStarted: boolean; outreachAuthorized: boolean; spendingAuthorized: boolean };
-    assert.equal(payload.job.jobId, 'job-1');
+    assert.match(payload.job.jobId, /^[0-9a-f-]{36}$/);
     assert.equal(payload.job.status, 'queued');
     assert.equal(payload.executionStarted, false);
     assert.equal(payload.outreachAuthorized, false);
