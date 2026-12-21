@@ -820,17 +820,19 @@ export function createGscCompetitorRouter(dependencies: GscCompetitorRouterDepen
     if (!uid) return;
     if (!validOpportunityId(request.params.opportunityId)) { response.status(400).json({ error: 'A valid sponsorship opportunity ID is required.' }); return; }
     const body = request.body as { eventType?: unknown; proposalVersion?: unknown; evidenceReference?: unknown; details?: unknown } | null;
-    const allowed = ['source_checked','eligibility_reviewed','fit_scored','owner_approved','owner_rejected'];
+    // Source checks and fit scores are emitted only by trusted server-side paths.
+    // The owner-facing endpoint may record manual eligibility review and decisions only.
+    const allowed = ['eligibility_reviewed','owner_approved','owner_rejected'];
     if (!body || typeof body.eventType !== 'string' || !allowed.includes(body.eventType) ||
         (body.proposalVersion !== undefined && body.proposalVersion !== null && (!Number.isInteger(body.proposalVersion) || (body.proposalVersion as number) < 1)) ||
         (body.evidenceReference !== undefined && body.evidenceReference !== null && typeof body.evidenceReference !== 'string') ||
-        (body.details !== undefined && (!body.details || Array.isArray(body.details) || typeof body.details !== 'object'))) {
-      response.status(400).json({ error: 'Only source, eligibility, fit and owner review events may be recorded here.' }); return;
+        (body.details !== undefined && (!body.details || Array.isArray(body.details) || typeof body.details !== 'object' || JSON.stringify(body.details).length > 20_000))) {
+      response.status(400).json({ error: 'Only manual eligibility review and owner decision events may be recorded here; source and fit events are server-generated.' }); return;
     }
     try {
       const eventId = await appendSponsorshipReviewEvent({
         uid, opportunityId: request.params.opportunityId,
-        eventType: body.eventType as 'source_checked' | 'eligibility_reviewed' | 'fit_scored' | 'owner_approved' | 'owner_rejected',
+        eventType: body.eventType as 'eligibility_reviewed' | 'owner_approved' | 'owner_rejected',
         proposalVersion: body.proposalVersion as number | null | undefined,
         evidenceReference: body.evidenceReference as string | null | undefined,
         details: body.details as Record<string, unknown> | undefined,
