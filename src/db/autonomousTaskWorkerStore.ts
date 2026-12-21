@@ -198,7 +198,7 @@ export async function claimNextWorkspaceAuditTask(workerIdInput: string): Promis
           SET status='blocked',lease_owner=NULL,lease_expires_at=NULL,heartbeat_at=NULL,
               last_error='shared_stop_epoch_changed',updated_at=now()
         WHERE stop_epoch<>$1 AND status IN ('queued','retry_wait','claimed')
-        RETURNING owner_id,queue_id,execution_id`,
+        RETURNING owner_id,queue_id,execution_id,task_id,stop_epoch`,
       [lease.epoch],
     );
     for (const row of blocked.rows) {
