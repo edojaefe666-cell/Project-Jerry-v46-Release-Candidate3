@@ -143,6 +143,7 @@ export function BusinessLab({
     sponsorName: '', programName: '', sourceUrl: '', geography: 'US', deadlineAt: '',
   });
   const [sponsorshipProposalText, setSponsorshipProposalText] = useState('');
+  const [sponsorshipSourceRechecked, setSponsorshipSourceRechecked] = useState(false);
   const [sponsorshipLoading, setSponsorshipLoading] = useState(false);
   const [sponsorshipSaving, setSponsorshipSaving] = useState(false);
   const [sponsorshipError, setSponsorshipError] = useState<string | null>(null);
@@ -262,7 +263,7 @@ export function BusinessLab({
 
   const handleSaveSponsorshipDraft = async (event: FormEvent) => {
     event.preventDefault();
-    if (sponsorshipSaving || !selectedSponsorshipId || !sponsorshipProposalText.trim()) return;
+    if (sponsorshipSaving || !selectedSponsorshipId || !sponsorshipProposalText.trim() || !sponsorshipSourceRechecked) return;
     setSponsorshipSaving(true);
     setSponsorshipError(null);
     setSponsorshipNotice(null);
@@ -273,6 +274,7 @@ export function BusinessLab({
         evidence: { sourceReview: 'owner-entered; reverify official programme terms before submission' },
       });
       setSponsorshipProposalText('');
+      setSponsorshipSourceRechecked(false);
       setSponsorshipNotice(`Proposal version ${saved.version} saved for owner review. No application was submitted.`);
       await refreshSponsorshipReview(selectedSponsorshipId);
     } catch (error) {
@@ -1761,7 +1763,11 @@ export function BusinessLab({
                 <label className="block text-xs font-medium text-slate-700">Proposal draft for owner review
                   <textarea required minLength={1} maxLength={50000} rows={7} value={sponsorshipProposalText} onChange={e => setSponsorshipProposalText(e.target.value)} placeholder="Draft a factual, non-binding proposal. Do not include unverified traction, awards, customer counts or financial claims." className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm" />
                 </label>
-                <button type="submit" disabled={sponsorshipSaving || !selectedSponsorshipId || !sponsorshipProposalText.trim()} className="px-4 py-2 text-xs font-medium text-white bg-slate-900 rounded-md disabled:opacity-50">{sponsorshipSaving ? 'Saving…' : 'Save new proposal version'}</button>
+                <label className="flex items-start gap-2 text-xs text-slate-600">
+                  <input type="checkbox" required checked={sponsorshipSourceRechecked} onChange={e => setSponsorshipSourceRechecked(e.target.checked)} className="mt-0.5" />
+                  I have rechecked the official programme page above and confirmed the current terms before saving this draft.
+                </label>
+                <button type="submit" disabled={sponsorshipSaving || !selectedSponsorshipId || !sponsorshipProposalText.trim() || !sponsorshipSourceRechecked} className="px-4 py-2 text-xs font-medium text-white bg-slate-900 rounded-md disabled:opacity-50">{sponsorshipSaving ? 'Saving…' : 'Save new proposal version'}</button>
               </form>
               <div className="border-t border-slate-200 pt-4 space-y-3">
                 <h3 className="text-xs font-semibold text-slate-800">Saved proposal versions</h3>
