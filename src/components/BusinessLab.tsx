@@ -31,7 +31,6 @@ import {
   decideGscCommerceOffer,
   getGscCommerceOfferHistory,
   getGscCheckoutReadiness,
-  listGscCommerceOffers,
   type CreateGscOfferInput,
   type GscCommerceOffer,
   type GscOfferEvent,
@@ -41,14 +40,11 @@ import {
   approveGscCommerceProposal,
   createGscCommerceCustomer,
   createGscCommerceOrder,
-  listGscCommerceCustomers,
-  listGscCommerceOrders,
   type GscCommerceCustomer,
   type GscCommerceOrder,
 } from '../lib/gscCommerceSalesClient';
 import {
   createGscCommerceProspect,
-  listGscCommerceProspects,
   advanceGscCommerceProspect,
   suppressGscCommerceProspect,
   type GscCommerceProspect,
