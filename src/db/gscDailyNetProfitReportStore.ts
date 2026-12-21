@@ -39,7 +39,7 @@ export async function getGscDailyNetProfitReport(input: {
        END AS kind,
        CASE WHEN l.debit_units > 0 THEN l.debit_units::text ELSE l.credit_units::text END AS "amountMinorUnits",
        l.asset AS currency, e.created_at::text AS "occurredAt",
-       s.provider_settlement_ref || ':' || s.provider_transaction_ref || ':' || l.id::text AS "settlementReference",
+       s.provider_settlement_ref || ':' || s.provider_transaction_ref AS "settlementReference",
        s.evidence_sha256 AS "reconciliationReference",
        e.id::text AS "journalEntryReference",
        (o.status = 'accepted' AND s.status = 'ledger_posted' AND e.status = 'posted') AS "revenueRecognized"
