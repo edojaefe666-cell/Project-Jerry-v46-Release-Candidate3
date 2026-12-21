@@ -65,6 +65,17 @@ async function resolvePublic(host: string, resolver: (hostname: string) => Promi
 async function defaultResolve(host: string): Promise<ResolvedAddress[]> {
   return nodeLookup(host, { all: true, verbatim: true });
 }
+function abortable<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
+  if (signal.aborted) return Promise.reject(signal.reason ?? new Error('Primary source fetch cancelled.'));
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => reject(signal.reason ?? new Error('Primary source fetch cancelled.'));
+    signal.addEventListener('abort', onAbort, { once: true });
+    promise.then(
+      value => { signal.removeEventListener('abort', onAbort); resolve(value); },
+      error => { signal.removeEventListener('abort', onAbort); reject(error); },
+    );
+  });
+}
 
 /** SSRF-resistant retrieval; no unpinned/default fetch transport is permitted. */
 export async function fetchPrimarySource(options: PrimarySourceFetchOptions): Promise<PrimarySourceDocument> {
@@ -82,7 +93,7 @@ export async function fetchPrimarySource(options: PrimarySourceFetchOptions): Pr
     for (let count = 0; ; count++) {
       if (controller.signal.aborted) throw controller.signal.reason ?? new Error('Primary source fetch cancelled.');
       const hostname = current.hostname.toLowerCase();
-      const addresses = await resolvePublic(hostname, resolver);
+      const addresses = await abortable(resolvePublic(hostname, resolver), controller.signal);
       const response = await options.transport({ url: current.toString(), hostname, addresses, timeoutMs, maxBytes, signal: controller.signal });
       if (REDIRECTS.has(response.status)) {
         if (count >= maxRedirects) throw new Error('Primary source redirect limit exceeded.');
