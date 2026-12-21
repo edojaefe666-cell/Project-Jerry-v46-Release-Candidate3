@@ -16,6 +16,7 @@ function setup(sourceReference = 'https://example.com/pricing') {
   const calls: unknown[] = [];
   const repository = {
     async list() { return [prospect]; },
+    async get() { return prospect; },
     async refreshResearchEvidence(id: string, evidence: unknown) {
       calls.push({ id, evidence });
       return { ...prospect, ...(evidence as object) };
