@@ -87,3 +87,13 @@ test('a completed task without deliverable evidence cannot complete its goal che
   assert.equal(rows[0].checked, false);
   assert.equal(rows[0].verifiedTaskCount, 0);
 });
+
+test('a planning-only task cannot mark a build objective complete', () => {
+  const buildGoal = { ...goal, id: 'build', title: 'Build a feature', status: 'completed' } as Goal;
+  const planGoal = { ...goal, id: 'plan', title: 'Plan: Build a feature', status: 'completed' } as Goal;
+  const rows = deriveGoalProgress([buildGoal, planGoal], [
+    task({ id: 'build-plan', goalId: 'build', executionKind: 'brain_analysis', deliverableOutput: 'A verified plan.' }),
+    task({ id: 'plan-plan', goalId: 'plan', executionKind: 'brain_analysis', deliverableOutput: 'A verified plan.' }),
+  ]);
+  assert.deepEqual(rows.map(row => row.checked), [false, true]);
+});
