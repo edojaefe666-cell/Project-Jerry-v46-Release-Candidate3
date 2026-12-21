@@ -9,6 +9,7 @@ export interface SponsorshipLifecycleProjection {
   receiptClassification: 'none' | 'unverified_receipt_record' | 'settled_and_reconciled';
   settledReceiptCount: number;
   settledCashByCurrency: Record<string, string>;
+  /** Revenue recognition is deliberately separate from receipt and reconciliation. */
   postedRevenueMinorUnits: Record<string, string>;
   blockers: string[];
   submissionAuthorized: false;
@@ -75,7 +76,7 @@ export function buildSponsorshipLifecycleProjection(
       /^[A-Z]{3}$/.test(currency);
     const ledgerTransactionId = typeof evidence.ledgerTransactionId === 'string' ? evidence.ledgerTransactionId.trim() : '';
     if (!valid || seenLedgerTransactions.has(ledgerTransactionId)) {
-      blockers.push('A funds-received event lacks complete posted, settled and reconciled ledger evidence; it is excluded from cash revenue.');
+      blockers.push('A funds-received event lacks complete posted, settled and reconciled ledger evidence; it is excluded from reconciled cash totals.');
       continue;
     }
     seenLedgerTransactions.add(ledgerTransactionId);
@@ -102,7 +103,9 @@ export function buildSponsorshipLifecycleProjection(
     submissionRecorded, awardRecorded, receiptRecorded: receiptEvents.length > 0,
     receiptClassification, settledReceiptCount,
     settledCashByCurrency: formattedCash,
-    postedRevenueMinorUnits: formattedCash,
+    // Settled/reconciled cash is still deferred sponsorship income until a separate
+    // performance-obligation and revenue-recognition workflow posts a journal entry.
+    postedRevenueMinorUnits: {},
     blockers: [...new Set(blockers)],
     submissionAuthorized: false,
     externalSubmissionPerformed: false,
