@@ -29,10 +29,13 @@ export const createGscCommerceCustomer = (input: {
 export const listGscCommerceOrders = (limit = 100) =>
   apiJson<{ orders: GscCommerceOrder[] }>(`/api/gsc/commerce/orders?limit=${limit}`);
 
-export const createGscCommerceOrder = (input: { customerId: string; offerId: string }) =>
-  apiJson<{ order: GscCommerceOrder; paymentRequested: false; checkoutEnabled: false }>(
-    '/api/gsc/commerce/orders', { method: 'POST', body: JSON.stringify(input) },
-  );
+export const createGscCommerceOrder = (
+  input: { customerId: string; offerId: string },
+  idempotencyKey = globalThis.crypto.randomUUID(),
+) => apiJson<{ order: GscCommerceOrder; paymentRequested: false; checkoutEnabled: false }>(
+  '/api/gsc/commerce/orders',
+  { method: 'POST', headers: { 'Idempotency-Key': idempotencyKey }, body: JSON.stringify(input) },
+);
 
 export const approveGscCommerceProposal = (orderId: string) =>
   apiJson<{ order: GscCommerceOrder; customerContacted: false; paymentRequested: false; checkoutEnabled: false }>(
@@ -67,3 +70,45 @@ export const initiateGscFlutterwaveCheckout = (input: {
 }>('/api/payments/flutterwave/checkout', {
   method: 'POST', body: JSON.stringify(input),
 });
+
+export interface GscBuyerCheckoutLink {
+  token: string;
+  checkoutPagePath: string;
+  expiresAt: string;
+}
+
+export const issueGscBuyerCheckoutLink = (orderId: string) =>
+  apiJson<GscBuyerCheckoutLink & { customerContacted: false }>(
+    `/api/gsc/commerce/orders/${encodeURIComponent(orderId)}/buyer-checkout-token`,
+    { method: 'POST', body: JSON.stringify({}) },
+  );
+
+export interface GscBuyerCheckoutPreview {
+  offer: {
+    title: string;
+    amountMinorUnits: string;
+    currency: 'USD' | 'NGN';
+    termsVersion: string;
+    termsText: string;
+  };
+  expiresAt: string;
+}
+
+export const previewGscBuyerCheckout = (token: string) =>
+  apiJson<GscBuyerCheckoutPreview>('/api/gsc/public/checkout/preview', {
+    method: 'POST', body: JSON.stringify({ token }),
+  });
+
+export const initializeGscBuyerCheckout = (input: {
+  token: string;
+  customerEmail: string;
+  acceptedTermsVersion: string;
+}) => apiJson<{
+  checkoutUrl: string;
+  paymentOrderId: string;
+  status: 'checkout_pending';
+  reused: boolean;
+}>(
+  '/api/gsc/public/checkout',
+  { method: 'POST', body: JSON.stringify(input) },
+);

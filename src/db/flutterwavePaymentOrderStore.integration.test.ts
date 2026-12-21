@@ -16,6 +16,8 @@ test('Flutterwave payment order creation is owner-scoped and idempotent', {
   const { createOrGetFlutterwavePaymentOrder, claimFlutterwaveCheckoutInitialization, attachFlutterwaveCheckout, markFlutterwaveCheckoutNeedsReview } = await import('./flutterwavePaymentOrderStore.ts');
   const previousAccountRef = process.env.FLUTTERWAVE_ACCOUNT_REF;
   const previousMode = process.env.FLUTTERWAVE_MODE;
+  const previousEmailHmacSecret = process.env.JERRY_GSC_CUSTOMER_EMAIL_HMAC_SECRET;
+  process.env.JERRY_GSC_CUSTOMER_EMAIL_HMAC_SECRET = 'integration-test-gsc-customer-email-hmac-secret-32-bytes';
   process.env.FLUTTERWAVE_MODE = 'test';
   const suffix = randomUUID();
   process.env.FLUTTERWAVE_ACCOUNT_REF = `test-account-${suffix}`;
@@ -24,6 +26,8 @@ test('Flutterwave payment order creation is owner-scoped and idempotent', {
     else process.env.FLUTTERWAVE_ACCOUNT_REF = previousAccountRef;
     if (previousMode === undefined) delete process.env.FLUTTERWAVE_MODE;
     else process.env.FLUTTERWAVE_MODE = previousMode;
+    if (previousEmailHmacSecret === undefined) delete process.env.JERRY_GSC_CUSTOMER_EMAIL_HMAC_SECRET;
+    else process.env.JERRY_GSC_CUSTOMER_EMAIL_HMAC_SECRET = previousEmailHmacSecret;
   });
   const uid = `flutterwave-order-${suffix}`;
   const otherUid = `flutterwave-order-other-${suffix}`;
@@ -43,8 +47,10 @@ test('Flutterwave payment order creation is owner-scoped and idempotent', {
   const replay = await createOrGetFlutterwavePaymentOrder(input);
   assert.equal(first.id, replay.id);
   assert.equal(replay.status, 'created');
-  const persistedEnvironment = await pool.query('SELECT environment FROM payment_orders WHERE user_id=$1 AND id=$2', [owner.id, first.id]);
+  const persistedEnvironment = await pool.query('SELECT environment,metadata_json FROM payment_orders WHERE user_id=$1 AND id=$2', [owner.id, first.id]);
   assert.equal(persistedEnvironment.rows[0].environment, 'test');
+  assert.match(persistedEnvironment.rows[0].metadata_json.customerEmailHmac, /^[a-f0-9]{64}$/);
+  assert.equal(persistedEnvironment.rows[0].metadata_json.customerEmail, undefined);
   process.env.FLUTTERWAVE_MODE = 'live';
   await assert.rejects(createOrGetFlutterwavePaymentOrder(input), /different payment provider or provider account/);
   process.env.FLUTTERWAVE_MODE = 'test';
