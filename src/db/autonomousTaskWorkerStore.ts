@@ -488,6 +488,7 @@ export async function completeClaimedBrainAnalysisTask(
   result: BrainAnalysisResult,
   verification: BrainAnalysisVerification,
 ): Promise<void> {
+  const { verifyBrainAnalysis } = await import('../lib/brainAnalysisExecutor.ts');
   if (item.executionKind !== 'brain_analysis' || verification.status !== 'passed' ||
       verification.criteriaResults.length !== 5) {
     throw new Error('WORKER_VERIFICATION_REQUIRED: a brain-analysis contract verification is required.');
