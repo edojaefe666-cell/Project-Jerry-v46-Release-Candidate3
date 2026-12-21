@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createGscSeoPinnedHttpsTransport, createGscSeoPinnedLookup } from './gscSeoPinnedHttpsTransport.ts';
+import { createGscSeoPinnedHttpsTransport, createGscSeoPinnedLookup, validateGscSeoContentLength } from './gscSeoPinnedHttpsTransport.ts';
 import type { GscSeoPinnedHttpsRequest } from './gscSeoCrawler.ts';
 
 test('pinned lookup returns only the prevalidated literal address for all-address lookups', () => {
@@ -51,4 +51,17 @@ test('transport rejects forged or unsafe request options before opening a socket
     maxBytes: 1024
   };
   await assert.rejects(() => createGscSeoPinnedHttpsTransport().request(request), /security checks/);
+});
+
+
+test('Content-Length validation accepts bounded decimal byte counts', () => {
+  assert.doesNotThrow(() => validateGscSeoContentLength(undefined, 1024));
+  assert.doesNotThrow(() => validateGscSeoContentLength('0', 1024));
+  assert.doesNotThrow(() => validateGscSeoContentLength('1024', 1024));
+});
+
+test('Content-Length validation rejects malformed, unsafe and oversized values', () => {
+  for (const value of ['', '-1', '1.5', '1e3', ' 12', '12 ', 'abc', '9007199254740992', '1025']) {
+    assert.throws(() => validateGscSeoContentLength(value, 1024));
+  }
 });

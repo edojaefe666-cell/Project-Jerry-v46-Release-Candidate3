@@ -1,5 +1,6 @@
-import { createHmac, randomUUID } from 'node:crypto';
+import { createHash, createHmac, randomUUID } from 'node:crypto';
 import type { GscPostgresPool } from './gscCompetitorObservationRepository.ts';
+import { assessGscProspectQualification, type GscProspectQualificationAssessment } from '../lib/gscProspectQualificationPolicy.ts';
 
 export type GscProspectSource = 'public_web' | 'inbound' | 'referral' | 'interview' | 'partner' | 'community';
 export type GscProspectStage = 'researched' | 'qualified' | 'engaged' | 'opportunity' | 'disqualified';
@@ -19,6 +20,11 @@ export interface GscProspectInput {
   contactPermissionEvidenceRef?: string;
   contactPermissionRecordedAt?: string;
   nextAction?: string;
+}
+
+export interface GscProspectRecordedAssessment extends GscProspectQualificationAssessment {
+  evidenceFingerprint: string;
+  assessedAt: string;
 }
 
 export interface GscProspectRecord {
@@ -148,6 +154,157 @@ export class PostgresGscProspectRepository {
     } finally {
       client.release();
     }
+  }
+
+  /**
+   * Read-only qualification assessment over this authenticated owner's researched
+   * prospects. No contact fields are selected, and no prospect rows are mutated.
+   */
+  async listQualificationAssessments(
+    now = Date.now(),
+    maxEvidenceAgeMs = 30 * 24 * 60 * 60 * 1000,
+    limit = 100,
+  ): Promise<GscProspectQualificationAssessment[]> {
+    const prospects = await this.list('researched', limit);
+    return prospects.map(prospect => assessGscProspectQualification({
+      id: prospect.id,
+      stage: prospect.stage,
+      sourceObservedAt: prospect.sourceObservedAt,
+      confidenceScore: prospect.confidenceScore,
+      customerSegment: prospect.customerSegment,
+      buyerProblem: prospect.buyerProblem,
+      contactPermissionStatus: prospect.contactPermissionStatus,
+      suppressed: prospect.suppressed,
+    }, now, maxEvidenceAgeMs));
+  }
+
+  /** Persist an append-only assessment snapshot for each researched prospect owned by this repository. */
+  async assessAndRecordQualification(
+    now = Date.now(),
+    maxEvidenceAgeMs = 30 * 24 * 60 * 60 * 1000,
+    limit = 100,
+  ): Promise<GscProspectRecordedAssessment[]> {
+    if (!Number.isInteger(limit) || limit < 1 || limit > 200) throw new Error('Limit must be between 1 and 200.');
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      const selected = await client.query<GscProspectRecord>(
+        `SELECT prospect_id AS id,source_type AS "sourceType",source_reference AS "sourceReference",
+          source_observed_at AS "sourceObservedAt",evidence_summary AS "evidenceSummary",
+          confidence_score AS "confidenceScore",country_code AS "countryCode",
+          customer_segment AS "customerSegment",buyer_problem AS "buyerProblem",stage,
+          contact_permission_status AS "contactPermissionStatus",suppressed,next_action AS "nextAction",
+          created_at AS "createdAt",updated_at AS "updatedAt"
+         FROM jerry_gsc_prospects WHERE owner_uid=$1 AND stage=$2
+         ORDER BY updated_at DESC,prospect_id LIMIT $3 FOR SHARE`,
+        [this.ownerUid,'researched',limit],
+      );
+      const recorded: GscProspectRecordedAssessment[] = [];
+      for (const prospect of selected.rows) {
+        const assessment = assessGscProspectQualification({
+          id: prospect.id, stage: prospect.stage, sourceObservedAt: prospect.sourceObservedAt,
+          confidenceScore: prospect.confidenceScore, customerSegment: prospect.customerSegment,
+          buyerProblem: prospect.buyerProblem, contactPermissionStatus: prospect.contactPermissionStatus,
+          suppressed: prospect.suppressed,
+        }, now, maxEvidenceAgeMs);
+        const evidenceFingerprint = createHash('sha256').update(JSON.stringify({
+          id: prospect.id, sourceType: prospect.sourceType, sourceReference: prospect.sourceReference,
+          sourceObservedAt: prospect.sourceObservedAt, evidenceSummary: prospect.evidenceSummary,
+          confidenceScore: prospect.confidenceScore, customerSegment: prospect.customerSegment,
+          buyerProblem: prospect.buyerProblem, stage: prospect.stage,
+          contactPermissionStatus: prospect.contactPermissionStatus, suppressed: prospect.suppressed,
+        })).digest('hex');
+        const inserted = await client.query<{assessedAt:string}>(
+          `INSERT INTO jerry_gsc_prospect_qualification_assessments
+            (assessment_id,owner_uid,prospect_id,evidence_fingerprint,decision,evidence_status,qualification_score,assessment_json,assessed_at)
+           VALUES ($1,$2,$3,$4,$5,$6,$7,$8::jsonb,to_timestamp($9 / 1000.0))
+           RETURNING assessed_at AS "assessedAt"`,
+          [randomUUID(),this.ownerUid,prospect.id,evidenceFingerprint,assessment.decision,
+           assessment.evidenceStatus,assessment.qualificationScore,JSON.stringify(assessment),now],
+        );
+        recorded.push({...assessment,evidenceFingerprint,assessedAt:inserted.rows[0]?.assessedAt ?? new Date(now).toISOString()});
+      }
+      await client.query('COMMIT');
+      return recorded;
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  /** Record owner-supplied refreshed research evidence; this method performs no web fetch or outreach. */
+  async refreshResearchEvidence(
+    prospectIdInput: string,
+    evidence: Pick<GscProspectInput, 'sourceType' | 'sourceReference' | 'sourceObservedAt' | 'evidenceSummary' | 'confidenceScore'>,
+  ): Promise<GscProspectRecord> {
+    const prospectId = text(prospectIdInput, 1, 80, 'Prospect ID');
+    const allowedSources = new Set<GscProspectSource>(['public_web','inbound','referral','interview','partner','community']);
+    if (!evidence || !allowedSources.has(evidence.sourceType)) throw new Error('Prospect source type is invalid.');
+    const sourceReference = text(evidence.sourceReference, 1, 2048, 'Source reference');
+    if (/^http:\/\//i.test(sourceReference) || (/^https:\/\//i.test(sourceReference) && !/^https:\/\/[^\\s]+$/i.test(sourceReference))) {
+      throw new Error('Source reference must be an HTTPS URL or a bounded non-URL evidence identifier.');
+    }
+    const sourceObservedAt = isoDate(evidence.sourceObservedAt, 'Source observed at');
+    const evidenceSummary = text(evidence.evidenceSummary, 12, 2000, 'Evidence summary');
+    if (!Number.isInteger(evidence.confidenceScore) || evidence.confidenceScore < 0 || evidence.confidenceScore > 100) {
+      throw new Error('Confidence score must be an integer from 0 to 100.');
+    }
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      const current = await client.query<{stage:GscProspectStage;suppressed:boolean;sourceReference:string}>(
+        'SELECT stage,suppressed,source_reference AS "sourceReference" FROM jerry_gsc_prospects WHERE owner_uid=$1 AND prospect_id=$2 FOR UPDATE',
+        [this.ownerUid,prospectId],
+      );
+      const row = current.rows[0];
+      if (!row) throw new Error('Prospect was not found in this owner account.');
+      if (row.stage !== 'researched') throw new Error('Only researched prospects can receive a research evidence refresh.');
+      if (row.suppressed) throw new Error('Suppressed prospects cannot be refreshed through the acquisition workflow.');
+      const updated = await client.query<GscProspectRecord>(
+        `UPDATE jerry_gsc_prospects SET source_type=$3,source_reference=$4,source_observed_at=$5::timestamptz,
+          evidence_summary=$6,confidence_score=$7,updated_at=now()
+         WHERE owner_uid=$1 AND prospect_id=$2
+         RETURNING prospect_id AS id,source_type AS "sourceType",source_reference AS "sourceReference",
+          source_observed_at AS "sourceObservedAt",evidence_summary AS "evidenceSummary",
+          confidence_score AS "confidenceScore",country_code AS "countryCode",customer_segment AS "customerSegment",
+          buyer_problem AS "buyerProblem",stage,contact_permission_status AS "contactPermissionStatus",
+          suppressed,next_action AS "nextAction",created_at AS "createdAt",updated_at AS "updatedAt"`,
+        [this.ownerUid,prospectId,evidence.sourceType,sourceReference,sourceObservedAt,evidenceSummary,evidence.confidenceScore],
+      );
+      await client.query(
+        `INSERT INTO jerry_gsc_prospect_events
+          (event_id,owner_uid,prospect_id,event_type,actor_uid,evidence_reference,details)
+         VALUES ($1,$2,$3,'updated',$2,$4,$5::jsonb)`,
+        [randomUUID(),this.ownerUid,prospectId,sourceReference,JSON.stringify({
+          changeType:'research_evidence_refresh',previousSourceReference:row.sourceReference,
+          sourceType:evidence.sourceType,sourceObservedAt,evidenceSummary,confidenceScore:evidence.confidenceScore,
+        })],
+      );
+      await client.query('COMMIT');
+      return updated.rows[0];
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
+  async get(prospectIdInput: string): Promise<GscProspectRecord | null> {
+    const prospectId = text(prospectIdInput, 1, 80, 'Prospect ID');
+    const result = await this.pool.query<GscProspectRecord>(
+      `SELECT prospect_id AS id,source_type AS "sourceType",source_reference AS "sourceReference",
+        source_observed_at AS "sourceObservedAt",evidence_summary AS "evidenceSummary",
+        confidence_score AS "confidenceScore",country_code AS "countryCode",
+        customer_segment AS "customerSegment",buyer_problem AS "buyerProblem",stage,
+        contact_permission_status AS "contactPermissionStatus",suppressed,next_action AS "nextAction",
+        created_at AS "createdAt",updated_at AS "updatedAt"
+       FROM jerry_gsc_prospects WHERE owner_uid=$1 AND prospect_id=$2 LIMIT 1`,
+      [this.ownerUid,prospectId],
+    );
+    return result.rows[0] ?? null;
   }
 
   async advanceStage(prospectIdInput: string, stage: GscProspectStage, evidenceReferenceInput?: string): Promise<GscProspectRecord> {

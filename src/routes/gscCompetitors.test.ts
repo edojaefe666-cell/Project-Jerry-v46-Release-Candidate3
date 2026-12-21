@@ -12,9 +12,11 @@ class FakePool {
   readonly queries: QueryRecord[] = [];
   readonly transactionQueries: QueryRecord[] = [];
   nextRows: Record<string, unknown>[] = [];
+  approvalRows: Record<string, unknown>[] = [];
 
   async query<Row = Record<string, unknown>>(sql: string, values: unknown[] = []): Promise<{ rows: Row[] }> {
     this.queries.push({ sql, values });
+    if (sql.includes('FROM jerry_gsc_seo_crawl_approvals')) return { rows: this.approvalRows as Row[] };
     return { rows: this.nextRows as Row[] };
   }
 
@@ -22,6 +24,7 @@ class FakePool {
     return {
       query: async <Row = Record<string, unknown>>(sql: string, values: unknown[] = []): Promise<{ rows: Row[] }> => {
         this.transactionQueries.push({ sql, values });
+        if (sql.includes('INSERT INTO jerry_gsc_seo_prospect_refresh_jobs')) return { rows: [{ job_id: values[0], status: 'queued' }] as Row[] };
         if (sql.startsWith('SELECT status FROM jerry_gsc_commerce_offers')) return { rows: this.nextRows as Row[] };
         if (sql.startsWith('UPDATE jerry_gsc_commerce_offers')) {
           return { rows: [{ offerId: values[1], status: 'approved', ownerApprovalRef: values[2], approvedAt: '2026-12-01T12:00:00.000Z' }] as Row[] };
@@ -62,6 +65,74 @@ const verifiedOwnerAuth: RequestHandler = (request, _response, next) => {
   (request as AuthRequest).user = { uid: 'firebase-owner-123' } as NonNullable<AuthRequest['user']>;
   next();
 };
+
+
+test('prospect refresh enqueue is owner-only, exact-source scoped and persists idempotent queue intent without starting execution', async () => {
+  const pool = new FakePool();
+  pool.approvalRows = [{ approval_id: 'approval-0001' }];
+  pool.nextRows = [{
+    id: 'prospect-1', sourceType: 'public_web', sourceReference: 'https://example.com/pricing',
+    sourceObservedAt: '2026-12-20T12:00:00.000Z', evidenceSummary: 'Existing public pricing evidence.',
+    confidenceScore: 75, countryCode: 'US', customerSegment: 'SMB', buyerProblem: 'Manual work',
+    stage: 'researched', contactPermissionStatus: 'unknown', suppressed: false,
+    nextAction: null, createdAt: '2026-12-20T12:00:00.000Z', updatedAt: '2026-12-20T12:00:00.000Z'
+  }];
+  await withApi(pool, verifiedOwnerAuth, async baseUrl => {
+    const response = await fetch(`${baseUrl}/api/gsc/seo/prospect-refresh-jobs`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'Idempotency-Key': 'refresh-prospect-1' },
+      body: JSON.stringify({ prospectId: 'prospect-1', approvalId: 'approval-0001', url: 'https://example.com/pricing', maxAttempts: 3 })
+    });
+    assert.equal(response.status, 202);
+    const payload = await response.json() as { job: { jobId: string; status: string }; executionStarted: boolean; outreachAuthorized: boolean; spendingAuthorized: boolean };
+    assert.match(payload.job.jobId, /^[0-9a-f-]{36}$/);
+    assert.equal(payload.job.status, 'queued');
+    assert.equal(payload.executionStarted, false);
+    assert.equal(payload.outreachAuthorized, false);
+    assert.equal(payload.spendingAuthorized, false);
+  });
+  assert.match(pool.queries[0].sql, /FROM jerry_gsc_seo_crawl_approvals/);
+  assert.deepEqual(pool.queries[0].values, ['firebase-owner-123', 'approval-0001', 'https://example.com/pricing']);
+  assert.ok(pool.queries[1].sql.includes('FROM jerry_gsc_prospects WHERE owner_uid=$1 AND prospect_id=$2'));
+  const enqueue = pool.transactionQueries.find(query => query.sql.includes('INSERT INTO jerry_gsc_seo_prospect_refresh_jobs'));
+  assert.ok(enqueue);
+  assert.equal(enqueue.values[1], 'firebase-owner-123');
+  assert.equal(enqueue.values[2], 'prospect-1');
+  assert.equal(enqueue.values[3], 'approval-0001');
+  assert.equal(enqueue.values[4], 'https://example.com/pricing');
+  assert.equal(enqueue.values[5], 'refresh-prospect-1');
+});
+
+test('prospect refresh enqueue rejects a mismatched source and non-owner before queue insertion', async () => {
+  const pool = new FakePool();
+  pool.approvalRows = [{ approval_id: 'approval-0001' }];
+  pool.nextRows = [{
+    id: 'prospect-1', sourceType: 'public_web', sourceReference: 'https://example.com/other',
+    stage: 'researched', suppressed: false
+  }];
+  await withApi(pool, verifiedOwnerAuth, async baseUrl => {
+    const response = await fetch(`${baseUrl}/api/gsc/seo/prospect-refresh-jobs`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'Idempotency-Key': 'refresh-prospect-2' },
+      body: JSON.stringify({ prospectId: 'prospect-1', approvalId: 'approval-0001', url: 'https://example.com/pricing' })
+    });
+    assert.equal(response.status, 409);
+  });
+  assert.equal(pool.transactionQueries.length, 0);
+  const other: RequestHandler = (request, _response, next) => {
+    (request as AuthRequest).user = { uid: 'not-owner' } as NonNullable<AuthRequest['user']>;
+    next();
+  };
+  await withApi(pool, other, async baseUrl => {
+    const response = await fetch(`${baseUrl}/api/gsc/seo/prospect-refresh-jobs`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'Idempotency-Key': 'refresh-prospect-3' },
+      body: JSON.stringify({ prospectId: 'prospect-1', approvalId: 'approval-0001', url: 'https://example.com/pricing' })
+    });
+    assert.equal(response.status, 403);
+  });
+  assert.equal(pool.transactionQueries.length, 0);
+});
 
 test('SEO crawl approval creation is restricted to the configured Firebase owner', async () => {
   const pool = new FakePool();

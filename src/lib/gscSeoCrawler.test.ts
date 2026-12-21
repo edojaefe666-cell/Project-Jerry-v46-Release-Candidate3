@@ -87,3 +87,44 @@ test('validates bounds and refuses redirects beyond the configured maximum', asy
   await assert.rejects(() => crawlGscSeoPage('https://example.com', resolver, transportFor(() => response(200)), { maxBytes: 2_000_000 }));
   await assert.rejects(() => crawlGscSeoPage('https://example.com', resolver, transportFor(() => response(302, '', { location: '/again' })), { maxRedirects: 0 }), /redirect limit/);
 });
+
+
+test('rejects malformed, unsafe and mismatched Content-Length from injected transports', async () => {
+  const resolver = { resolveAll: async () => ['8.8.8.8'] };
+  for (const value of ['', '-1', '1.5', '1e3', '9007199254740992']) {
+    await assert.rejects(() => crawlGscSeoPage('https://example.com', resolver, {
+      request: async () => response(200, 'ok', {
+        'content-type': 'text/html',
+        'content-length': value
+      })
+    }), /Content-Length/);
+  }
+  await assert.rejects(() => crawlGscSeoPage('https://example.com', resolver, {
+    request: async () => response(200, 'body', {
+      'content-type': 'text/html',
+      'content-length': '2'
+    })
+  }), /does not match/);
+  const valid = await crawlGscSeoPage('https://example.com', resolver, {
+    request: async () => response(200, 'ok', {
+      'content-type': 'text/html',
+      'content-length': '2'
+    })
+  });
+  assert.equal(valid.bytesReceived, 2);
+});
+
+
+test('aborts after an in-flight response when the emergency-stop signal activates', async () => {
+  const controller = new AbortController();
+  const resolver = { resolveAll: async () => ['8.8.8.8'] };
+  await assert.rejects(() => crawlGscSeoPage('https://example.com', resolver, {
+    request: async () => {
+      controller.abort();
+      return response(200, 'ok', {
+        'content-type': 'text/html',
+        'content-length': '2'
+      });
+    }
+  }, { signal: controller.signal }), /aborted by owner emergency stop/);
+});

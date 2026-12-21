@@ -1,7 +1,9 @@
-import { relations } from 'drizzle-orm';
+import { relations, sql } from 'drizzle-orm';
 import {
   boolean,
+  check,
   bigint,
+  bigserial,
   doublePrecision,
   integer,
   index,
@@ -105,6 +107,78 @@ export const taskExecutionEvents = pgTable('task_execution_events', {
   detailsJson: jsonb('details_json').notNull().default({}),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
 });
+
+export const jerryTaskExecutionQueue = pgTable('jerry_task_execution_queue', {
+  queueId: text('queue_id').primaryKey(),
+  ownerId: integer('owner_id').notNull().references(() => users.id),
+  executionId: text('execution_id').notNull(),
+  taskId: text('task_id').notNull(),
+  executionKind: text('execution_kind').notNull(),
+  idempotencyKey: text('idempotency_key').notNull(),
+  requestHash: text('request_hash').notNull(),
+  status: text('status').notNull().default('queued'),
+  priority: integer('priority').notNull().default(0),
+  attemptCount: integer('attempt_count').notNull().default(0),
+  maxAttempts: integer('max_attempts').notNull().default(3),
+  availableAt: timestamp('available_at', { withTimezone: true }).notNull().defaultNow(),
+  leaseOwner: text('lease_owner'),
+  leaseExpiresAt: timestamp('lease_expires_at', { withTimezone: true }),
+  heartbeatAt: timestamp('heartbeat_at', { withTimezone: true }),
+  stopEpoch: bigint('stop_epoch', { mode: 'number' }).notNull(),
+  resultJson: jsonb('result_json'),
+  verificationJson: jsonb('verification_json'),
+  lastError: text('last_error'),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+  completedAt: timestamp('completed_at', { withTimezone: true }),
+}, (table) => ({
+  ownerExecutionUnique: uniqueIndex('jerry_task_queue_execution_unique').on(table.ownerId, table.executionId),
+  ownerQueueUnique: uniqueIndex('jerry_task_queue_owner_queue_unique').on(table.ownerId, table.queueId),
+  ownerTaskIdempotencyUnique: uniqueIndex('jerry_task_queue_idempotency_unique').on(table.ownerId, table.taskId, table.idempotencyKey),
+  claimIndex: index('jerry_task_execution_queue_claim_idx').on(table.priority.desc(), table.availableAt, table.createdAt).where(sql`status IN ('queued','retry_wait')`),
+  expiredLeaseIndex: index('jerry_task_execution_queue_expired_lease_idx').on(table.leaseExpiresAt).where(sql`status = 'claimed'`),
+  executionKindCheck: check('jerry_task_queue_execution_kind_check', sql`execution_kind = 'workspace_audit'`),
+  requestHashCheck: check('jerry_task_queue_request_hash_check', sql`request_hash ~ '^[a-f0-9]{64}$'`),
+  statusCheck: check('jerry_task_queue_status_check', sql`status IN ('queued','claimed','retry_wait','completed','failed','blocked','cancelled')`),
+  priorityCheck: check('jerry_task_queue_priority_check', sql`priority BETWEEN -100 AND 100`),
+  attemptsCheck: check('jerry_task_queue_attempts_check', sql`attempt_count >= 0 AND max_attempts BETWEEN 1 AND 10`),
+  stopEpochCheck: check('jerry_task_queue_stop_epoch_check', sql`stop_epoch > 0`),
+  resultJsonCheck: check('jerry_task_queue_result_json_check', sql`result_json IS NULL OR jsonb_typeof(result_json) = 'object'`),
+  verificationJsonCheck: check('jerry_task_queue_verification_json_check', sql`verification_json IS NULL OR jsonb_typeof(verification_json) = 'object'`),
+  leaseConsistencyCheck: check('jerry_task_queue_lease_consistency', sql`(status = 'claimed' AND lease_owner IS NOT NULL AND lease_expires_at IS NOT NULL AND heartbeat_at IS NOT NULL) OR (status <> 'claimed' AND lease_owner IS NULL AND lease_expires_at IS NULL AND heartbeat_at IS NULL)`),
+  completionConsistencyCheck: check('jerry_task_queue_completion_consistency', sql`(status = 'completed' AND completed_at IS NOT NULL AND result_json IS NOT NULL AND verification_json IS NOT NULL) OR (status <> 'completed' AND completed_at IS NULL)`),
+  executionForeignKey: foreignKey({
+    name: 'jerry_task_queue_execution_id_fk',
+    columns: [table.executionId],
+    foreignColumns: [taskExecutions.executionId],
+  }),
+}));
+
+export const jerryTaskExecutionQueueEvents = pgTable('jerry_task_execution_queue_events', {
+  eventId: bigserial('event_id', { mode: 'number' }).primaryKey(),
+  ownerId: integer('owner_id').notNull().references(() => users.id),
+  queueId: text('queue_id').notNull(),
+  executionId: text('execution_id').notNull(),
+  actorId: text('actor_id').notNull(),
+  eventType: text('event_type').notNull(),
+  detailsJson: jsonb('details_json').notNull().default({}),
+  createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+}, (table) => ({
+  ownerQueueIndex: index('jerry_task_execution_queue_events_owner_idx').on(table.ownerId, table.queueId, table.eventId),
+  eventTypeCheck: check('jerry_task_queue_event_type_check',sql`event_type IN ('enqueued','claimed','heartbeat','lease_reclaimed','retry_scheduled','blocked','failed','verified','completed','cancelled')`),
+  detailsJsonCheck: check('jerry_task_queue_event_details_json_check',sql`jsonb_typeof(details_json) = 'object'`),
+  actorCheck: check('jerry_task_queue_event_actor_nonempty',sql`length(btrim(actor_id)) > 0`),
+  queueIdForeignKey: foreignKey({
+    name: 'jerry_task_queue_events_queue_id_fk',
+    columns: [table.queueId],
+    foreignColumns: [jerryTaskExecutionQueue.queueId],
+  }),
+  executionIdForeignKey: foreignKey({
+    name: 'jerry_task_queue_events_execution_id_fk',
+    columns: [table.executionId],
+    foreignColumns: [taskExecutions.executionId],
+  }),
+}));
 
 export const taskApprovalEvents = pgTable('task_approval_events', {
   id: serial('id').primaryKey(),

@@ -11,6 +11,7 @@ import { auditGscSeoPage, type GscSeoPageSnapshot } from '../lib/gscSeoAuditEngi
 import { buildGscSocialContentPlan, type GscSocialContentRequest } from '../lib/gscSocialContentEngine.ts';
 import type { GscCompetitorOfferObservation } from '../lib/gscCompetitorIntelligence.ts';
 import { PostgresGscSeoCrawlApprovalStore } from '../db/gscSeoCrawlApprovalRepository.ts';
+import { PostgresGscSeoProspectRefreshQueue } from '../db/gscSeoProspectRefreshQueueRepository.ts';
 import { validateGscSeoCrawlTarget } from '../lib/gscSeoAuditEngine.ts';
 import { validateGscCountryEvidence, type GscCountryEvidenceEnvelope } from '../lib/gscCustomerCountryEvidence.ts';
 import { PostgresGscCommerceOrderRepository } from '../db/gscCommerceOrderRepository.ts';
@@ -560,6 +561,55 @@ export function createGscCompetitorRouter(dependencies: GscCompetitorRouterDepen
       });
     } catch {
       response.status(400).json({ error: 'Crawl approval failed validation or could not be stored.' });
+    }
+  });
+
+  // Queue one exact-URL, owner-approved public research refresh. This persists intent only;
+  // a separately enabled worker must claim and execute it. It never sends outreach or spends.
+  router.post('/seo/prospect-refresh-jobs', async (request: Request, response: Response): Promise<void> => {
+    const ownerUid = authenticatedOwnerUid(request);
+    const configuredOwnerUid = dependencies.configuredOwnerUid?.trim();
+    if (!ownerUid) { response.status(401).json({ error: 'Authenticated owner identity is required.' }); return; }
+    if (!configuredOwnerUid) { response.status(503).json({ error: 'Jerry owner identity is not configured.' }); return; }
+    if (ownerUid !== configuredOwnerUid) { response.status(403).json({ error: 'Only the configured Jerry owner may queue prospect research.' }); return; }
+    if (Buffer.byteLength(customerEmailHmacSecret, 'utf8') < 32) {
+      response.status(503).json({ error: 'Prospect identity protection is not configured.' }); return;
+    }
+    const body = request.body as { prospectId?: unknown; approvalId?: unknown; url?: unknown; maxAttempts?: unknown } | null;
+    const idempotencyKey = request.header('Idempotency-Key') ?? '';
+    if (!body || typeof body.prospectId !== 'string' || typeof body.approvalId !== 'string' ||
+        typeof body.url !== 'string' || !idempotencyKey.trim() ||
+        (body.maxAttempts !== undefined && (!Number.isInteger(body.maxAttempts) || (body.maxAttempts as number) < 1 || (body.maxAttempts as number) > 5))) {
+      response.status(400).json({ error: 'Provide prospectId, approvalId, canonical HTTPS url, Idempotency-Key and optional maxAttempts from 1 to 5.' }); return;
+    }
+    try {
+      const target = validateGscSeoCrawlTarget(body.url);
+      if (target.href !== body.url || target.hash) throw new Error('The refresh URL must be canonical HTTPS without a fragment.');
+      const approval = await dependencies.pool.query<{ approval_id: string }>(
+        `SELECT approval_id FROM jerry_gsc_seo_crawl_approvals
+          WHERE owner_uid=$1 AND approved_by_uid=$1 AND approval_id=$2 AND canonical_url=$3
+            AND status='active' AND approved_at<=now() AND expires_at>now()
+            AND requests_used<max_requests`,
+        [ownerUid, body.approvalId, target.href]
+      );
+      if (approval.rows.length !== 1) {
+        response.status(409).json({ error: 'An active, unexpired owner approval with remaining quota must match this exact URL before queueing.' }); return;
+      }
+      const prospect = await new PostgresGscProspectRepository(dependencies.pool, ownerUid, customerEmailHmacSecret).get(body.prospectId);
+      if (!prospect) { response.status(404).json({ error: 'Prospect was not found in the configured owner account.' }); return; }
+      if (prospect.stage !== 'researched' || prospect.suppressed || prospect.sourceType !== 'public_web' || prospect.sourceReference !== target.href) {
+        response.status(409).json({ error: 'Only an unsuppressed researched prospect with an exact matching public source URL can be queued.' }); return;
+      }
+      const queued = await new PostgresGscSeoProspectRefreshQueue(dependencies.pool, ownerUid).enqueue({
+        prospectId: prospect.id, approvalId: body.approvalId, canonicalUrl: target.href,
+        idempotencyKey, ...(body.maxAttempts === undefined ? {} : { maxAttempts: body.maxAttempts as number }),
+      });
+      response.status(queued.created ? 202 : 200).json({
+        job: queued, queued: true, executionStarted: false, outreachAuthorized: false, spendingAuthorized: false,
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Prospect refresh could not be queued.';
+      response.status(/IDEMPOTENCY_CONFLICT/.test(message) ? 409 : 400).json({ error: message });
     }
   });
 

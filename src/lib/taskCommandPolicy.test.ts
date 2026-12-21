@@ -51,3 +51,27 @@ test('task parser rejects invalid category, malformed money and short idempotenc
   assert.equal(parseCreateTaskInput({ ...valid, expectedRevenueUsd: Infinity }).ok, false);
   assert.equal(parseCreateTaskInput({ ...valid, idempotencyKey: 'short' }).ok, false);
 });
+
+test('only an explicitly requested zero-spend operations workspace audit becomes background eligible', () => {
+  const parsed = parseCreateTaskInput({
+    ...valid, category: 'operations', executionKind: 'workspace_audit',
+  });
+  assert.equal(parsed.ok,true);
+  if(parsed.ok) {
+    const task=buildQueuedTask(parsed.value,'task-audit');
+    assert.equal(task.executionKind,'workspace_audit');
+    assert.equal(task.title,'Workspace integrity audit');
+    assert.match(task.description,/Read-only audit/);
+    assert.equal(task.backgroundEligible,true);
+    assert.equal(task.requiresApproval,false);
+  }
+  assert.equal(parseCreateTaskInput({
+    ...valid,category:'operations',executionKind:'workspace_audit',financialImpactUsd:1,
+  }).ok,false);
+  assert.equal(parseCreateTaskInput({
+    ...valid,category:'research',executionKind:'workspace_audit',
+  }).ok,false);
+  assert.equal(parseCreateTaskInput({
+    ...valid,category:'operations',executionKind:'unknown_worker',
+  }).ok,false);
+});
