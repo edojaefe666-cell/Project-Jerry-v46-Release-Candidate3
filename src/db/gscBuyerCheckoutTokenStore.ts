@@ -19,6 +19,8 @@ export interface GscBuyerCheckoutClaim {
   ownerUid: string;
   orderId: string;
   offerId: string;
+  title: string;
+  termsText: string;
   amountMinorUnits: string;
   currency: 'USD' | 'NGN';
   termsVersion: string;
@@ -65,11 +67,12 @@ export class PostgresGscBuyerCheckoutTokenStore {
       await client.query('BEGIN');
       const order = await client.query<{
         status: string; ownerApprovalRef: string | null; offerStatus: string; offerOwnerApprovalRef: string | null;
+        title: string; termsText: string | null;
         amountMinorUnits: string; currency: 'USD' | 'NGN'; termsVersion: string;
         offerAmountMinorUnits: string; offerCurrency: 'USD' | 'NGN'; offerTermsVersion: string;
       }>(
         `SELECT o.status,o.owner_approval_ref AS "ownerApprovalRef",f.status AS "offerStatus",
-                f.owner_approval_ref AS "offerOwnerApprovalRef",
+                f.owner_approval_ref AS "offerOwnerApprovalRef",f.title,f.terms_text AS "termsText",
                 o.amount_minor_units::text AS "amountMinorUnits",o.currency,o.terms_version AS "termsVersion",
                 f.amount_minor_units::text AS "offerAmountMinorUnits",f.currency AS "offerCurrency",
                 f.terms_version AS "offerTermsVersion"
@@ -81,7 +84,8 @@ export class PostgresGscBuyerCheckoutTokenStore {
       );
       const row = order.rows[0];
       if (!row || row.status !== 'proposal_approved' || !row.ownerApprovalRef || row.offerStatus !== 'approved' ||
-          !row.offerOwnerApprovalRef || row.amountMinorUnits !== row.offerAmountMinorUnits ||
+          !row.offerOwnerApprovalRef || !row.termsText || row.termsText.trim().length < 20 ||
+          row.amountMinorUnits !== row.offerAmountMinorUnits ||
           row.currency !== row.offerCurrency || row.termsVersion !== row.offerTermsVersion) {
         throw new Error('Only an owner-approved order for a currently approved offer can receive a buyer checkout link.');
       }
@@ -181,7 +185,7 @@ export class PostgresGscBuyerCheckoutTokenStore {
       if (row.tokenStatus === 'checkout_ready' && row.orderStatus === 'awaiting_payment' && row.paymentOrderId) {
         await client.query('COMMIT');
         return { kind: 'existing', tokenDigest, ownerUid: row.ownerUid, orderId: row.orderId, offerId: row.offerId,
-          amountMinorUnits: row.amountMinorUnits, currency: row.currency, termsVersion: row.termsVersion,
+          amountMinorUnits: row.amountMinorUnits, currency: row.currency, termsVersion: row.termsVersion, title: row.title, termsText: row.termsText,
           customerEmailHmac: row.customerEmailHmac, ownerApprovalRef: row.ownerApprovalRef, verifiedCountry: '', paymentOrderId: row.paymentOrderId };
       }
       if (row.orderStatus !== 'proposal_approved' || row.tokenStatus !== 'issued') {
@@ -217,7 +221,7 @@ export class PostgresGscBuyerCheckoutTokenStore {
       );
       await client.query('COMMIT');
       return { kind: 'initialize', tokenDigest, ownerUid: row.ownerUid, orderId: row.orderId, offerId: row.offerId,
-        amountMinorUnits: row.amountMinorUnits, currency: row.currency, termsVersion: row.termsVersion,
+        amountMinorUnits: row.amountMinorUnits, currency: row.currency, termsVersion: row.termsVersion, title: row.title, termsText: row.termsText,
         customerEmailHmac: row.customerEmailHmac, ownerApprovalRef: row.ownerApprovalRef,
         verifiedCountry: verifiedCountries[0], paymentOrderId: null };
     } catch (error) {
