@@ -36,6 +36,8 @@ import {
   suppressGscCommerceProspect,
   type GscCommerceProspect,
   type GscProspectStage,
+  type GscProspectSource,
+  type GscProspectPermission,
 } from '../lib/gscCommerceProspectsClient';
 import {
   BarChart,
@@ -133,7 +135,7 @@ export function BusinessLab({
   const [deliverableReference, setDeliverableReference] = useState('');
   const [commerceProspects, setCommerceProspects] = useState<GscCommerceProspect[]>([]);
   const [prospectDraft, setProspectDraft] = useState({
-    sourceType: 'public_web' as const,
+    sourceType: 'public_web' as GscProspectSource,
     sourceReference: '',
     sourceObservedAt: new Date().toISOString(),
     evidenceSummary: '',
@@ -142,7 +144,7 @@ export function BusinessLab({
     customerSegment: '',
     buyerProblem: '',
     contactEmail: '',
-    contactPermissionStatus: 'unknown' as const,
+    contactPermissionStatus: 'unknown' as GscProspectPermission,
     contactPermissionEvidenceRef: '',
     contactPermissionRecordedAt: '',
     nextAction: '',
@@ -224,7 +226,7 @@ export function BusinessLab({
         ...(prospectDraft.contactEmail.trim() ? { contactEmail: prospectDraft.contactEmail.trim() } : {}),
         ...(prospectDraft.contactPermissionStatus === 'opted_in' ? {
           contactPermissionEvidenceRef: prospectDraft.contactPermissionEvidenceRef.trim(),
-          contactPermissionRecordedAt: prospectDraft.contactPermissionRecordedAt,
+          contactPermissionRecordedAt: new Date(prospectDraft.contactPermissionRecordedAt).toISOString(),
         } : {}),
         ...(prospectDraft.nextAction.trim() ? { nextAction: prospectDraft.nextAction.trim() } : {}),
       });
@@ -1507,7 +1509,7 @@ export function BusinessLab({
             </div>
             <form onSubmit={handleCreateProspect} className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3 border-y border-slate-200 py-4">
               <label className="text-xs text-slate-600">Evidence source
-                <select value={prospectDraft.sourceType} onChange={e => setProspectDraft(v => ({ ...v, sourceType: e.target.value as typeof v.sourceType }))} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm">
+                <select value={prospectDraft.sourceType} onChange={e => setProspectDraft(v => ({ ...v, sourceType: e.target.value as GscProspectSource }))} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm">
                   <option value="public_web">Public web research</option><option value="inbound">Inbound enquiry</option><option value="referral">Referral</option><option value="interview">Customer interview</option><option value="partner">Partner</option><option value="community">Community</option>
                 </select>
               </label>
@@ -1536,7 +1538,7 @@ export function BusinessLab({
                 <input type="email" value={prospectDraft.contactEmail} onChange={e => setProspectDraft(v => ({ ...v, contactEmail: e.target.value }))} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm" />
               </label>
               <label className="text-xs text-slate-600">Contact permission
-                <select value={prospectDraft.contactPermissionStatus} onChange={e => setProspectDraft(v => ({ ...v, contactPermissionStatus: e.target.value as typeof v.contactPermissionStatus }))} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm">
+                <select value={prospectDraft.contactPermissionStatus} onChange={e => setProspectDraft(v => ({ ...v, contactPermissionStatus: e.target.value as GscProspectPermission }))} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm">
                   <option value="unknown">Unknown — no outreach permission</option><option value="public_business_contact">Public business contact — verify lawful basis separately</option><option value="opted_in">Explicit opt-in with evidence</option><option value="opted_out">Opted out — suppress</option>
                 </select>
               </label>
@@ -1544,8 +1546,8 @@ export function BusinessLab({
                 <label className="text-xs text-slate-600">Opt-in evidence reference
                   <input required value={prospectDraft.contactPermissionEvidenceRef} onChange={e => setProspectDraft(v => ({ ...v, contactPermissionEvidenceRef: e.target.value }))} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm" />
                 </label>
-                <label className="text-xs text-slate-600">Opt-in recorded at (UTC)
-                  <input required type="datetime-local" value={prospectDraft.contactPermissionRecordedAt} onChange={e => setProspectDraft(v => ({ ...v, contactPermissionRecordedAt: e.target.value ? new Date(e.target.value).toISOString() : '' }))} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm" />
+                <label className="text-xs text-slate-600">Opt-in recorded at (local time; converted to UTC)
+                  <input required type="datetime-local" value={prospectDraft.contactPermissionRecordedAt} onChange={e => setProspectDraft(v => ({ ...v, contactPermissionRecordedAt: e.target.value }))} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm" />
                 </label>
               </>}
               <div className="md:col-span-2 xl:col-span-3 flex justify-end">
