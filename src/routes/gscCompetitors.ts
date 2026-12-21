@@ -20,6 +20,7 @@ import { prepareOwnerSubmittedSponsorshipDraft } from '../lib/sponsorshipReviewP
 import { verifySponsorshipOfficialSource } from '../lib/sponsorshipOfficialSourceVerification.ts';
 import { pinnedHttpsSourceTransport } from '../lib/primarySourceFetch.ts';
 import { prepareSponsorshipClaimReview, type SponsorshipClaimDecision } from '../lib/sponsorshipClaimReview.ts';
+import { evaluateSponsorshipProposalEvidenceGate } from '../lib/sponsorshipProposalEvidenceGate.ts';
 
 export interface GscCompetitorRouterDependencies {
   /** Reuse the application's PostgreSQL pool; do not create a second pool per request. */
@@ -807,6 +808,20 @@ export function createGscCompetitorRouter(dependencies: GscCompetitorRouterDepen
       response.status(400).json({ error: error instanceof Error ? error.message : 'Proposal draft is invalid.' }); return;
     }
     try {
+      const history = await listSponsorshipReviewHistory(uid, request.params.opportunityId);
+      const claimGate = evaluateSponsorshipProposalEvidenceGate(history, uid);
+      if (!claimGate.ready || !claimGate.snapshot) {
+        response.status(409).json({
+          error: 'Proposal saving is blocked until every required claim in the latest official-source capture has a valid owner confirmation.',
+          blockers: claimGate.blockers,
+          submissionAuthorized: false,
+        });
+        return;
+      }
+      draft.evidence = {
+        ...draft.evidence,
+        claimReviewGate: claimGate.snapshot,
+      };
       const version = await createSponsorshipProposalVersion({
         uid, opportunityId: request.params.opportunityId, ...draft,
       });
@@ -857,7 +872,7 @@ export function createGscCompetitorRouter(dependencies: GscCompetitorRouterDepen
     if (!body || typeof body.eventType !== 'string' || !allowed.includes(body.eventType) ||
         (body.proposalVersion !== undefined && body.proposalVersion !== null && (!Number.isInteger(body.proposalVersion) || (body.proposalVersion as number) < 1)) ||
         (body.evidenceReference !== undefined && body.evidenceReference !== null && typeof body.evidenceReference !== 'string') ||
-        (body.details !== undefined && (!body.details || Array.isArray(body.details) || typeof body.details !== 'object' || JSON.stringify(body.details).length > 20_000))) {
+        (body.details !== undefined && (!body.details || Array.isArray(body.details) || typeof body.details !== 'object' || JSON.stringify(body.details).length > 20_000 || Object.prototype.hasOwnProperty.call(body.details, 'claimReview')))) {
       response.status(400).json({ error: 'Only manual eligibility review and owner decision events may be recorded here; source and fit events are server-generated.' }); return;
     }
     try {
