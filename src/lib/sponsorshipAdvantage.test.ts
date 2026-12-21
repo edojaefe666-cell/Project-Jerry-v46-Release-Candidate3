@@ -14,6 +14,8 @@ test('turns Jerry capabilities into sponsor-specific, measurable value exchanges
   assert.ok(brief.defensiblePositioning.some((item) => /prospect research and qualification/.test(item)));
   assert.ok(brief.sponsorValueExchanges.some((item) => /time-bounded pilot/.test(item)));
   assert.ok(brief.sponsorValueExchanges.some((item) => /milestone report/.test(item)));
+  assert.ok(brief.sponsorshipModelPatterns.some((item) => /Open-source and developer ecosystem/.test(item)));
+  assert.ok(brief.sponsorshipModelPatterns.some((item) => /Corporate accelerators and innovation pilots/.test(item)));
   assert.ok(brief.sponsorFitCriteria.some((item) => /early-stage or pre-revenue/.test(item)));
 });
 
