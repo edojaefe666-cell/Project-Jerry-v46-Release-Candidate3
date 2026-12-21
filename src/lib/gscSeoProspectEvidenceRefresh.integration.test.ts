@@ -34,7 +34,7 @@ function setup(sourceReference = 'https://example.com/pricing') {
       async request() {
         return {
           statusCode: 200,
-          headers: { 'content-type': 'text/html', 'content-length': '76' },
+          headers: { 'content-type': 'text/html', 'content-length': '64' },
           body: new TextEncoder().encode('<html><h1>Pricing</h1><p>Plans and support for teams.</p></html>')
         };
       }
