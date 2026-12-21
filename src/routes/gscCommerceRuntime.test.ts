@@ -11,7 +11,7 @@ import { createGscUnsubscribeToken } from '../lib/gscUnsubscribeToken.ts';
 class FakePool {
   readonly queries: Array<{ sql: string; values: unknown[] }> = [];
   nextRows: Record<string, unknown>[] = [];
-  issueOrderRows: Record<string, unknown>[] = [{ status: 'proposal_approved', ownerApprovalRef: 'approval-1', offerStatus: 'approved' }];
+  issueOrderRows: Record<string, unknown>[] = [{ status: 'proposal_approved', ownerApprovalRef: 'approval-1', offerStatus: 'approved', offerOwnerApprovalRef: 'offer-approval-1', amountMinorUnits: '2500', currency: 'USD', termsVersion: 'v1', offerAmountMinorUnits: '2500', offerCurrency: 'USD', offerTermsVersion: 'v1' }];
   priorTokenRows: Record<string, unknown>[] = [];
   claimRows: Record<string, unknown>[] = [];
   countryRows: Record<string, unknown>[] = [{ countryCode: 'US', source: 'verified_provider_profile', verifiedAt: '2026-12-20T12:00:00.000Z' }];
