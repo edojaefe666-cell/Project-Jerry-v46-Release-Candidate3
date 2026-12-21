@@ -42,7 +42,7 @@ test('does not count an unsupported funds-received event as settled cash or reve
   assert.equal(result.settledReceiptCount, 0);
   assert.deepEqual(result.settledCashByCurrency, {});
   assert.deepEqual(result.postedRevenueMinorUnits, {});
-  assert.ok(result.blockers.some(item => item.includes('excluded from cash revenue')));
+  assert.ok(result.blockers.some(item => item.includes('excluded from reconciled cash totals')));
 });
 
 test('counts only posted, settled and reconciled financial ledger evidence', () => {
