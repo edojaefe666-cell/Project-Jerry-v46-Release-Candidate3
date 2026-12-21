@@ -115,6 +115,8 @@ test('rejects a wrong customer identity, expired token and unsafe token replay s
     ownerUid: 'owner-1', orderId: 'order-1', tokenStatus: 'issued', expiresAt: '2026-12-30T12:00:00Z',
     paymentOrderId: null, orderStatus: 'proposal_approved', offerId: 'offer-1', amountMinorUnits: '2500',
     currency: 'USD', termsVersion: 'v1', ownerApprovalRef: 'approval', offerStatus: 'approved', customerEmailHmac: hmac,
+    eligibleCountries: ['US'], offerAmountMinorUnits: '2500', offerCurrency: 'USD',
+    offerTermsVersion: 'v1', offerOwnerApprovalRef: 'offer-approval-1',
   }];
   await assert.rejects(store(wrong).claim({ token: 'A'.repeat(43), expectedOwnerUid: 'owner-1', customerEmailHmac: 'c'.repeat(64), customerEmailSha256: 'b'.repeat(64), acceptedTermsVersion: 'v1' }), /identity does not match/i);
   assert.equal(wrong.queries.some(query => query.sql.includes("SET status='initializing'")), false);
