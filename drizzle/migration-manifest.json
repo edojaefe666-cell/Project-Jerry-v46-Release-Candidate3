@@ -343,5 +343,11 @@
       "filename": "0074_sponsorship_receipt_journal_links.sql",
       "sha256": "ff7e224654abfa83af3ea6f937c8678a763fd076c8ec9d56622f2d9db46d2942",
       "provenance": "repository_snapshot"
-    }  ]
+    },
+    {
+      "filename": "0075_sponsorship_revenue_recognition_reviews.sql",
+      "sha256": "8994473fabe1973d4cfb61e49184bd0c37d64d246809710c8038482358b8abb9",
+      "provenance": "repository_snapshot"
+    }
+  ]
 }
