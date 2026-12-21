@@ -132,3 +132,20 @@ export async function listSponsorshipProposalVersions(uid: string, opportunityId
   );
   return result.rows;
 }
+
+export async function listSponsorshipOpportunities(uid: string): Promise<Array<Record<string, unknown>>> {
+  if (!uid.trim()) throw new Error('Authenticated owner is required.');
+  const result = await createPool().query(
+    `SELECT o.id::text,o.sponsor_name,o.program_name,o.source_url,o.geography,
+            o.deadline_at,o.eligibility_status,o.status,o.amount_minor_units::text,
+            o.currency,o.created_at
+       FROM sponsorship_opportunities o
+       JOIN users u ON u.id=o.user_id
+      WHERE u.uid=$1
+      ORDER BY CASE WHEN o.deadline_at IS NULL THEN 1 ELSE 0 END,
+               o.deadline_at ASC,o.created_at DESC
+      LIMIT 200`,
+    [uid.trim()],
+  );
+  return result.rows;
+}
