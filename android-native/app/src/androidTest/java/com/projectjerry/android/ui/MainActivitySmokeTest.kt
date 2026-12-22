@@ -254,26 +254,17 @@ class MainActivitySmokeTest {
 
             // Recreate while the first confirmation dialog is still pending.
             // MainActivity.onDestroy must drain its cancellation registry safely.
-            scenario.recreate()
+            // Recreate the target Activity directly. ActivityScenario.recreate()
+            // starts an AndroidX EmptyActivity host on API 35; that host can reclaim
+            // the foreground immediately after a launcher relaunch and pause Jerry
+            // before the dialog is shown. Calling Activity.recreate() exercises the
+            // same onDestroy/onCreate lifecycle without introducing a second task.
+            scenario.onActivity { activity -> activity.recreate() }
             assertTrue("Jerry's recreated WebView must expose the trusted native bridge", awaitBridge(scenario))
-            // API 35's ActivityScenario recreation helper can temporarily leave its
-            // EmptyActivity in front of the target. Reassert RESUMED before sending
-            // the second request so the owner confirmation is shown by a foreground
-            // Activity rather than being silently queued behind the test host.
-            scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
 
-            // ActivityScenario can report RESUMED while its instrumentation host
-            // still owns the foreground task on API 35. Bring Jerry's existing
-            // singleTop Activity task back to the foreground before exercising
-            // the native confirmation window.
             val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
-            // Android 15 blocks this background ActivityScenario host from
-            // directly starting Jerry with am start. Use a launcher-style user
-            // launch so the app receives legitimate foreground ownership.
-            device.pressHome()
-            device.executeShellCommand("monkey -p com.projectjerry.android 1")
             assertTrue(
-                "Jerry's Activity task must return to the foreground after recreation",
+                "Jerry must remain the foreground package after direct Activity recreation",
                 device.wait(Until.hasObject(By.pkg("com.projectjerry.android")), 10_000L)
             )
             assertEquals("Jerry must own the foreground package before the request", "com.projectjerry.android", device.currentPackageName)
