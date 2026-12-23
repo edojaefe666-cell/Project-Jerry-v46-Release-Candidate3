@@ -35,16 +35,15 @@ jobs:
   android:
     strategy:
       fail-fast: false
-      # Keep the proven API 29 TCG job on Linux. Run API 35 on a current Intel macOS
-      # hosted runner so the x86_64 emulator can use hardware virtualization
-      # rather than timing out Android system services under Linux TCG.
+      # Run API 35 on GitHub-hosted Ubuntu with KVM enabled. Hosted Linux
+      # runners support hardware-accelerated Android virtualization.
       max-parallel: 1
       # This focused fix workflow runs only API 35. The API 29 build artifact
       # from the earlier verified build is retained and does not need rerunning.
       matrix:
         include:
           - api-level: 35
-            os: macos-15-intel
+            os: ubuntu-24.04
             arch: x86_64
     runs-on: ${{ matrix.os }}
     timeout-minutes: 75
@@ -52,10 +51,14 @@ jobs:
       - name: Check out source
         uses: actions/checkout@v4
 
-      # macOS ships shasum but not GNU timeout; coreutils supplies gtimeout.
-      - name: Install GNU core utilities on macOS
-        if: runner.os == 'macOS'
-        run: brew install coreutils
+      # Enable KVM for hardware-accelerated Android virtualization on Linux.
+      - name: Enable KVM group permissions
+        if: runner.os == 'Linux'
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          ls -l /dev/kvm
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
@@ -161,20 +164,14 @@ jobs:
       - name: Smoke test Jerry on Android API ${{ matrix.api-level }}
         timeout-minutes: 55
         uses: reactivecircus/android-emulator-runner@v2
-        # GitHub's ubuntu-22.04 hosted VM has no KVM accelerator. The
-        # emulator action therefore adds -accel off; current emulator builds
-        # require explicit TCG opt-in for software CPU emulation.
-        env:
-          # Only the Linux API 29 runner lacks hardware virtualization.
-          ANDROID_I_WANT_MY_TCG: ${{ matrix.os == 'ubuntu-22.04' && 'yes' || '' }}
+        # Linux API 35 uses KVM; do not force slow TCG software CPU emulation.
         with:
           api-level: ${{ matrix.api-level }}
           arch: ${{ matrix.arch }}
           # API 35 uses the lean AOSP image.
           target: default
           profile: pixel_2
-          # API 35 runs with hardware virtualization on the supported Intel macOS runner;
-          # retain four guest cores instead of the slower Linux TCG configuration.
+          # Use software graphics rendering while KVM accelerates guest CPU execution.
           emulator-options: >-
             -no-window -gpu software -feature -Vulkan -no-snapshot -noaudio -no-boot-anim
             -camera-back none -memory 4096 -cores 4 -wipe-data
