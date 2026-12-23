@@ -176,7 +176,7 @@ jobs:
           # API 35 runs with hardware virtualization on the supported Intel macOS runner;
           # retain four guest cores instead of the slower Linux TCG configuration.
           emulator-options: >-
-            -no-window -gpu software -no-snapshot -noaudio -no-boot-anim
+            -no-window -gpu software -feature -Vulkan -no-snapshot -noaudio -no-boot-anim
             -camera-back none -memory 4096 -cores 4 -wipe-data
           emulator-boot-timeout: 900
           disable-animations: true
