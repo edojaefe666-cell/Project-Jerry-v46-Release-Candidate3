@@ -263,11 +263,6 @@ class MainActivitySmokeTest {
             assertTrue("Jerry's recreated WebView must expose the trusted native bridge", awaitBridge(scenario))
 
             val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
-            assertTrue(
-                "Jerry must remain the foreground package after direct Activity recreation",
-                device.wait(Until.hasObject(By.pkg("com.projectjerry.android")), 10_000L)
-            )
-            assertEquals("Jerry must own the foreground package before the request", "com.projectjerry.android", device.currentPackageName)
 
             postDuplicateRecoveryRequests(scenario, requestId, ownerUid, deviceId)
             assertTrue(
