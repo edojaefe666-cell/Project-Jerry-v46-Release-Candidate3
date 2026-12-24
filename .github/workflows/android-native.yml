@@ -35,13 +35,14 @@ jobs:
   android:
     strategy:
       fail-fast: false
-      # Run API 35 on GitHub-hosted Ubuntu with KVM enabled. Hosted Linux
-      # runners support hardware-accelerated Android virtualization.
+      # Verify both supported Android API levels on their stable hosted runners.
+      # API 29 uses TCG on Ubuntu 22.04; API 35 uses KVM on Ubuntu 24.04.
       max-parallel: 1
-      # This focused fix workflow runs only API 35. The API 29 build artifact
-      # from the earlier verified build is retained and does not need rerunning.
       matrix:
         include:
+          - api-level: 29
+            os: ubuntu-22.04
+            arch: x86_64
           - api-level: 35
             os: ubuntu-24.04
             arch: x86_64
@@ -53,7 +54,7 @@ jobs:
 
       # Enable KVM for hardware-accelerated Android virtualization on Linux.
       - name: Enable KVM group permissions
-        if: runner.os == 'Linux'
+        if: matrix.api-level == 35 && runner.os == 'Linux'
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
@@ -164,16 +165,17 @@ jobs:
       - name: Smoke test Jerry on Android API ${{ matrix.api-level }}
         timeout-minutes: 55
         uses: reactivecircus/android-emulator-runner@v2
-        # Linux API 35 uses KVM; do not force slow TCG software CPU emulation.
+        # API 29 needs explicit TCG opt-in; API 35 uses hardware-accelerated KVM.
+        env:
+          ANDROID_I_WANT_MY_TCG: ${{ matrix.api-level == 29 && 'yes' || '' }}
         with:
           api-level: ${{ matrix.api-level }}
           arch: ${{ matrix.arch }}
-          # API 35 uses the lean AOSP image.
-          target: default
+          target: ${{ matrix.api-level == 35 && 'default' || 'google_apis' }}
           profile: pixel_2
-          # Use software graphics rendering while KVM accelerates guest CPU execution.
+          # Use the proven API 29 SwiftShader path and the API 35 Vulkan-disabled software renderer.
           emulator-options: >-
-            -no-window -gpu software -feature -Vulkan -no-snapshot -noaudio -no-boot-anim
+            -no-window ${{ matrix.api-level == 35 && '-gpu software -feature -Vulkan' || '-gpu swiftshader_indirect' }} -no-snapshot -noaudio -no-boot-anim
             -camera-back none -memory 4096 -cores 4 -wipe-data
           emulator-boot-timeout: 900
           disable-animations: true
