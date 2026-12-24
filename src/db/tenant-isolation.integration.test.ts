@@ -307,7 +307,21 @@ test('PostgreSQL tenant isolation: workspace, approvals, idempotency, tasks, led
     await new Promise((resolve) => setTimeout(resolve, 10));
     const recoveryA = await recoverStaleTaskExecutions(userA.uid, userA.email, 0);
     const afterB = await getWorkspaceForUser(userB.uid, userB.email);
-    assert.ok(recoveryA.recoveredCount >= 1);
+    assert.equal(recoveryA.recoveredCount, 0,
+      'Legacy recovery must leave durable-queue executions to the queue lease recovery path.');
+    const executionStateA = await pool.query(
+      `SELECT e.status AS execution_status, q.status AS queue_status
+         FROM task_executions e
+         JOIN jerry_task_execution_queue q
+           ON q.owner_id = e.user_id AND q.execution_id = e.execution_id
+        WHERE e.execution_id = $1`,
+      [executionA.executionId],
+    );
+    assert.deepEqual(
+      [executionStateA.rows[0]?.execution_status, executionStateA.rows[0]?.queue_status],
+      ['running', 'queued'],
+      'Legacy recovery must not interrupt a queue-managed execution or desynchronize its queue row.',
+    );
     assert.equal(afterB?.tasks.find((item) => item.id === auditTaskId)?.status, 'running',
       'User A recovery must not change User B audit task state.');
   } finally {
