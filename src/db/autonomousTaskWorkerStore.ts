@@ -10,6 +10,7 @@ import {
   failDurableTaskQueueItem,
   failExpiredDurableTaskQueueItem,
   lockExpiredDurableTaskQueueItems,
+  lockDurableTaskQueueFailureState,
   lockDurableTaskQueueLease,
   renewDurableTaskQueueLease,
   scheduleDurableTaskQueueRetry,
@@ -296,10 +297,7 @@ export async function failClaimedWorkspaceAuditTask(
   const message=(error instanceof Error?error.message:String(error)).slice(0,1000);
   await withSharedExecutionLease(async lease => transaction(async client => {
     if(lease.epoch!==item.stopEpoch) throw new Error('WORKER_STOP_EPOCH_STALE: failure transition belongs to an old STOP epoch.');
-    const found=await client.query(
-      `SELECT status,lease_owner,attempt_count,max_attempts FROM jerry_task_execution_queue
-        WHERE owner_id=$1 AND queue_id=$2 FOR UPDATE`,[item.ownerId,item.queueId]);
-    const row=found.rows[0];
+    const row=await lockDurableTaskQueueFailureState(client,item.ownerId,item.queueId);
     if(!row||row.status!=='claimed'||row.lease_owner!==item.leaseOwner) return;
     const retryScheduled=await scheduleDurableTaskQueueRetry(
       client,item,message,Number(row.attempt_count),Number(row.max_attempts),retryable,
