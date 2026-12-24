@@ -4,6 +4,7 @@ import { withSharedExecutionLease } from './executionControl.ts';
 import { executeWorkspaceAudit, verifyWorkspaceAudit } from '../lib/workspaceAuditAdapter.ts';
 import type { WorkspaceAuditResult, WorkspaceAuditVerification, GscCommercialPipelineSnapshot } from '../lib/workspaceAuditAdapter.ts';
 export type { WorkspaceAuditTaskCounts, WorkspaceAuditResult, WorkspaceAuditVerification, GscCommercialPipelineSnapshot } from '../lib/workspaceAuditAdapter.ts';
+export { executeWorkspaceAudit, verifyWorkspaceAudit } from '../lib/workspaceAuditAdapter.ts';
 
 const pool = createPool();
 const LEASE_MS = 30_000;
@@ -20,6 +21,20 @@ export interface ClaimedWorkspaceAuditTask {
   attemptCount: number;
   maxAttempts: number;
   leaseOwner: string;
+}
+
+function objectState(value: unknown): Record<string, unknown> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) {
+    throw new Error('Workspace snapshot is not a JSON object.');
+  }
+  return value as Record<string, unknown>;
+}
+
+function stringArray(value: unknown): Array<Record<string, unknown>> {
+  return Array.isArray(value)
+    ? value.filter((item): item is Record<string, unknown> =>
+        Boolean(item) && typeof item === 'object' && !Array.isArray(item))
+    : [];
 }
 
 function requiredText(value: unknown, label: string, max = 200): string {
