@@ -1,6 +1,7 @@
 import { randomUUID, createHash } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import { createPool } from './index.ts';
+import { withPgTransaction } from './transaction.ts';
 
 export type SharedHighImpactAction =
   | 'outgoing_payment' | 'bitcoin_transfer' | 'purchase' | 'subscription'
@@ -148,16 +149,7 @@ async function audit(client: PoolClient, ownerUid: string, actorUid: string, eve
 }
 async function transaction<T>(work: (client: PoolClient) => Promise<T>): Promise<T> {
   await ensureSchema();
-  const client = await pool.connect();
-  try {
-    await client.query('BEGIN');
-    const result = await work(client);
-    await client.query('COMMIT');
-    return result;
-  } catch (error) {
-    try { await client.query('ROLLBACK'); } catch { /* preserve original failure */ }
-    throw error;
-  } finally { client.release(); }
+  return withPgTransaction(() => pool.connect(), work);
 }
 
 export async function createSharedApproval(input: {

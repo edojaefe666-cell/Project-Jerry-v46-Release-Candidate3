@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import { createPool } from './index.ts';
+import { withPgTransaction } from './transaction.ts';
 import { resolveOwnerIdentity } from './ownerIdentity.ts';
 import { consumeWorkforceActivationApprovalInTransaction } from './approvalStore.ts';
 import { verifyOwnerCapabilityVerification } from './workforceRegistryStore.ts';
@@ -52,18 +53,7 @@ async function withTransaction<T>(
   work: (client: PoolClient) => Promise<T>,
   connect: () => Promise<PoolClient> = () => pool.connect(),
 ): Promise<T> {
-  const client = await connect();
-  try {
-    await client.query('BEGIN');
-    const result = await work(client);
-    await client.query('COMMIT');
-    return result;
-  } catch (error) {
-    try { await client.query('ROLLBACK'); } catch { /* preserve original failure */ }
-    throw error;
-  } finally {
-    client.release();
-  }
+  return withPgTransaction(connect, work);
 }
 
 /**
