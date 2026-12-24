@@ -337,3 +337,49 @@ export async function lockDurableTaskQueueFailureState(
   const row = result.rows[0] as DurableTaskQueueFailureState | undefined;
   return row ?? null;
 }
+
+
+/** Run shared STOP-epoch queue fencing and append its event after the kind projection. */
+export async function processStaleDurableTaskQueueItems(
+  client: PoolClient,
+  currentStopEpoch: number,
+  actorId: string,
+  projectInterruption: (row: StaleStopEpochQueueRow) => Promise<void>,
+): Promise<number> {
+  const rows = await blockStaleDurableTaskQueueItems(client, currentStopEpoch);
+  for (const row of rows) {
+    const item = {
+      ownerId: Number(row.owner_id),
+      queueId: String(row.queue_id),
+      executionId: String(row.execution_id),
+    };
+    await projectInterruption(row);
+    await appendDurableTaskQueueEvent(client, item, actorId, 'blocked', {
+      reason: 'shared_stop_epoch_changed',
+      currentStopEpoch,
+    });
+  }
+  return rows.length;
+}
+
+/** Run shared exhausted-lease recovery; only the kind-specific projection is injected. */
+export async function processExpiredDurableTaskQueueItems(
+  client: PoolClient,
+  actorId: string,
+  reason: string,
+  projectInterruption: (row: ExpiredDurableTaskQueueRow) => Promise<void>,
+): Promise<number> {
+  const rows = await lockExpiredDurableTaskQueueItems(client);
+  for (const row of rows) {
+    const item: DurableTaskQueueIdentity = {
+      ownerId: Number(row.owner_id),
+      queueId: String(row.queue_id),
+      executionId: String(row.execution_id),
+      leaseOwner: String(row.lease_owner),
+      stopEpoch: Number(row.stop_epoch),
+    };
+    await projectInterruption(row);
+    await failExpiredDurableTaskQueueItem(client, item, actorId, reason);
+  }
+  return rows.length;
+}
