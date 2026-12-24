@@ -38,6 +38,8 @@ jobs:
       - name: Check release dependency lock consistency
         run: bun run check:release-lock
       - run: bun install --frozen-lockfile
+      - name: Durable commercial worker adapter tests
+        run: node --import tsx --test src/db/gscSeoProspectRefreshQueueRepository.test.ts src/db/gscSeoProspectRefreshRuntime.test.ts src/db/gscSeoProspectRefreshWorker.test.ts src/workers/gscSeoProspectRefreshWorker.test.ts
       - name: Prepare disposable PostgreSQL schema
         env:
           SQL_HOST: 127.0.0.1
@@ -110,6 +112,8 @@ jobs:
           bun-version: 1.4.4
       - name: Install locked dependencies
         run: bun install --frozen-lockfile
+      - name: Durable commercial worker adapter tests
+        run: node --import tsx --test src/db/gscSeoProspectRefreshQueueRepository.test.ts src/db/gscSeoProspectRefreshRuntime.test.ts src/db/gscSeoProspectRefreshWorker.test.ts src/workers/gscSeoProspectRefreshWorker.test.ts
       - name: Type-check
         run: bun run lint
       - name: Build web application
