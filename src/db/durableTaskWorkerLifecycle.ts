@@ -169,8 +169,9 @@ export async function scheduleDurableTaskQueueRetry(
     `UPDATE jerry_task_execution_queue
         SET status='retry_wait',available_at=now()+($1::int*interval '1 second'),
             lease_owner=NULL,lease_expires_at=NULL,heartbeat_at=NULL,last_error=$2,updated_at=now()
-      WHERE owner_id=$3 AND queue_id=$4 AND status='claimed' AND lease_owner=$5 AND stop_epoch=$6`,
-    [seconds, errorMessage, item.ownerId, item.queueId, item.leaseOwner, item.stopEpoch],
+      WHERE owner_id=$3 AND queue_id=$4 AND status='claimed' AND lease_owner=$5 AND stop_epoch=$6
+        AND execution_id=$7 AND lease_expires_at>now()`,
+    [seconds, errorMessage, item.ownerId, item.queueId, item.leaseOwner, item.stopEpoch, item.executionId],
   );
   if (updated.rowCount !== 1) return false;
   await appendDurableTaskQueueEvent(client, item, item.leaseOwner, 'retry_scheduled', {
@@ -215,8 +216,9 @@ export async function failDurableTaskQueueItem(
     `UPDATE jerry_task_execution_queue
         SET status='failed',lease_owner=NULL,lease_expires_at=NULL,heartbeat_at=NULL,
             last_error=$1,updated_at=now()
-      WHERE owner_id=$2 AND queue_id=$3 AND status='claimed' AND lease_owner=$4 AND stop_epoch=$5`,
-    [errorMessage, item.ownerId, item.queueId, item.leaseOwner, item.stopEpoch],
+      WHERE owner_id=$2 AND queue_id=$3 AND status='claimed' AND lease_owner=$4 AND stop_epoch=$5
+        AND execution_id=$6 AND lease_expires_at>now()`,
+    [errorMessage, item.ownerId, item.queueId, item.leaseOwner, item.stopEpoch, item.executionId],
   );
   if (updated.rowCount !== 1) {
     throw new Error('WORKER_LEASE_LOST: queue item changed before terminal failure.');
@@ -308,6 +310,7 @@ export async function failExpiredDurableTaskQueueItem(
 export interface DurableTaskQueueFailureState {
   status: string;
   lease_owner: string | null;
+  lease_valid: boolean;
   attempt_count: number;
   max_attempts: number;
 }
@@ -319,7 +322,7 @@ export async function lockDurableTaskQueueFailureState(
   queueId: string,
 ): Promise<DurableTaskQueueFailureState | null> {
   const result = await client.query(
-    `SELECT status,lease_owner,attempt_count,max_attempts
+    `SELECT status,lease_owner,(lease_expires_at > now()) AS lease_valid,attempt_count,max_attempts
        FROM jerry_task_execution_queue
       WHERE owner_id=$1 AND queue_id=$2 FOR UPDATE`,
     [ownerId, queueId],

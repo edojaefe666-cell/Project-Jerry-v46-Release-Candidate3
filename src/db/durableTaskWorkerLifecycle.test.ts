@@ -148,6 +148,8 @@ test('shared retry transition computes bounded backoff and does not retry at the
   const { client, calls } = fakeClient(() => ({ rows: [], rowCount: 1 }));
   assert.equal(await scheduleDurableTaskQueueRetry(client, identity, 'temporary', 3, 5), true);
   assert.equal(calls[0].values?.[0], 20);
+  assert.match(calls[0].sql, /execution_id=\$7 AND lease_expires_at>now\(\)/);
+  assert.deepEqual(calls[0].values?.slice(2), [identity.ownerId, identity.queueId, identity.leaseOwner, identity.stopEpoch, identity.executionId]);
   assert.equal(calls[1].values?.[4], 'retry_scheduled');
   assert.equal(await scheduleDurableTaskQueueRetry(client, identity, 'permanent', 5, 5), false);
   assert.equal(calls.length, 2);
@@ -207,6 +209,8 @@ test('shared expired-lease failure is fenced and emits one append-only terminal 
   await failExpiredDurableTaskQueueItem(client, identity, 'worker-sweeper', 'worker_lease_expired_after_retry_limit');
   assert.equal(calls.length, 2);
   assert.match(calls[0].sql, /lease_expires_at<=now\(\)/);
+  assert.match(calls[0].sql, /execution_id=\$6 AND lease_expires_at>now\(\)/);
+  assert.equal(calls[0].values?.[5], identity.executionId);
   assert.equal(calls[0].values?.[4], identity.stopEpoch);
   assert.equal(calls[1].values?.[3], 'worker-sweeper');
   assert.equal(calls[1].values?.[4], 'failed');
@@ -215,12 +219,12 @@ test('shared expired-lease failure is fenced and emits one append-only terminal 
 
 test('shared failure-state lock reads the attempt budget under a row lock', async () => {
   const { client, calls } = fakeClient(() => ({
-    rows: [{ status: 'claimed', lease_owner: 'worker-a', attempt_count: 2, max_attempts: 5 }],
+    rows: [{ status: 'claimed', lease_owner: 'worker-a', lease_valid: true, attempt_count: 2, max_attempts: 5 }],
     rowCount: 1,
   }));
   const row = await lockDurableTaskQueueFailureState(client, identity.ownerId, identity.queueId);
-  assert.deepEqual(row, { status: 'claimed', lease_owner: 'worker-a', attempt_count: 2, max_attempts: 5 });
-  assert.match(calls[0].sql, /WHERE owner_id=\$1 AND queue_id=\$2 FOR UPDATE/);
+  assert.deepEqual(row, { status: 'claimed', lease_owner: 'worker-a', lease_valid: true, attempt_count: 2, max_attempts: 5 });
+  assert.match(calls[0].sql, /lease_expires_at > now\(\).*WHERE owner_id=\$1 AND queue_id=\$2 FOR UPDATE/s);
   assert.deepEqual(calls[0].values, [identity.ownerId, identity.queueId]);
 });
 
