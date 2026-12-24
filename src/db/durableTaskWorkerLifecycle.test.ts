@@ -97,7 +97,7 @@ test('shared claim is kind-scoped, epoch-fenced, skip-locked and emits a claim e
   assert.equal(claimed?.reclaimed, false);
   assert.match(calls[0].sql, /FOR UPDATE OF q SKIP LOCKED/);
   assert.deepEqual(calls[0].values, ['workspace_audit', 4]);
-  assert.deepEqual(calls[1].values, ['worker-a', 30_000, 17, 'queue-1', 'workspace_audit', 4]);
+  assert.deepEqual(calls[1].values, ['worker-a', 30_000, 17, 'queue-1', 'workspace_audit', 4, 'execution-1']);
   assert.equal(calls[2].values?.[4], 'claimed');
 });
 
@@ -129,7 +129,7 @@ test('shared lease renewal is conditional and appends heartbeat only after a suc
 
 test('shared commit lease lock rejects a stale or expired lease', async () => {
   const { client, calls } = fakeClient(() => ({
-    rows: [{ status: 'claimed', lease_owner: 'worker-a', stop_epoch: 4, lease_valid: false }],
+    rows: [{ status: 'claimed', lease_owner: 'worker-a', stop_epoch: 4, execution_id: 'execution-1', lease_valid: false }],
     rowCount: 1,
   }));
   await assert.rejects(lockDurableTaskQueueLease(client, identity, 4), /WORKER_LEASE_LOST/);
@@ -138,7 +138,7 @@ test('shared commit lease lock rejects a stale or expired lease', async () => {
 
 test('shared commit lease validity is evaluated by PostgreSQL rather than the application clock', async () => {
   const { client } = fakeClient(() => ({
-    rows: [{ status: 'claimed', lease_owner: 'worker-a', stop_epoch: 4, lease_valid: true }],
+    rows: [{ status: 'claimed', lease_owner: 'worker-a', stop_epoch: 4, execution_id: 'execution-1', lease_valid: true }],
     rowCount: 1,
   }));
   await assert.doesNotReject(lockDurableTaskQueueLease(client, identity, 4));
