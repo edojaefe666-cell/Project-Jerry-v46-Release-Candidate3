@@ -1,7 +1,7 @@
 import type { PoolClient } from 'pg';
 import { createPool } from './index.ts';
 import { withSharedExecutionLease } from './executionControl.ts';
-import { DURABLE_TASK_WORKER_DURABLE_TASK_WORKER_LEASE_MS, durableTaskRetryDelaySeconds } from './durableTaskWorkerPolicy.ts';
+import { DURABLE_TASK_WORKER_LEASE_MS, durableTaskRetryDelaySeconds } from './durableTaskWorkerPolicy.ts';
 import { executeWorkspaceAudit, verifyWorkspaceAudit } from '../lib/workspaceAuditAdapter.ts';
 import type { WorkspaceAuditResult, WorkspaceAuditVerification, GscCommercialPipelineSnapshot } from '../lib/workspaceAuditAdapter.ts';
 export type { WorkspaceAuditTaskCounts, WorkspaceAuditResult, WorkspaceAuditVerification, GscCommercialPipelineSnapshot } from '../lib/workspaceAuditAdapter.ts';
