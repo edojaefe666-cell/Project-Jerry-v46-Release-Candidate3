@@ -1,14 +1,17 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { createHash } from 'node:crypto';
 import { runNextGscSeoProspectRefresh } from './gscSeoProspectRefreshWorker.ts';
 
 function setup(overrides:Record<string,unknown>={}) {
   const before={id:'prospect-1',sourceType:'public_web',sourceReference:'https://example.com/pricing',
     sourceObservedAt:'2026-12-20T12:00:00.000Z',evidenceSummary:'Earlier pricing evidence.',
     confidenceScore:70,stage:'researched',contactPermissionStatus:'unknown',suppressed:false};
+  const body='<h1>Pricing</h1><p>Pricing and plans for growing teams.</p>';
+  const contentSha256=createHash('sha256').update(body,'utf8').digest('hex');
+  const extractedSummary='Pricing Pricing and plans for growing teams.';
   const updated={...before,sourceObservedAt:'2026-12-21T12:00:00.000Z',
-    evidenceSummary:'Verified HTTP 200 public-page retrieval; 64 bytes; SHA-256 '+ 'a'.repeat(64)+
-      '. Extracted page text: Pricing Pricing and plans for growing teams.'};
+    evidenceSummary:`Verified HTTP 200 public-page retrieval; ${Buffer.byteLength(body,'utf8')} bytes; SHA-256 ${contentSha256}. Extracted page text: ${extractedSummary}`};
   const item={jobId:'job-1',ownerUid:'owner-1',prospectId:'prospect-1',approvalId:'approval_123456',
     canonicalUrl:'https://example.com/pricing',requestHash:'b'.repeat(64),attemptCount:1,maxAttempts:3,leaseOwner:'worker-1'};
   const calls:{complete:unknown[];fail:unknown[];block:unknown[]}={complete:[],fail:[],block:[]};
@@ -20,16 +23,17 @@ function setup(overrides:Record<string,unknown>={}) {
   };
   let reads=0;
   const repository={
-    async get(){reads++;return reads===1?before:updated;}
+    async get(){reads++;return reads===1?before:updated;},
+    async refreshResearchEvidence(){return updated;}
   };
   const dependencies={
     queue,repository,authenticatedOwnerUid:'owner-1',configuredOwnerUid:'owner-1',workerId:'worker-1',
     approvalStore:{async consumeApprovedRequest(){return true;}},
     emergencyStop:{async acquire(){return {engaged:false,signal:new AbortController().signal};}},
     resolver:{async resolveAll(){return ['8.8.8.8'];}},
-    transport:{async request(){const body='<h1>Pricing</h1><p>Pricing and plans for growing teams.</p>';return {
+    transport:{async request(){return {
       statusCode:200,headers:{'content-type':'text/html','content-length':String(body.length)},
-      body:new Uint8Array([...body].map(c=>c.charCodeAt(0)))
+      body:new TextEncoder().encode(body)
     };}},
     now:()=>Date.parse('2026-12-21T12:00:00.000Z'),
     ...overrides
@@ -78,15 +82,16 @@ test('worker records retryable retrieval failures with bounded retry policy',asy
 test('worker blocks on evidence read-back mismatch instead of retrying a possibly corrupted write',async()=>{
   const h=setup();
   let reads=0;
-  h.dependencies.repository={async get(){
-    reads++;
-    return {
-      id:'prospect-1',sourceType:'public_web',sourceReference:'https://example.com/pricing',
-      sourceObservedAt:reads===1?'2026-12-20T12:00:00.000Z':'2026-12-21T12:00:00.000Z',
-      evidenceSummary:'Evidence hash is missing from persisted record.',
-      confidenceScore:70,stage:'researched',contactPermissionStatus:'unknown',suppressed:false
-    };
-  }};
+  const mismatched={
+    id:'prospect-1',sourceType:'public_web',sourceReference:'https://example.com/pricing',
+    sourceObservedAt:'2026-12-21T12:00:00.000Z',
+    evidenceSummary:'Evidence hash is missing from persisted record.',
+    confidenceScore:70,stage:'researched',contactPermissionStatus:'unknown',suppressed:false
+  };
+  h.dependencies.repository={
+    async get(){reads++;return reads===1?{...mismatched,sourceObservedAt:'2026-12-20T12:00:00.000Z',evidenceSummary:'Earlier evidence.'}:mismatched;},
+    async refreshResearchEvidence(){return mismatched;}
+  };
   const result=await runNextGscSeoProspectRefresh(h.dependencies as never);
   assert.equal(result.status,'blocked');
   assert.equal(h.calls.block.length,1);

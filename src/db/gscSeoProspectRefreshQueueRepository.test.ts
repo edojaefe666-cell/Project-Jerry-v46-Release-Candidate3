@@ -17,13 +17,17 @@ function fakePool(handler?: (sql:string,values?:unknown[])=>unknown[]) {
 const base={prospectId:'prospect-1',approvalId:'approval_123456',canonicalUrl:'https://example.com/pricing',idempotencyKey:'refresh-key-0001'};
 
 test('enqueue is owner-scoped, stores a request hash and emits an audit event',async()=>{
-  const h=fakePool((sql)=>sql.includes('RETURNING job_id,status')?[{job_id:'job-1',status:'queued'}]:[]);
+  const h=fakePool((sql,values)=>sql.includes('RETURNING job_id,status')?[{job_id:String(values?.[0]),status:'queued'}]:[]);
   const q=new PostgresGscSeoProspectRefreshQueue(h.pool,'owner-1');
   const result=await q.enqueue(base);
-  assert.deepEqual(result,{jobId:'job-1',status:'queued',created:true});
-  assert.match(h.calls[0].sql,/owner_uid,idempotency_key,request_hash/);
-  assert.equal(h.calls[0].values?.[1],'owner-1');
-  assert.match(h.calls[1].sql,/event_type,details/);
+  assert.match(result.jobId,/^[0-9a-f-]{36}$/i);
+  assert.equal(result.status,'queued');
+  assert.equal(result.created,true);
+  const insert=h.calls.find(x=>/INSERT INTO jerry_gsc_seo_prospect_refresh_jobs/.test(x.sql));
+  assert.ok(insert);
+  assert.match(insert.sql,/owner_uid,idempotency_key,request_hash/);
+  assert.equal(insert.values?.[1],'owner-1');
+  assert.ok(h.calls.some(x=>/INSERT INTO jerry_gsc_seo_prospect_refresh_events/.test(x.sql)));
 });
 
 test('enqueue returns existing job for same key and request but rejects changed request hash',async()=>{
@@ -31,7 +35,9 @@ test('enqueue returns existing job for same key and request but rejects changed 
   const q=new PostgresGscSeoProspectRefreshQueue(same.pool,'owner-1');
   const hashCall=await q.enqueue(base).catch(e=>e);
   assert.ok(hashCall instanceof Error);
-  const hash=(same.calls[0].values?.[6]) as string;
+  const insert=same.calls.find(x=>/INSERT INTO jerry_gsc_seo_prospect_refresh_jobs/.test(x.sql));
+  const hash=(insert?.values?.[6]) as string;
+  assert.match(hash,/^[a-f0-9]{64}$/);
   const replay=fakePool(sql=>sql.includes('RETURNING job_id,status')?[]:[{job_id:'job-existing',status:'retry_wait',request_hash:hash}]);
   const result=await new PostgresGscSeoProspectRefreshQueue(replay.pool,'owner-1').enqueue(base);
   assert.deepEqual(result,{jobId:'job-existing',status:'retry_wait',created:false});
@@ -87,7 +93,12 @@ test('invalid URLs, idempotency keys and retry limits fail before database acces
 
 
 test('completion atomically stores verified evidence and marks the job complete',async()=>{
-  const h=fakePool(sql=>sql.includes('SELECT attempt_count FROM')?[{attempt_count:1}]:[]);
+  const h=fakePool(sql=>sql.includes('SELECT attempt_count FROM')?[{attempt_count:1}]:
+    sql.includes('SELECT requested_url,retrieved_url')?[{
+      requested_url:base.canonicalUrl,retrieved_url:base.canonicalUrl,http_status:200,
+      observed_at:'2026-12-21T12:00:00.000Z',bytes_received:64,content_sha256:'a'.repeat(64),
+      extracted_summary:'Pricing and plans for growing teams.',redirects_followed:0,verification_status:'verified'
+    }]:[]);
   const q=new PostgresGscSeoProspectRefreshQueue(h.pool,'owner-1');
   const item={jobId:'job-1',ownerUid:'owner-1',prospectId:'prospect-1',approvalId:'approval_123456',
     canonicalUrl:base.canonicalUrl,requestHash:'a'.repeat(64),attemptCount:1,maxAttempts:3,leaseOwner:'worker-1'};
