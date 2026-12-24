@@ -3,9 +3,12 @@ import assert from 'node:assert/strict';
 import type { PoolClient } from 'pg';
 import {
   appendDurableTaskQueueEvent,
+  blockStaleDurableTaskQueueItems,
   claimDurableTaskQueueItem,
   completeDurableTaskQueueItem,
   failDurableTaskQueueItem,
+  failExpiredDurableTaskQueueItem,
+  lockExpiredDurableTaskQueueItems,
   lockDurableTaskQueueLease,
   renewDurableTaskQueueLease,
   scheduleDurableTaskQueueRetry,
@@ -122,4 +125,40 @@ test('shared completion fails closed if the queue row is no longer claimed by th
     completeDurableTaskQueueItem(client, identity, { taskId: 'task-1' }, { verifierId: 'v1' }),
     /WORKER_LEASE_LOST/,
   );
+});
+
+
+test('shared STOP fencing blocks stale queue rows and returns domain projection identities', async () => {
+  const { client, calls } = fakeClient(() => ({
+    rows: [{ owner_id: 17, queue_id: 'queue-1', execution_id: 'execution-1', task_id: 'task-1', stop_epoch: 3 }],
+    rowCount: 1,
+  }));
+  const rows = await blockStaleDurableTaskQueueItems(client, 4);
+  assert.equal(rows.length, 1);
+  assert.match(calls[0].sql, /stop_epoch<>\$1/);
+  assert.deepEqual(calls[0].values, [4]);
+});
+
+test('shared expired-lease scan locks only exhausted claims without skipping competing workers', async () => {
+  const { client, calls } = fakeClient(() => ({
+    rows: [{
+      owner_id: 17, queue_id: 'queue-1', execution_id: 'execution-1', task_id: 'task-1',
+      owner_uid: 'owner-uid', lease_owner: 'worker-a', stop_epoch: 4,
+    }],
+    rowCount: 1,
+  }));
+  const rows = await lockExpiredDurableTaskQueueItems(client);
+  assert.equal(rows[0]?.lease_owner, 'worker-a');
+  assert.match(calls[0].sql, /attempt_count>=q\.max_attempts/);
+  assert.match(calls[0].sql, /FOR UPDATE OF q SKIP LOCKED/);
+});
+
+test('shared expired-lease failure is fenced and emits one append-only terminal event', async () => {
+  const { client, calls } = fakeClient(() => ({ rows: [], rowCount: 1 }));
+  await failExpiredDurableTaskQueueItem(client, identity, 'worker-sweeper', 'worker_lease_expired_after_retry_limit');
+  assert.equal(calls.length, 2);
+  assert.match(calls[0].sql, /lease_expires_at<=now\(\)/);
+  assert.equal(calls[0].values?.[4], identity.stopEpoch);
+  assert.equal(calls[1].values?.[3], 'worker-sweeper');
+  assert.equal(calls[1].values?.[4], 'failed');
 });
