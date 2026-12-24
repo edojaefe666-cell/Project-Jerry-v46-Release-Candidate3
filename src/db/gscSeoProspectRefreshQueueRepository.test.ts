@@ -74,7 +74,12 @@ test('heartbeat and retry transitions are fenced by owner, worker, attempt and l
     canonicalUrl:base.canonicalUrl,requestHash:'a'.repeat(64),attemptCount:1,maxAttempts:3,leaseOwner:'worker-1'};
   assert.equal(await q.heartbeat(item),true);
   assert.equal(await q.fail(item,new Error('temporary network failure')),'retry_wait');
-  assert.ok(h.calls.some(x=>/available_at=now\(\)/.test(x.sql)));
+  const retryUpdate=h.calls.find(x=>/available_at=now\(\)/.test(x.sql));
+  assert.ok(retryUpdate);
+  assert.equal(retryUpdate.values?.[0],5);
+  const retryEvent=h.calls.find(x=>/event_type,details/.test(x.sql) && x.values?.[2]==='job-1');
+  assert.ok(retryEvent);
+  assert.match(String(retryEvent.values?.[3]),/"delaySeconds":5/);
   assert.ok(h.calls.some(x=>/attempt_count=\$4 AND lease_expires_at>now\(\)/.test(x.sql)));
 });
 

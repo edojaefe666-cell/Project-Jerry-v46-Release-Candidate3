@@ -1,4 +1,9 @@
 import { createHash, randomUUID } from 'node:crypto';
+import {
+  DURABLE_TASK_WORKER_LEASE_MS,
+  durableTaskCanRetry,
+  durableTaskRetryDelaySeconds,
+} from './durableTaskWorkerPolicy.ts';
 
 type Result<Row> = { rows: Row[]; rowCount?: number | null };
 type Client = {
@@ -121,7 +126,7 @@ export class PostgresGscSeoProspectRefreshQueue {
     });
   }
 
-  async claimNext(workerIdInput: string, leaseMs = 30_000): Promise<ClaimedGscSeoRefreshJob | null> {
+  async claimNext(workerIdInput: string, leaseMs = DURABLE_TASK_WORKER_LEASE_MS): Promise<ClaimedGscSeoRefreshJob | null> {
     const workerId = required(workerIdInput,'worker identity',160);
     if (!Number.isInteger(leaseMs) || leaseMs < 5_000 || leaseMs > 120_000) throw new Error('Lease must be between 5 and 120 seconds.');
     return tx(this.pool, async client => {
@@ -166,7 +171,7 @@ export class PostgresGscSeoProspectRefreshQueue {
     });
   }
 
-  async heartbeat(item: ClaimedGscSeoRefreshJob, leaseMs = 30_000): Promise<boolean> {
+  async heartbeat(item: ClaimedGscSeoRefreshJob, leaseMs = DURABLE_TASK_WORKER_LEASE_MS): Promise<boolean> {
     if (item.ownerUid !== this.ownerUid || !Number.isInteger(leaseMs) || leaseMs < 5_000 || leaseMs > 120_000) return false;
     return tx(this.pool, async client => {
       const updated = await client.query(
@@ -280,9 +285,11 @@ export class PostgresGscSeoProspectRefreshQueue {
         [this.ownerUid,item.jobId,item.leaseOwner,item.attemptCount]);
       if (!locked.rows[0]) return 'stale';
       const row=locked.rows[0];
-      const canRetry=retryable && Number(row.attempt_count)<Number(row.max_attempts);
+      const attemptCount=Number(row.attempt_count);
+      const maxAttempts=Number(row.max_attempts);
+      const canRetry=durableTaskCanRetry(retryable,attemptCount,maxAttempts);
       if (canRetry) {
-        const delay=Math.min(300,5*2**Math.max(0,item.attemptCount-1));
+        const delay=durableTaskRetryDelaySeconds(attemptCount);
         await client.query(
           `UPDATE jerry_gsc_seo_prospect_refresh_jobs SET status='retry_wait',available_at=now()+($1::int*interval '1 second'),
              lease_owner=NULL,lease_expires_at=NULL,last_error=$2,updated_at=now()
