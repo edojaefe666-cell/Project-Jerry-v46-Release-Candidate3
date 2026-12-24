@@ -261,6 +261,22 @@ class MainActivitySmokeTest {
             // the second request so the owner confirmation is shown by a foreground
             // Activity rather than being silently queued behind the test host.
             scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
+            // ActivityScenario's API 35 EmptyActivity may remain in the foreground
+            // after recreation. Bring the existing Jerry task back to the front
+            // without creating a second MainActivity instance before exercising
+            // the native confirmation window.
+            targetContext.startActivity(
+                Intent(targetContext, MainActivity::class.java).addFlags(
+                    Intent.FLAG_ACTIVITY_NEW_TASK or
+                        Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                        Intent.FLAG_ACTIVITY_SINGLE_TOP
+                )
+            )
+            val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+            assertTrue(
+                "Jerry's MainActivity must return to the foreground after recreation",
+                device.wait(Until.hasObject(By.pkg(targetContext.packageName)), 10_000L)
+            )
             postDuplicateRecoveryRequests(scenario, requestId, ownerUid, deviceId)
             assertTrue(
                 "The recreated Activity must accept a fresh request ID after teardown",
@@ -270,7 +286,6 @@ class MainActivitySmokeTest {
             // Use a real UI-level tap on the visible Cancel button. Instrumentation's
             // synthetic BACK key can be consumed by ActivityScenario's host activity
             // on API 35, leaving the app dialog untouched.
-            val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
             val recoveryDialogTitle = device.wait(
                 Until.findObject(By.text("Create an offline Jerry recovery key?")),
                 10_000L
