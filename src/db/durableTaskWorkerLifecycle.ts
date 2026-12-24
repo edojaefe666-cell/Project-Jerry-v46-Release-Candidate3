@@ -294,8 +294,9 @@ export async function failExpiredDurableTaskQueueItem(
         SET status='failed',lease_owner=NULL,lease_expires_at=NULL,heartbeat_at=NULL,
             last_error=$1,updated_at=now()
       WHERE owner_id=$2 AND queue_id=$3 AND status='claimed' AND lease_owner=$4
-        AND stop_epoch=$5 AND lease_expires_at<=now() AND attempt_count>=max_attempts`,
-    [reason, item.ownerId, item.queueId, item.leaseOwner, item.stopEpoch],
+        AND stop_epoch=$5 AND lease_expires_at<=now() AND attempt_count>=max_attempts
+        AND execution_id=$6`,
+    [reason, item.ownerId, item.queueId, item.leaseOwner, item.stopEpoch, item.executionId],
   );
   if (updated.rowCount !== 1) {
     throw new Error('WORKER_LEASE_LOST: expired queue item changed before terminal failure.');

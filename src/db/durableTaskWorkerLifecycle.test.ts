@@ -209,7 +209,8 @@ test('shared expired-lease failure is fenced and emits one append-only terminal 
   await failExpiredDurableTaskQueueItem(client, identity, 'worker-sweeper', 'worker_lease_expired_after_retry_limit');
   assert.equal(calls.length, 2);
   assert.match(calls[0].sql, /lease_expires_at<=now\(\)/);
-  assert.match(calls[0].sql, /execution_id=\$6 AND lease_expires_at>now\(\)/);
+  assert.match(calls[0].sql, /execution_id=\$6/);
+  assert.match(calls[0].sql, /lease_expires_at<=now\(\)/);
   assert.equal(calls[0].values?.[5], identity.executionId);
   assert.equal(calls[0].values?.[4], identity.stopEpoch);
   assert.equal(calls[1].values?.[3], 'worker-sweeper');
