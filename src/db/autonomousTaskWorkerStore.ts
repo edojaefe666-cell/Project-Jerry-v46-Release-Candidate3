@@ -1,7 +1,7 @@
 import type { PoolClient } from 'pg';
 import { createPool } from './index.ts';
 import { withSharedExecutionLease } from './executionControl.ts';
-import { DURABLE_TASK_WORKER_LEASE_MS, durableTaskRetryDelaySeconds } from './durableTaskWorkerPolicy.ts';
+import { DURABLE_TASK_WORKER_LEASE_MS, durableTaskCanRetry, durableTaskRetryDelaySeconds } from './durableTaskWorkerPolicy.ts';
 import { executeWorkspaceAudit, verifyWorkspaceAudit } from '../lib/workspaceAuditAdapter.ts';
 import type { WorkspaceAuditResult, WorkspaceAuditVerification, GscCommercialPipelineSnapshot } from '../lib/workspaceAuditAdapter.ts';
 export type { WorkspaceAuditTaskCounts, WorkspaceAuditResult, WorkspaceAuditVerification, GscCommercialPipelineSnapshot } from '../lib/workspaceAuditAdapter.ts';
@@ -367,7 +367,7 @@ export async function failClaimedWorkspaceAuditTask(
         WHERE owner_id=$1 AND queue_id=$2 FOR UPDATE`,[item.ownerId,item.queueId]);
     const row=found.rows[0];
     if(!row||row.status!=='claimed'||row.lease_owner!==item.leaseOwner) return;
-    const canRetry=retryable&&Number(row.attempt_count)<Number(row.max_attempts);
+    const canRetry=durableTaskCanRetry(retryable,Number(row.attempt_count),Number(row.max_attempts));
     if(canRetry) {
       const seconds=durableTaskRetryDelaySeconds(Number(row.attempt_count));
       await client.query(
