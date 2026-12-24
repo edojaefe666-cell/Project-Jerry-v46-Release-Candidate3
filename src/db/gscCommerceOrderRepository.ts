@@ -1,6 +1,7 @@
 import { createHash, createHmac, randomUUID } from 'node:crypto';
 import { validateGscOrderTransition, type GscOrderStatus } from '../lib/gscCommerceOrderPolicy.ts';
 import type { GscPostgresPool } from '../db/gscCompetitorObservationRepository.ts';
+import { withPgTransaction } from './transaction.ts';
 
 type QueryResult<Row> = { rows: Row[] };
 type PgClient = {
@@ -75,9 +76,7 @@ export class PostgresGscCommerceOrderRepository {
     const consentReference = boundedText(input?.consentReference, 1, 256, 'Consent reference');
     const digest = createHmac('sha256', this.customerEmailHmacSecret).update(email, 'utf8').digest('hex');
     const customerId = randomUUID();
-    const client = await this.pool.connect();
-    try {
-      await client.query('BEGIN');
+    return withPgTransaction(() => this.pool.connect(), async (client) => {
       const result = await client.query<GscCustomerRecord>(
         `INSERT INTO jerry_gsc_customers
           (owner_uid, customer_id, display_name, contact_email_hmac_sha256, country_code, consent_reference)
@@ -92,14 +91,8 @@ export class PostgresGscCommerceOrderRepository {
          VALUES ($1,$2,$3,'created',$2,$4::jsonb)`,
         [randomUUID(), this.ownerUid, customerId, JSON.stringify({ countryCode, emailHmac: digest })]
       );
-      await client.query('COMMIT');
       return result.rows[0];
-    } catch (error) {
-      await client.query('ROLLBACK').catch(() => undefined);
-      throw error;
-    } finally {
-      client.release();
-    }
+    });
   }
 
   async createDraftOrder(input: GscOrderInput): Promise<GscOrderRecord> {
@@ -107,9 +100,7 @@ export class PostgresGscCommerceOrderRepository {
     const offerId = boundedText(input?.offerId, 1, 80, 'Offer ID');
     const idempotencyKey = boundedText(input?.idempotencyKey, 8, 128, 'Idempotency key');
     const requestSha256 = createHash('sha256').update(JSON.stringify({ customerId, offerId }), 'utf8').digest('hex');
-    const client = await this.pool.connect();
-    try {
-      await client.query('BEGIN');
+    return withPgTransaction(() => this.pool.connect(), async (client) => {
       await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [this.ownerUid + ':' + idempotencyKey]);
       const prior = await client.query<GscOrderRecord>(
         `SELECT o.order_id AS id, o.status, o.amount_minor_units::text AS "amountMinorUnits",
@@ -125,8 +116,7 @@ export class PostgresGscCommerceOrderRepository {
         if ((prior.rows[0] as GscOrderRecord & { requestSha256?: string }).requestSha256 !== requestSha256) {
           throw new Error('Idempotency key was already used for a different order request.');
         }
-        await client.query('COMMIT');
-        return prior.rows[0];
+          return prior.rows[0];
       }
       const offer = await client.query<{
         amountMinorUnits: string; currency: 'USD' | 'NGN'; termsVersion: string;
@@ -163,23 +153,15 @@ export class PostgresGscCommerceOrderRepository {
          VALUES ($1,$2,$3,'created',$2,$4::jsonb)`,
         [randomUUID(), this.ownerUid, orderId, JSON.stringify({ customerId, offerId })]
       );
-      await client.query('COMMIT');
       return created.rows[0];
-    } catch (error) {
-      await client.query('ROLLBACK').catch(() => undefined);
-      throw error;
-    } finally {
-      client.release();
-    }
+    });
   }
 
 
   async approveProposal(orderIdInput: string, actorUid: string): Promise<{ id: string; status: 'proposal_approved'; ownerApprovalRef: string }> {
     const orderId = boundedText(orderIdInput, 1, 80, 'Order ID');
     const ownerApprovalRef = randomUUID();
-    const client = await this.pool.connect();
-    try {
-      await client.query('BEGIN');
+    return withPgTransaction(() => this.pool.connect(), async (client) => {
       const current = await client.query<{ status: GscOrderStatus }>(
         'SELECT status FROM jerry_gsc_commerce_orders WHERE owner_uid=$1 AND order_id=$2 FOR UPDATE',
         [this.ownerUid, orderId]
@@ -203,14 +185,8 @@ export class PostgresGscCommerceOrderRepository {
         [randomUUID(), this.ownerUid, orderId, actorUid, ownerApprovalRef,
           JSON.stringify({ previousStatus: current.rows[0].status, newStatus: 'proposal_approved' })]
       );
-      await client.query('COMMIT');
       return updated.rows[0];
-    } catch (error) {
-      await client.query('ROLLBACK').catch(() => undefined);
-      throw error;
-    } finally {
-      client.release();
-    }
+    });
   }
 
   /** Link an approved GSC proposal to the one canonical provider payment order. */
@@ -219,9 +195,7 @@ export class PostgresGscCommerceOrderRepository {
   }> {
     const orderId = boundedText(orderIdInput, 1, 80, 'Commerce order ID');
     const paymentOrderId = boundedText(paymentOrderIdInput, 1, 80, 'Canonical payment order ID');
-    const client = await this.pool.connect();
-    try {
-      await client.query('BEGIN');
+    return withPgTransaction(() => this.pool.connect(), async (client) => {
       const current = await client.query<{
         status: GscOrderStatus; owner_approval_ref: string | null; payment_reference: string | null;
         offer_id: string; amount_minor_units: string; currency: 'USD' | 'NGN'; terms_version: string;
@@ -235,8 +209,7 @@ export class PostgresGscCommerceOrderRepository {
       const row = current.rows[0];
       if (!row) throw new Error('Commerce order was not found in this owner account.');
       if (row.status === 'awaiting_payment' && row.payment_reference === paymentOrderId) {
-        await client.query('COMMIT');
-        return { id: orderId, status: 'awaiting_payment', paymentReference: paymentOrderId };
+          return { id: orderId, status: 'awaiting_payment', paymentReference: paymentOrderId };
       }
       if (row.status !== 'proposal_approved' || !row.owner_approval_ref) {
         throw new Error('Only an owner-approved proposal can be linked to a payment order.');
@@ -274,22 +247,14 @@ export class PostgresGscCommerceOrderRepository {
         [randomUUID(), this.ownerUid, orderId, actorUid, row.owner_approval_ref,
          JSON.stringify({ paymentOrderId, amountMinorUnits: row.amount_minor_units, currency: row.currency })]
       );
-      await client.query('COMMIT');
       return updated.rows[0];
-    } catch (error) {
-      await client.query('ROLLBACK').catch(() => undefined);
-      throw error;
-    } finally {
-      client.release();
-    }
+    });
   }
 
   async cancelDraftOrder(orderIdInput: string, actorUid: string, reasonInput: string): Promise<{ id: string; status: 'cancelled' }> {
     const orderId = boundedText(orderIdInput, 1, 80, 'Order ID');
     const reason = boundedText(reasonInput, 3, 240, 'Cancellation reason');
-    const client = await this.pool.connect();
-    try {
-      await client.query('BEGIN');
+    return withPgTransaction(() => this.pool.connect(), async (client) => {
       const current = await client.query<{ status: GscOrderStatus }>(
         'SELECT status FROM jerry_gsc_commerce_orders WHERE owner_uid=$1 AND order_id=$2 FOR UPDATE',
         [this.ownerUid, orderId]
@@ -311,14 +276,8 @@ export class PostgresGscCommerceOrderRepository {
         [randomUUID(), this.ownerUid, orderId, actorUid,
           JSON.stringify({ previousStatus: current.rows[0].status, reason })]
       );
-      await client.query('COMMIT');
       return updated.rows[0];
-    } catch (error) {
-      await client.query('ROLLBACK').catch(() => undefined);
-      throw error;
-    } finally {
-      client.release();
-    }
+    });
   }
 
 
@@ -366,9 +325,7 @@ export class PostgresGscCommerceOrderRepository {
     eventType: 'fulfillment_started' | 'delivered' | 'accepted'
   ): Promise<{ id: string; status: 'in_fulfillment' | 'delivered' | 'accepted' }> {
     const orderId = boundedText(orderIdInput, 1, 80, 'Order ID');
-    const client = await this.pool.connect();
-    try {
-      await client.query('BEGIN');
+    return withPgTransaction(() => this.pool.connect(), async (client) => {
       const current = await client.query<{ status: GscOrderStatus }>(
         'SELECT status FROM jerry_gsc_commerce_orders WHERE owner_uid=$1 AND order_id=$2 FOR UPDATE',
         [this.ownerUid, orderId]
@@ -394,14 +351,8 @@ export class PostgresGscCommerceOrderRepository {
           previousStatus: current.rows[0].status, newStatus: next, ...evidence
         })]
       );
-      await client.query('COMMIT');
       return updated.rows[0];
-    } catch (error) {
-      await client.query('ROLLBACK').catch(() => undefined);
-      throw error;
-    } finally {
-      client.release();
-    }
+    });
   }
 
   async listCustomers(limit = 100): Promise<GscCustomerRecord[]> {
