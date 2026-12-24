@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { createPool } from './index.ts';
-import { startTaskExecution } from './users.ts';
+import { recoverStaleTaskExecutions, startTaskExecution } from './users.ts';
 import {
   claimNextWorkspaceAuditTask,
   completeClaimedWorkspaceAuditTask,
@@ -69,6 +69,20 @@ test('durable task queue claims atomically, retries safely, verifies independent
     const start=async(taskId:string,key:string)=>startTaskExecution(ownerUid,email,taskId,key);
     const started=await start(ids.success,`exec-key-success-${suffix}`);
     assert.equal(started.status,'running');
+    // A legacy heartbeat sweep must never interrupt an execution that has a durable queue row.
+    await pool.query(
+      `UPDATE task_executions SET updated_at=now()-interval '1 hour' WHERE user_id=$1 AND execution_id=$2`,
+      [ownerId,started.executionId],
+    );
+    const legacyRecovery=await recoverStaleTaskExecutions(ownerUid,email,1_000);
+    assert.equal(legacyRecovery.recoveredCount,0);
+    const protectedExecution=await pool.query(
+      `SELECT e.status,q.status AS queue_status FROM task_executions e
+         JOIN jerry_task_execution_queue q ON q.owner_id=e.user_id AND q.execution_id=e.execution_id
+        WHERE e.user_id=$1 AND e.execution_id=$2`,
+      [ownerId,started.executionId],
+    );
+    assert.deepEqual([protectedExecution.rows[0]?.status,protectedExecution.rows[0]?.queue_status],['running','queued']);
     const queued=await pool.query(
       'SELECT status,execution_kind,stop_epoch FROM jerry_task_execution_queue WHERE owner_id=$1 AND execution_id=$2',
       [ownerId,started.executionId],

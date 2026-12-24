@@ -543,7 +543,7 @@ export async function recoverStaleTaskExecutions(
     const current = workspaceRows[0]?.stateJson as JerryState | undefined;
     if (!current) throw new Error('Workspace does not exist.');
     const cutoff = new Date(Date.now() - staleAfterMs);
-    const stale = await tx.select().from(taskExecutions).where(sql`${taskExecutions.userId} = ${user.id} AND ${taskExecutions.status} = 'running' AND ${taskExecutions.updatedAt} < ${cutoff}`);
+    const stale = await tx.select().from(taskExecutions).where(sql`${taskExecutions.userId} = ${user.id} AND ${taskExecutions.status} = 'running' AND ${taskExecutions.updatedAt} < ${cutoff} AND NOT EXISTS (SELECT 1 FROM jerry_task_execution_queue q WHERE q.owner_id = ${taskExecutions.userId} AND q.execution_id = ${taskExecutions.executionId})`);
     if (stale.length === 0) return { recoveredCount: 0, state: current };
     const staleIds = new Set(stale.map((item) => item.taskId));
     const now = new Date();
