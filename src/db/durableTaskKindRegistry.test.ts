@@ -1,0 +1,38 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createDurableTaskKindRegistry } from './durableTaskKindRegistry.ts';
+
+const adapter = (kind: string) => ({
+  kind,
+  async readSnapshot() { return { canonical: true }; },
+  async execute() { return { result: true }; },
+  async verify() { return { passed: true }; },
+  async verifyAtCommit() { return true; },
+});
+
+test('durable task-kind registry resolves only explicitly registered server adapters', () => {
+  const workspace = adapter('workspace_audit');
+  const gsc = adapter('gsc_pipeline_audit');
+  const registry = createDurableTaskKindRegistry([workspace, gsc]);
+  assert.deepEqual(registry.kinds(), ['gsc_pipeline_audit', 'workspace_audit']);
+  assert.equal(registry.resolve('workspace_audit'), workspace);
+  assert.equal(registry.resolve('gsc_pipeline_audit'), gsc);
+  assert.throws(() => registry.resolve('arbitrary_client_kind'), /TASK_KIND_UNSUPPORTED/);
+});
+
+test('durable task-kind registry rejects duplicate and noncanonical kinds', () => {
+  assert.throws(
+    () => createDurableTaskKindRegistry([adapter('workspace_audit'), adapter('workspace_audit')]),
+    /TASK_KIND_REGISTRY_DUPLICATE/,
+  );
+  assert.throws(() => createDurableTaskKindRegistry([adapter('WorkspaceAudit')]), /TASK_KIND_REGISTRY_INVALID/);
+  assert.throws(() => createDurableTaskKindRegistry([adapter(' workspace_audit')]), /TASK_KIND_REGISTRY_INVALID/);
+});
+
+test('durable task-kind registry rejects incomplete lifecycle adapters', () => {
+  const incomplete = { kind: 'workspace_audit', readSnapshot: async () => ({}) };
+  assert.throws(
+    () => createDurableTaskKindRegistry([incomplete as never]),
+    /TASK_KIND_REGISTRY_INCOMPLETE/,
+  );
+});
