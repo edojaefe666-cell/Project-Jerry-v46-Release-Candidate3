@@ -56,7 +56,7 @@ test('worker blocks rather than retrying when prospect has been suppressed or ad
     id:'prospect-1',sourceType:'public_web',sourceReference:'https://example.com/pricing',
     sourceObservedAt:'2026-12-20T12:00:00.000Z',evidenceSummary:'Earlier pricing evidence.',
     confidenceScore:70,stage:'researched',contactPermissionStatus:'unknown',suppressed:false
-  },suppressed:true};}};
+  },suppressed:true};},async refreshResearchEvidence(){throw new Error('suppressed prospect must not be refreshed');}};
   const result=await runNextGscSeoProspectRefresh(h.dependencies as never);
   assert.equal(result.status,'blocked');
   assert.equal(h.calls.block.length,1);
