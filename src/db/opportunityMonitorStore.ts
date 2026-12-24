@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import type { Pool, PoolClient } from 'pg';
+import type { Pool } from 'pg';
 import { createPool } from './index.ts';
+import { withPgTransaction } from './transaction.ts';
 
 const pool: Pool = createPool();
 
@@ -30,21 +31,6 @@ export interface OpportunityMonitorStatus {
   lastRunStatus: string | null;
   consecutiveFailures: number;
 }
-async function withTransaction<T>(work: (client: PoolClient) => Promise<T>): Promise<T> {
-  const client = await pool.connect();
-  try {
-    await client.query('BEGIN');
-    const result = await work(client);
-    await client.query('COMMIT');
-    return result;
-  } catch (error) {
-    await client.query('ROLLBACK');
-    throw error;
-  } finally {
-    client.release();
-  }
-}
-
 export async function configureOpportunityMonitor(input: OpportunityMonitorScheduleInput): Promise<void> {
   if (!input.ownerUid.trim()) throw new Error('Authenticated owner is required.');
   if (typeof input.enabled !== 'boolean') throw new Error('Monitor enabled must be a boolean.');
@@ -58,7 +44,7 @@ export async function configureOpportunityMonitor(input: OpportunityMonitorSched
   if (!Number.isInteger(input.intervalSeconds) || input.intervalSeconds < 86_400 || input.intervalSeconds > 2_592_000) {
     throw new Error('Opportunity monitoring interval must be between 24 hours and 30 days.');
   }
-  await withTransaction(async (client) => {
+  await withPgTransaction(() => pool.connect(), async (client) => {
     await client.query(
       `INSERT INTO jerry_opportunity_monitor_schedules
         (id,user_id,enabled,interests_json,available_capital_usd,interval_seconds,next_run_at,lease_token,lease_until)
@@ -113,7 +99,7 @@ export async function getOpportunityMonitorStatus(ownerUid: string): Promise<Opp
 /** Cross-instance claim using row locks and SKIP LOCKED; a crashed worker's lease expires. */
 export async function claimDueOpportunityMonitorRun(leaseSeconds = 900): Promise<ClaimedOpportunityMonitorRun | null> {
   if (!Number.isInteger(leaseSeconds) || leaseSeconds < 60 || leaseSeconds > 3600) throw new Error('Monitor lease duration is invalid.');
-  return withTransaction(async (client) => {
+  return withPgTransaction(() => pool.connect(), async (client) => {
     const due = await client.query(
       `SELECT s.id::text,s.user_id,u.uid,s.interests_json,s.available_capital_usd::text,s.interval_seconds
          FROM jerry_opportunity_monitor_schedules s
@@ -162,7 +148,7 @@ export async function completeOpportunityMonitorRun(input: {
 }): Promise<boolean> {
   if (!Number.isInteger(input.sourceCount) || input.sourceCount < 0 ||
       !Number.isInteger(input.opportunityCount) || input.opportunityCount < 0) throw new Error('Monitor result counts are invalid.');
-  return withTransaction(async (client) => {
+  return withPgTransaction(() => pool.connect(), async (client) => {
     const locked = await client.query(
       `SELECT id FROM jerry_opportunity_monitor_schedules
         WHERE id=$1::uuid AND lease_token=$2::uuid AND enabled=true
@@ -194,7 +180,7 @@ export async function failOpportunityMonitorRun(input: {
   code: string;
   summary: string;
 }): Promise<boolean> {
-  return withTransaction(async (client) => {
+  return withPgTransaction(() => pool.connect(), async (client) => {
     const locked = await client.query(
       `SELECT id,consecutive_failures FROM jerry_opportunity_monitor_schedules
         WHERE id=$1::uuid AND lease_token=$2::uuid FOR UPDATE`,
