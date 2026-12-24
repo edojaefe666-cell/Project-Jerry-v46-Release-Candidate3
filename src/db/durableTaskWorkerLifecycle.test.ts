@@ -27,7 +27,7 @@ test('shared transaction commits successful work and always releases its client'
     release() { calls.push('RELEASE'); },
   };
   const result = await withDurableTaskTransaction(
-    { async connect() { return client as unknown as PoolClient; } } as import('pg').Pool,
+    { async connect() { return client as unknown as PoolClient; } } as unknown as import('pg').Pool,
     async () => { calls.push('WORK'); return 'committed'; },
   );
   assert.equal(result, 'committed');
@@ -47,7 +47,7 @@ test('shared transaction rolls back failed work, preserves the original error an
   };
   await assert.rejects(
     withDurableTaskTransaction(
-      { async connect() { return client as unknown as PoolClient; } } as import('pg').Pool,
+      { async connect() { return client as unknown as PoolClient; } } as unknown as import('pg').Pool,
       async () => { calls.push('WORK'); throw failure; },
     ),
     error => error === failure,
