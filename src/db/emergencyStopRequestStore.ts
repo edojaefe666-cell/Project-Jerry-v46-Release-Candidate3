@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import { createPool } from './index.ts';
 import { readSharedExecutionControl, transitionSharedExecutionControl, type SharedExecutionControl } from './executionControl.ts';
+import { withPgTransaction } from './transaction.ts';
 
 const pool: Pool = createPool();
 
@@ -28,9 +29,7 @@ export async function applyEmergencyStopRequest(input: {
   const fingerprint = createHash('sha256')
     .update(JSON.stringify({ action: input.action, reason, expectedEpoch: input.action === 'resume' ? input.expectedEpoch : null }))
     .digest('hex');
-  const client = await connect();
-  try {
-    await client.query('BEGIN');
+  return withPgTransaction(connect, async (client) => {
     // Serialize the same owner/request pair before looking for an existing receipt.
     await client.query(
       'SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))',
@@ -45,7 +44,6 @@ export async function applyEmergencyStopRequest(input: {
         throw new Error('Emergency-stop request ID was already used with a different payload.');
       }
       const control = await readSharedExecutionControl(client);
-      await client.query('COMMIT');
       return { control, replayed: true };
     }
 
@@ -65,12 +63,6 @@ export async function applyEmergencyStopRequest(input: {
       'INSERT INTO jerry_emergency_stop_requests(owner_uid, request_id, action, payload_sha256, resulting_epoch) VALUES($1,$2,$3,$4,$5)',
       [actorUid, requestId, input.action, fingerprint, control.epoch],
     );
-    await client.query('COMMIT');
     return { control, replayed: false };
-  } catch (error) {
-    try { await client.query('ROLLBACK'); } catch { /* preserve original error */ }
-    throw error;
-  } finally {
-    client.release();
-  }
+  });
 }
