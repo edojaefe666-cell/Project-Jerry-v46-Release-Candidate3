@@ -21,3 +21,15 @@ export function durableTaskRetryDelaySeconds(attemptCount: number): number {
     5 * 2 ** Math.min(attemptCount - 1, 6),
   );
 }
+
+/**
+ * Decide retry eligibility consistently across durable task kinds.
+ * Database attempt counters are one-based and cannot exceed the configured cap.
+ */
+export function durableTaskCanRetry(retryable: boolean, attemptCount: number, maxAttempts: number): boolean {
+  if (!Number.isSafeInteger(attemptCount) || attemptCount < 1 ||
+      !Number.isSafeInteger(maxAttempts) || maxAttempts < 1 || attemptCount > maxAttempts) {
+    throw new Error('DURABLE_TASK_RETRY_LIMIT_INVALID: attempt counters must be positive safe integers within the configured limit.');
+  }
+  return retryable && attemptCount < maxAttempts;
+}
