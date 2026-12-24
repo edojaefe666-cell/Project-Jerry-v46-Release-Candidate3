@@ -2,7 +2,7 @@
 
 ## Status
 
-Design checkpoint only. This document does not enable a new execution kind, change the database, or authorize external actions. The currently supported kind remains `workspace_audit`.
+Design checkpoint plus isolated adapter prototype. A pure `gsc_pipeline_audit` executor/verifier now exists with unit tests, but it is not registered, admitted, claimable, or dispatchable. No database constraint has changed; the only enabled kind remains `workspace_audit`. This code does not authorize external actions.
 
 ## Current constraints confirmed on `stage2/commercial-evidence-engine`
 
@@ -27,6 +27,10 @@ Keep the durable queue lifecycle generic and make only the evidence work task-sp
 5. Each adapter owns a pure executor and independent verifier. The verifier must not trust a worker-supplied success flag or client evidence.
 6. At completion, lock the queue row, canonical execution, and canonical owner data. Dispatch verification by the persisted queue kind, recompute evidence from the locked canonical data, compare evidence digests, then atomically persist task, execution, queue, and event completion.
 7. Unknown, missing, or mismatched kinds fail closed and cannot be marked complete.
+
+## Isolated adapter prototype
+
+The pure module `src/lib/gscPipelineAuditAdapter.ts` validates bounded aggregate counts, binds evidence to the exact running task and workspace digest, and verifies against a freshly supplied canonical owner-scoped pipeline snapshot. It reads no database itself and performs no external actions. It is deliberately not wired into task parsing, admission, queue claiming, or completion; those shared lifecycle changes remain required before it can run.
 
 ## First proposed second kind
 

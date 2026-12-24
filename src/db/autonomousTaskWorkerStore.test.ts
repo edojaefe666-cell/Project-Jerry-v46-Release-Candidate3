@@ -36,3 +36,34 @@ test('executor refuses a missing or non-running exact task',()=>{
   assert.throws(()=>executeWorkspaceAudit(snapshot,'missing-task','execution-1'),/TASK_NOT_RUNNING/);
   assert.throws(()=>executeWorkspaceAudit({...snapshot,tasks:[{id:'task-1',status:'queued'}]},'task-1','execution-1'),/TASK_NOT_RUNNING/);
 });
+
+
+import { executeGscPipelineAudit, verifyGscPipelineAudit } from '../lib/gscPipelineAuditAdapter.ts';
+
+const pipelineSnapshot = {
+  prospects: { total: 8, researched: 2, qualified: 1, engaged: 1, opportunity: 1, converted: 1, disqualified: 1, suppressed: 2, permissionUnknown: 3 },
+  customers: { total: 2 },
+  orders: { total: 5, proposalDraft: 1, proposalApproved: 1, awaitingPayment: 1, paid: 1, inFulfillment: 0, delivered: 0, accepted: 1, cancelled: 0, refunded: 0 },
+};
+
+test('GSC pipeline audit adapter verifies fresh owner snapshots without external side effects', () => {
+  const workspace = { tasks: [{ id: 'gsc-task-1', status: 'running' }] };
+  const result = executeGscPipelineAudit(workspace, pipelineSnapshot, 'gsc-task-1', 'gsc-exec-1', '2026-12-24T10:00:00.000Z');
+  const verified = verifyGscPipelineAudit(workspace, pipelineSnapshot, result, 'gsc-task-1', 'gsc-exec-1');
+  assert.equal(verified?.status, 'passed');
+  assert.equal(verified?.verifierId, 'gsc-pipeline-audit-verifier-v1');
+  assert.equal(verified?.criteriaResults.length, 5);
+});
+
+test('GSC pipeline audit verifier rejects stale, forged, mismatched and invalid evidence', () => {
+  const workspace = { tasks: [{ id: 'gsc-task-1', status: 'running' }] };
+  const result = executeGscPipelineAudit(workspace, pipelineSnapshot, 'gsc-task-1', 'gsc-exec-1', '2026-12-24T10:00:00.000Z');
+  const changedWorkspace = { tasks: [{ id: 'gsc-task-1', status: 'running' }, { id: 'other', status: 'queued' }] };
+  const changedPipeline = { ...pipelineSnapshot, customers: { total: 3 } };
+  assert.equal(verifyGscPipelineAudit(changedWorkspace, pipelineSnapshot, result, 'gsc-task-1', 'gsc-exec-1'), null);
+  assert.equal(verifyGscPipelineAudit(workspace, changedPipeline, result, 'gsc-task-1', 'gsc-exec-1'), null);
+  assert.equal(verifyGscPipelineAudit(workspace, pipelineSnapshot, result, 'gsc-task-1', 'other-execution'), null);
+  assert.equal(verifyGscPipelineAudit(workspace, pipelineSnapshot, { ...result, snapshot: changedPipeline }, 'gsc-task-1', 'gsc-exec-1'), null);
+  assert.throws(() => executeGscPipelineAudit(workspace, { ...pipelineSnapshot, orders: { ...pipelineSnapshot.orders, total: 1 } }, 'gsc-task-1', 'gsc-exec-1'), /INVALID_SNAPSHOT/);
+  assert.throws(() => executeGscPipelineAudit(workspace, pipelineSnapshot, 'missing-task', 'gsc-exec-1'), /TASK_NOT_RUNNING/);
+});
