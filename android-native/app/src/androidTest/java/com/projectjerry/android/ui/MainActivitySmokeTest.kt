@@ -254,23 +254,12 @@ class MainActivitySmokeTest {
 
             // Recreate while the first confirmation dialog is still pending.
             // MainActivity.onDestroy must drain its cancellation registry safely.
-            scenario.recreate()
+            // Request recreation on the Activity itself. ActivityScenario.recreate()
+            // uses an instrumentation EmptyActivity handoff that can remove the
+            // target task on API 35 before the recreated Activity can be exercised.
+            scenario.onActivity { activity -> activity.recreate() }
             assertTrue("Jerry's recreated WebView must expose the trusted native bridge", awaitBridge(scenario))
-            // API 35's ActivityScenario recreation helper can leave its EmptyActivity
-            // in front of the target task. Reassert RESUMED, then use UiAutomator's
-            // shell launch to move the existing Jerry task above the instrumentation
-            // host; a Context.startActivity from the test process can be delivered to
-            // the existing Activity without actually bringing its task to the front.
-            scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
             val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
-            device.pressHome()
-            device.executeShellCommand(
-                "am start -n ${targetContext.packageName}/.ui.MainActivity -f 0x34000000"
-            )
-            assertTrue(
-                "Jerry's MainActivity must return to the foreground after recreation",
-                device.wait(Until.hasObject(By.pkg(targetContext.packageName)), 10_000L)
-            )
             postDuplicateRecoveryRequests(scenario, requestId, ownerUid, deviceId)
             assertTrue(
                 "The recreated Activity must accept a fresh request ID after teardown",
