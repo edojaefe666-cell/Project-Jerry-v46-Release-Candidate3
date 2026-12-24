@@ -15,9 +15,26 @@ test('durable task-kind registry resolves only explicitly registered server adap
   const gsc = adapter('gsc_pipeline_audit');
   const registry = createDurableTaskKindRegistry([workspace, gsc]);
   assert.deepEqual(registry.kinds(), ['gsc_pipeline_audit', 'workspace_audit']);
-  assert.equal(registry.resolve('workspace_audit'), workspace);
-  assert.equal(registry.resolve('gsc_pipeline_audit'), gsc);
+  assert.notEqual(registry.resolve('workspace_audit'), workspace);
+  assert.equal(registry.resolve('gsc_pipeline_audit').kind, 'gsc_pipeline_audit');
   assert.throws(() => registry.resolve('arbitrary_client_kind'), /TASK_KIND_UNSUPPORTED/);
+});
+
+test('registered adapters are immutable snapshots of trusted methods', async () => {
+  const original = adapter('workspace_audit');
+  const registry = createDurableTaskKindRegistry([original]);
+  const registered = registry.resolve('workspace_audit');
+  const originalExecute = original.execute;
+  original.execute = async () => ({ forged: true });
+  assert.equal(Object.isFrozen(registered), true);
+  assert.equal(registered.execute, originalExecute);
+  assert.deepEqual(await registered.execute(undefined, undefined), { result: true });
+  assert.throws(() => {
+    (registered as { execute: typeof original.execute }).execute = originalExecute;
+  }, TypeError);
+  assert.throws(() => {
+    (registry.kinds() as string[]).push('arbitrary_client_kind');
+  }, TypeError);
 });
 
 test('durable task-kind registry rejects duplicate and noncanonical kinds', () => {
@@ -27,6 +44,7 @@ test('durable task-kind registry rejects duplicate and noncanonical kinds', () =
   );
   assert.throws(() => createDurableTaskKindRegistry([adapter('WorkspaceAudit')]), /TASK_KIND_REGISTRY_INVALID/);
   assert.throws(() => createDurableTaskKindRegistry([adapter(' workspace_audit')]), /TASK_KIND_REGISTRY_INVALID/);
+  assert.throws(() => createDurableTaskKindRegistry([null as never]), /TASK_KIND_REGISTRY_INVALID/);
 });
 
 test('durable task-kind registry rejects incomplete lifecycle adapters', () => {
