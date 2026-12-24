@@ -169,7 +169,7 @@ export async function claimNextWorkspaceAuditTask(workerIdInput: string): Promis
     }
 
     const exhausted = await lockExpiredDurableTaskQueueItems(client);
-    for (const row of exhausted.rows) {
+    for (const row of exhausted) {
       const item={ownerId:Number(row.owner_id),queueId:String(row.queue_id),executionId:String(row.execution_id)};
       const reason='worker_lease_expired_after_retry_limit';
 
