@@ -91,11 +91,20 @@ test('shared lease renewal is conditional and appends heartbeat only after a suc
 });
 
 test('shared commit lease lock rejects a stale or expired lease', async () => {
-  const { client } = fakeClient(() => ({
-    rows: [{ status: 'claimed', lease_owner: 'worker-a', stop_epoch: 4, lease_expires_at: new Date(0) }],
+  const { client, calls } = fakeClient(() => ({
+    rows: [{ status: 'claimed', lease_owner: 'worker-a', stop_epoch: 4, lease_valid: false }],
     rowCount: 1,
   }));
   await assert.rejects(lockDurableTaskQueueLease(client, identity, 4), /WORKER_LEASE_LOST/);
+  assert.match(calls[0].sql, /lease_expires_at > now\(\)/);
+});
+
+test('shared commit lease validity is evaluated by PostgreSQL rather than the application clock', async () => {
+  const { client } = fakeClient(() => ({
+    rows: [{ status: 'claimed', lease_owner: 'worker-a', stop_epoch: 4, lease_valid: true }],
+    rowCount: 1,
+  }));
+  await assert.doesNotReject(lockDurableTaskQueueLease(client, identity, 4));
 });
 
 test('shared retry transition computes bounded backoff and does not retry at the cap', async () => {

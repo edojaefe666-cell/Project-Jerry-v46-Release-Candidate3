@@ -152,7 +152,7 @@ export async function lockDurableTaskQueueLease(
   currentStopEpoch: number,
 ): Promise<void> {
   const queue = await client.query(
-    `SELECT status,lease_owner,lease_expires_at,stop_epoch
+    `SELECT status,lease_owner,stop_epoch,(lease_expires_at > now()) AS lease_valid
        FROM jerry_task_execution_queue
       WHERE owner_id=$1 AND queue_id=$2 FOR UPDATE`,
     [item.ownerId, item.queueId],
@@ -160,7 +160,7 @@ export async function lockDurableTaskQueueLease(
   const row = queue.rows[0];
   if (!row || row.status !== 'claimed' || row.lease_owner !== item.leaseOwner ||
       Number(row.stop_epoch) !== currentStopEpoch || currentStopEpoch !== item.stopEpoch ||
-      !row.lease_expires_at || new Date(row.lease_expires_at).getTime() <= Date.now()) {
+      row.lease_valid !== true) {
     throw new Error('WORKER_LEASE_LOST: task lease is no longer owned by this worker.');
   }
 }
