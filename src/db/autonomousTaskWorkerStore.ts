@@ -1,14 +1,13 @@
 import type { PoolClient } from 'pg';
 import { createPool } from './index.ts';
 import { withSharedExecutionLease } from './executionControl.ts';
+import { DURABLE_TASK_WORKER_DURABLE_TASK_WORKER_LEASE_MS, durableTaskRetryDelaySeconds } from './durableTaskWorkerPolicy.ts';
 import { executeWorkspaceAudit, verifyWorkspaceAudit } from '../lib/workspaceAuditAdapter.ts';
 import type { WorkspaceAuditResult, WorkspaceAuditVerification, GscCommercialPipelineSnapshot } from '../lib/workspaceAuditAdapter.ts';
 export type { WorkspaceAuditTaskCounts, WorkspaceAuditResult, WorkspaceAuditVerification, GscCommercialPipelineSnapshot } from '../lib/workspaceAuditAdapter.ts';
 export { executeWorkspaceAudit, verifyWorkspaceAudit } from '../lib/workspaceAuditAdapter.ts';
 
 const pool = createPool();
-const LEASE_MS = 30_000;
-const MAX_BACKOFF_SECONDS = 300;
 
 export interface ClaimedWorkspaceAuditTask {
   queueId: string;
@@ -237,12 +236,12 @@ export async function claimNextWorkspaceAuditTask(workerIdInput: string): Promis
               heartbeat_at=now(),attempt_count=attempt_count+1,updated_at=now()
         WHERE queue_id=$3 AND owner_id=$4
         RETURNING attempt_count,max_attempts`,
-      [workerId,LEASE_MS,row.queue_id,row.owner_id],
+      [workerId,DURABLE_TASK_WORKER_LEASE_MS,row.queue_id,row.owner_id],
     );
     if (updated.rowCount !== 1) throw new Error('WORKER_CLAIM_RACE: queue item changed before claim.');
     const item={ownerId:Number(row.owner_id),queueId:String(row.queue_id),executionId:String(row.execution_id)};
     await appendQueueEvent(client,item,workerId,reclaimed?'lease_reclaimed':'claimed',{
-      attemptCount:Number(updated.rows[0].attempt_count),leaseMilliseconds:LEASE_MS,stopEpoch:lease.epoch,
+      attemptCount:Number(updated.rows[0].attempt_count),leaseMilliseconds:DURABLE_TASK_WORKER_LEASE_MS,stopEpoch:lease.epoch,
     });
     return {
       ...item,ownerUid:String(row.owner_uid),taskId:String(row.task_id),requestHash:String(row.request_hash),
@@ -272,7 +271,7 @@ export async function heartbeatClaimedWorkspaceAuditTask(item: ClaimedWorkspaceA
         WHERE owner_id=$2 AND queue_id=$3 AND status='claimed' AND lease_owner=$4
           AND stop_epoch=$5 AND lease_expires_at>now()
         RETURNING queue_id`,
-      [LEASE_MS,item.ownerId,item.queueId,item.leaseOwner,item.stopEpoch],
+      [DURABLE_TASK_WORKER_LEASE_MS,item.ownerId,item.queueId,item.leaseOwner,item.stopEpoch],
     );
     if(updated.rowCount!==1) return false;
     await appendQueueEvent(client,item,item.leaseOwner,'heartbeat',{stopEpoch:lease.epoch});
@@ -370,7 +369,7 @@ export async function failClaimedWorkspaceAuditTask(
     if(!row||row.status!=='claimed'||row.lease_owner!==item.leaseOwner) return;
     const canRetry=retryable&&Number(row.attempt_count)<Number(row.max_attempts);
     if(canRetry) {
-      const seconds=Math.min(MAX_BACKOFF_SECONDS,5*2**Math.max(0,Number(row.attempt_count)-1));
+      const seconds=durableTaskRetryDelaySeconds(Number(row.attempt_count));
       await client.query(
         `UPDATE jerry_task_execution_queue
             SET status='retry_wait',available_at=now()+($1::int*interval '1 second'),
