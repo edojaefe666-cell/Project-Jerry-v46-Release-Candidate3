@@ -25,12 +25,13 @@ test('registered adapters are immutable snapshots of trusted methods', async () 
   const registry = createDurableTaskKindRegistry([original]);
   const registered = registry.resolve('workspace_audit');
   const originalExecute = original.execute;
-  original.execute = async () => ({ forged: true });
+  (original as unknown as { execute: (...args: unknown[]) => Promise<unknown> }).execute =
+    async () => ({ forged: true });
   assert.equal(Object.isFrozen(registered), true);
   assert.equal(registered.execute, originalExecute);
   assert.deepEqual(await registered.execute(undefined, undefined), { result: true });
   assert.throws(() => {
-    (registered as { execute: typeof original.execute }).execute = originalExecute;
+    (registered as unknown as { execute: typeof original.execute }).execute = originalExecute;
   }, TypeError);
   assert.throws(() => {
     (registry.kinds() as string[]).push('arbitrary_client_kind');
