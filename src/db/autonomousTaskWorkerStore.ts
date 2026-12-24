@@ -308,6 +308,10 @@ export async function completeClaimedWorkspaceAuditTask(
     );
     if(workspace.rows.length!==1) throw new Error('WORKER_WORKSPACE_MISSING: canonical owner workspace is unavailable.');
     const currentCommercialPipeline=await readGscCommercialPipelineSnapshot(client,item.ownerUid);
+    if (!result.commercialPipeline ||
+        JSON.stringify(currentCommercialPipeline) !== JSON.stringify(result.commercialPipeline)) {
+      throw new Error('WORKER_COMMERCIAL_EVIDENCE_STALE: owner-scoped commercial evidence changed before completion.');
+    }
     const adapterContext: WorkspaceAuditAdapterContext = {
       item,
       commitEvidence: {
