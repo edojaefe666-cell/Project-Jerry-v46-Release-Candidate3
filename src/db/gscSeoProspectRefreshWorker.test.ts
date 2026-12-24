@@ -41,7 +41,7 @@ function setup(overrides:Record<string,unknown>={}) {
 test('worker claims one job, retrieves, independently reads back and completes verified evidence',async()=>{
   const h=setup();
   const result=await runNextGscSeoProspectRefresh(h.dependencies as never);
-  assert.equal(result.status,'completed');
+  assert.equal(result.status,'completed',JSON.stringify(result));
   assert.equal(h.calls.complete.length,1);
   assert.equal(h.calls.fail.length,0);
   assert.equal(h.calls.block.length,0);
