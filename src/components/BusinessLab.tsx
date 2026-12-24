@@ -38,6 +38,7 @@ import {
 } from '../lib/gscCommerceOffersClient';
 import {
   approveGscCommerceProposal,
+  issueGscBuyerCheckoutLink,
   createGscCommerceCustomer,
   createGscCommerceOrder,
   type GscCommerceCustomer,
@@ -185,6 +186,7 @@ export function BusinessLab({
   const [commerceSaving, setCommerceSaving] = useState(false);
   const [commerceError, setCommerceError] = useState<string | null>(null);
   const [commerceNotice, setCommerceNotice] = useState<string | null>(null);
+  const [buyerCheckoutPageUrl, setBuyerCheckoutPageUrl] = useState<string | null>(null);
   const [selectedOfferId, setSelectedOfferId] = useState<string | null>(null);
   const [offerHistory, setOfferHistory] = useState<GscOfferEvent[]>([]);
   const [checkoutReadiness, setCheckoutReadiness] = useState<GscCheckoutReadiness | null>(null);
@@ -220,6 +222,7 @@ export function BusinessLab({
     currency: 'USD',
     eligibleCountries: ['US'],
     termsVersion: 'v1',
+    termsText: '',
   });
 
   const refreshCommerceOffers = async () => {
@@ -233,7 +236,7 @@ export function BusinessLab({
       ]);
       setCommerceWorkspaceState(snapshot.state);
       setCommerceFailedSections(snapshot.failedSections);
-      setCommerceOffers(snapshot.offers);
+      setCommerceOffers(snapshot.offers.map(offer => ({ ...offer, termsText: offer.termsText ?? null })));
       setCommerceCustomers(snapshot.customers);
       setCommerceOrders(snapshot.orders);
       setCommerceProspects(snapshot.prospects);
@@ -483,8 +486,9 @@ export function BusinessLab({
     if (commerceSaving) return;
     const countries = offerDraft.eligibleCountries;
     if (!offerDraft.title.trim() || !/^[1-9][0-9]*$/.test(offerDraft.amountMinorUnits) ||
-        countries.length === 0 || countries.some(country => !/^[A-Z]{2}$/.test(country))) {
-      setCommerceError('Enter a title, positive minor-unit amount and valid ISO country codes.');
+        countries.length === 0 || countries.some(country => !/^[A-Z]{2}$/.test(country)) ||
+        offerDraft.termsText.trim().length < 20 || offerDraft.termsText.trim().length > 20000) {
+      setCommerceError('Enter a title, positive minor-unit amount, valid ISO country codes and buyer-readable terms of 20–20,000 characters.');
       return;
     }
     setCommerceSaving(true);
@@ -492,7 +496,7 @@ export function BusinessLab({
     setCommerceNotice(null);
     try {
       await createGscCommerceOffer({ ...offerDraft, title: offerDraft.title.trim() });
-      setOfferDraft(current => ({ ...current, title: '', amountMinorUnits: '' }));
+      setOfferDraft(current => ({ ...current, title: '', amountMinorUnits: '', termsText: '' }));
       setCommerceNotice('Draft saved. It is not published and cannot be purchased until separately approved and checkout eligibility is verified.');
       await refreshCommerceOffers();
     } catch (error) {
@@ -619,6 +623,32 @@ export function BusinessLab({
       setCommerceError(error instanceof Error ? error.message : 'Proposal approval failed.');
     } finally {
       setCommerceSaving(false);
+    }
+  };
+
+  const handleIssueBuyerCheckoutLink = async (order: GscCommerceOrder) => {
+    setCommerceSaving(true);
+    setCommerceError(null);
+    setCommerceNotice(null);
+    setBuyerCheckoutPageUrl(null);
+    try {
+      const result = await issueGscBuyerCheckoutLink(order.id);
+      setBuyerCheckoutPageUrl(new URL(result.checkoutPagePath, window.location.origin).toString());
+      setCommerceNotice('Buyer checkout page prepared. Share this link only with the intended customer.');
+    } catch (error) {
+      setCommerceError(error instanceof Error ? error.message : 'Unable to issue buyer checkout link.');
+    } finally {
+      setCommerceSaving(false);
+    }
+  };
+
+  const handleCopyBuyerCheckoutLink = async () => {
+    if (!buyerCheckoutPageUrl) return;
+    try {
+      await navigator.clipboard.writeText(buyerCheckoutPageUrl);
+      setCommerceNotice('Buyer checkout link copied. Share it only with the intended customer.');
+    } catch {
+      setCommerceError('Clipboard access was unavailable. Select and copy the displayed buyer link manually.');
     }
   };
 
@@ -2295,6 +2325,12 @@ export function BusinessLab({
                 <input required maxLength={80} value={offerDraft.termsVersion} onChange={e => setOfferDraft(v => ({ ...v, termsVersion: e.target.value }))}
                   className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm" />
               </label>
+              <label className="text-xs text-slate-600 md:col-span-2 xl:col-span-4">Buyer-facing offer terms
+                <textarea required minLength={20} maxLength={20000} rows={6} value={offerDraft.termsText}
+                  onChange={e => setOfferDraft(v => ({ ...v, termsText: e.target.value }))}
+                  className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+                  placeholder="Explain deliverables, delivery timing, refund conditions, support, exclusions and any recurring charges." />
+              </label>
               <div className="md:col-span-2 xl:col-span-4">
                 <button type="submit" disabled={commerceSaving} className="px-4 py-2 text-xs font-medium text-white bg-slate-900 rounded-lg disabled:opacity-50">
                   {commerceSaving ? 'Saving…' : 'Save draft offer'}
@@ -2349,8 +2385,16 @@ export function BusinessLab({
                     <p className="text-xs text-slate-500">{order.status.replaceAll('_', ' ')} · {order.currency} {(Number(order.amountMinorUnits) / 100).toFixed(2)} · terms {order.termsVersion}</p>
                   </div>
                   {order.status === 'proposal_draft' && <button type="button" disabled={commerceSaving} onClick={() => void handleApproveCommerceOrder(order)} className="px-3 py-1.5 text-xs border border-slate-300 rounded-md disabled:opacity-50">Approve proposal</button>}
+                  {order.status === 'proposal_approved' && <button type="button" disabled={commerceSaving} onClick={() => void handleIssueBuyerCheckoutLink(order)} className="px-3 py-1.5 text-xs border border-slate-300 rounded-md disabled:opacity-50">Prepare buyer checkout</button>}
                 </article>
               ))}
+              {buyerCheckoutPageUrl && (
+                <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
+                  <p className="text-xs font-semibold text-slate-800">Buyer checkout link · share only with the intended customer</p>
+                  <p className="mt-1 break-all text-xs text-slate-600">{buyerCheckoutPageUrl}</p>
+                  <button type="button" onClick={() => void handleCopyBuyerCheckoutLink()} className="mt-2 rounded-md border border-slate-300 px-3 py-1.5 text-xs font-medium">Copy buyer link</button>
+                </div>
+              )}
             </div>
           </section>
 
