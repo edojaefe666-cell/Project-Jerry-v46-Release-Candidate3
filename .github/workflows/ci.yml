@@ -92,3 +92,32 @@ jobs:
         run: bun run verify:release
       - name: Build production backend container
         run: docker build --tag jerry-backend:ci .
+
+  # The web/native bridge code must remain buildable on desktop operating systems.
+  # macOS inventories available Xcode simulators; this is not an iOS app build.
+  platform-smoke:
+    name: Cross-platform web smoke (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+      - name: Install locked dependencies
+        run: bun install --frozen-lockfile
+      - name: Type-check
+        run: bun run lint
+      - name: Build web application
+        run: bun run build
+      - name: Verify APK upgrade identity policy
+        run: bun run test:android-upgrade
+      - name: Inventory Apple simulator toolchain
+        if: runner.os == 'macOS'
+        run: |
+          xcodebuild -version
+          xcrun simctl list devices available
