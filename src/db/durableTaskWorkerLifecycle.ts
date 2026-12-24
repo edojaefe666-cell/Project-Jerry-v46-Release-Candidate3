@@ -313,3 +313,27 @@ export async function failExpiredDurableTaskQueueItem(
     retriesExhausted: true,
   });
 }
+
+
+export interface DurableTaskQueueFailureState {
+  status: string;
+  lease_owner: string | null;
+  attempt_count: number;
+  max_attempts: number;
+}
+
+/** Lock the exact queue row before the domain layer chooses retry or terminal projection. */
+export async function lockDurableTaskQueueFailureState(
+  client: PoolClient,
+  ownerId: number,
+  queueId: string,
+): Promise<DurableTaskQueueFailureState | null> {
+  const result = await client.query(
+    `SELECT status,lease_owner,attempt_count,max_attempts
+       FROM jerry_task_execution_queue
+      WHERE owner_id=$1 AND queue_id=$2 FOR UPDATE`,
+    [ownerId, queueId],
+  );
+  const row = result.rows[0] as DurableTaskQueueFailureState | undefined;
+  return row ?? null;
+}
