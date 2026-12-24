@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { withPgTransaction } from './transaction.ts';
 import {
   DURABLE_TASK_WORKER_LEASE_MS,
   durableTaskCanRetry,
@@ -64,16 +65,7 @@ function canonicalHttps(value: string): string {
   return url.href;
 }
 async function tx<T>(pool: GscSeoRefreshQueuePool, work: (client: Client) => Promise<T>): Promise<T> {
-  const client = await pool.connect();
-  try {
-    await client.query('BEGIN');
-    const value = await work(client);
-    await client.query('COMMIT');
-    return value;
-  } catch (error) {
-    await client.query('ROLLBACK').catch(() => undefined);
-    throw error;
-  } finally { client.release(); }
+  return withPgTransaction(() => pool.connect(), work);
 }
 function job(row: Record<string, unknown>): ClaimedGscSeoRefreshJob {
   return {

@@ -1,4 +1,5 @@
 import type { Pool, PoolClient } from 'pg';
+import { withPgTransaction } from './transaction.ts';
 import {
   DURABLE_TASK_WORKER_LEASE_MS,
   durableTaskCanRetry,
@@ -23,18 +24,7 @@ export async function withDurableTaskTransaction<T>(
   pool: Pool,
   work: (client: PoolClient) => Promise<T>,
 ): Promise<T> {
-  const client = await pool.connect();
-  try {
-    await client.query('BEGIN');
-    const result = await work(client);
-    await client.query('COMMIT');
-    return result;
-  } catch (error) {
-    try { await client.query('ROLLBACK'); } catch { /* preserve original failure */ }
-    throw error;
-  } finally {
-    client.release();
-  }
+  return withPgTransaction(() => pool.connect(), work);
 }
 
 export async function appendDurableTaskQueueEvent(

@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { PoolClient } from 'pg';
+import { withDurableTaskTransaction } from './durableTaskWorkerLifecycle.ts';
 import {
   appendDurableTaskQueueEvent,
   blockStaleDurableTaskQueueItems,
@@ -17,6 +18,42 @@ import {
   scheduleDurableTaskQueueRetry,
   type DurableTaskQueueIdentity,
 } from './durableTaskWorkerLifecycle.ts';
+
+
+test('shared transaction commits successful work and always releases its client', async () => {
+  const calls: string[] = [];
+  const client = {
+    async query(sql: string) { calls.push(sql); return { rows: [], rowCount: 0 }; },
+    release() { calls.push('RELEASE'); },
+  };
+  const result = await withDurableTaskTransaction(
+    { async connect() { return client as unknown as PoolClient; } } as import('pg').Pool,
+    async () => { calls.push('WORK'); return 'committed'; },
+  );
+  assert.equal(result, 'committed');
+  assert.deepEqual(calls, ['BEGIN', 'WORK', 'COMMIT', 'RELEASE']);
+});
+
+test('shared transaction rolls back failed work, preserves the original error and releases its client', async () => {
+  const calls: string[] = [];
+  const failure = new Error('work failed');
+  const client = {
+    async query(sql: string) {
+      calls.push(sql);
+      if (sql === 'ROLLBACK') throw new Error('rollback failed');
+      return { rows: [], rowCount: 0 };
+    },
+    release() { calls.push('RELEASE'); },
+  };
+  await assert.rejects(
+    withDurableTaskTransaction(
+      { async connect() { return client as unknown as PoolClient; } } as import('pg').Pool,
+      async () => { calls.push('WORK'); throw failure; },
+    ),
+    error => error === failure,
+  );
+  assert.deepEqual(calls, ['BEGIN', 'WORK', 'ROLLBACK', 'RELEASE']);
+});
 
 const identity: DurableTaskQueueIdentity = {
   ownerId: 17,
