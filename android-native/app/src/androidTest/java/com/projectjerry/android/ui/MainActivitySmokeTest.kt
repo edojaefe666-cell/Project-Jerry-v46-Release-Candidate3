@@ -256,23 +256,17 @@ class MainActivitySmokeTest {
             // MainActivity.onDestroy must drain its cancellation registry safely.
             scenario.recreate()
             assertTrue("Jerry's recreated WebView must expose the trusted native bridge", awaitBridge(scenario))
-            // API 35's ActivityScenario recreation helper can temporarily leave its
-            // EmptyActivity in front of the target. Reassert RESUMED before sending
-            // the second request so the owner confirmation is shown by a foreground
-            // Activity rather than being silently queued behind the test host.
+            // API 35's ActivityScenario recreation helper can leave its EmptyActivity
+            // in front of the target task. Reassert RESUMED, then use UiAutomator's
+            // shell launch to move the existing Jerry task above the instrumentation
+            // host; a Context.startActivity from the test process can be delivered to
+            // the existing Activity without actually bringing its task to the front.
             scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
-            // ActivityScenario's API 35 EmptyActivity may remain in the foreground
-            // after recreation. Bring the existing Jerry task back to the front
-            // without creating a second MainActivity instance before exercising
-            // the native confirmation window.
-            targetContext.startActivity(
-                Intent(targetContext, MainActivity::class.java).addFlags(
-                    Intent.FLAG_ACTIVITY_NEW_TASK or
-                        Intent.FLAG_ACTIVITY_CLEAR_TOP or
-                        Intent.FLAG_ACTIVITY_SINGLE_TOP
-                )
-            )
             val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+            device.pressHome()
+            device.executeShellCommand(
+                "am start -n ${targetContext.packageName}/.ui.MainActivity -f 0x34000000"
+            )
             assertTrue(
                 "Jerry's MainActivity must return to the foreground after recreation",
                 device.wait(Until.hasObject(By.pkg(targetContext.packageName)), 10_000L)
