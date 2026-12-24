@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { executeWorkspaceAudit, verifyWorkspaceAudit } from './autonomousTaskWorkerStore.ts';
+import { executeWorkspaceAudit, verifyWorkspaceAudit } from '../lib/workspaceAuditAdapter.ts';
 
 const snapshot={
   goals:[{id:'goal-1'}],
