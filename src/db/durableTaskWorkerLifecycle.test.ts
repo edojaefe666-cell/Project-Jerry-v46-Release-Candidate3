@@ -1,0 +1,125 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import type { PoolClient } from 'pg';
+import {
+  appendDurableTaskQueueEvent,
+  claimDurableTaskQueueItem,
+  completeDurableTaskQueueItem,
+  failDurableTaskQueueItem,
+  lockDurableTaskQueueLease,
+  renewDurableTaskQueueLease,
+  scheduleDurableTaskQueueRetry,
+  type DurableTaskQueueIdentity,
+} from './durableTaskWorkerLifecycle.ts';
+
+const identity: DurableTaskQueueIdentity = {
+  ownerId: 17,
+  queueId: 'queue-1',
+  executionId: 'execution-1',
+  leaseOwner: 'worker-a',
+  stopEpoch: 4,
+};
+
+function fakeClient(
+  respond: (sql: string, values?: unknown[]) => { rows?: Record<string, unknown>[]; rowCount?: number },
+) {
+  const calls: Array<{ sql: string; values?: unknown[] }> = [];
+  const client = {
+    query: async (sql: string, values?: unknown[]) => {
+      calls.push({ sql, values });
+      return respond(sql, values);
+    },
+  } as unknown as PoolClient;
+  return { client, calls };
+}
+
+test('shared claim is kind-scoped, epoch-fenced, skip-locked and emits a claim event', async () => {
+  const { client, calls } = fakeClient(sql => {
+    if (sql.includes('SELECT q.*,u.uid AS owner_uid')) {
+      return { rows: [{
+        owner_id: 17, queue_id: 'queue-1', execution_id: 'execution-1',
+        task_id: 'task-1', request_hash: 'hash', owner_uid: 'owner-uid', status: 'queued',
+      }] };
+    }
+    if (sql.includes('UPDATE jerry_task_execution_queue')) {
+      return { rows: [{ attempt_count: 1, max_attempts: 4 }], rowCount: 1 };
+    }
+    return { rows: [], rowCount: 1 };
+  });
+  const claimed = await claimDurableTaskQueueItem(client, {
+    executionKind: 'workspace_audit', workerId: 'worker-a', stopEpoch: 4,
+  });
+  assert.equal(claimed?.attemptCount, 1);
+  assert.equal(claimed?.maxAttempts, 4);
+  assert.equal(claimed?.reclaimed, false);
+  assert.match(calls[0].sql, /FOR UPDATE OF q SKIP LOCKED/);
+  assert.deepEqual(calls[0].values, ['workspace_audit', 4]);
+  assert.deepEqual(calls[1].values, ['worker-a', 30_000, 17, 'queue-1', 'workspace_audit', 4]);
+  assert.equal(calls[2].values?.[4], 'claimed');
+});
+
+test('shared claim rejects unknown or malformed kinds before touching the database', async () => {
+  const { client, calls } = fakeClient(() => ({ rows: [], rowCount: 0 }));
+  await assert.rejects(
+    claimDurableTaskQueueItem(client, { executionKind: 'Workspace Audit', workerId: 'w', stopEpoch: 1 }),
+    /DURABLE_TASK_CLAIM_INPUT_INVALID/,
+  );
+  assert.equal(calls.length, 0);
+});
+
+test('shared lease renewal is conditional and appends heartbeat only after a successful update', async () => {
+  let changed = false;
+  const { client, calls } = fakeClient(sql => {
+    if (sql.includes('UPDATE jerry_task_execution_queue')) {
+      return changed ? { rows: [{ queue_id: identity.queueId }], rowCount: 1 } : { rows: [], rowCount: 0 };
+    }
+    return { rows: [], rowCount: 1 };
+  });
+  assert.equal(await renewDurableTaskQueueLease(client, identity), false);
+  assert.equal(calls.length, 1);
+  changed = true;
+  assert.equal(await renewDurableTaskQueueLease(client, identity), true);
+  assert.equal(calls.length, 3);
+  assert.match(calls[1].sql, /lease_expires_at>now\(\)/);
+  assert.equal(calls[2].values?.[4], 'heartbeat');
+});
+
+test('shared commit lease lock rejects a stale or expired lease', async () => {
+  const { client } = fakeClient(() => ({
+    rows: [{ status: 'claimed', lease_owner: 'worker-a', stop_epoch: 4, lease_expires_at: new Date(0) }],
+    rowCount: 1,
+  }));
+  await assert.rejects(lockDurableTaskQueueLease(client, identity, 4), /WORKER_LEASE_LOST/);
+});
+
+test('shared retry transition computes bounded backoff and does not retry at the cap', async () => {
+  const { client, calls } = fakeClient(() => ({ rows: [], rowCount: 1 }));
+  assert.equal(await scheduleDurableTaskQueueRetry(client, identity, 'temporary', 3, 5), true);
+  assert.equal(calls[0].values?.[0], 20);
+  assert.equal(calls[1].values?.[4], 'retry_scheduled');
+  assert.equal(await scheduleDurableTaskQueueRetry(client, identity, 'permanent', 5, 5), false);
+  assert.equal(calls.length, 2);
+});
+
+test('shared completion and failure transitions are owner/lease fenced and append lifecycle events', async () => {
+  const completed = fakeClient(() => ({ rows: [], rowCount: 1 }));
+  await completeDurableTaskQueueItem(completed.client, identity,
+    { taskId: 'task-1' }, { verifierId: 'verifier-v1', evidenceDigest: 'digest' });
+  assert.equal(completed.calls.length, 3);
+  assert.match(completed.calls[0].sql, /status='claimed'.*lease_owner=\$5/s);
+  assert.equal(completed.calls[1].values?.[4], 'verified');
+  assert.equal(completed.calls[2].values?.[4], 'completed');
+
+  const failed = fakeClient(() => ({ rows: [], rowCount: 1 }));
+  await failDurableTaskQueueItem(failed.client, identity, 'exhausted');
+  assert.equal(failed.calls.length, 2);
+  assert.equal(failed.calls[1].values?.[4], 'failed');
+});
+
+test('shared completion fails closed if the queue row is no longer claimed by this worker', async () => {
+  const { client } = fakeClient(() => ({ rows: [], rowCount: 0 }));
+  await assert.rejects(
+    completeDurableTaskQueueItem(client, identity, { taskId: 'task-1' }, { verifierId: 'v1' }),
+    /WORKER_LEASE_LOST/,
+  );
+});
