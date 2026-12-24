@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import { createPool } from './index.ts';
+import { withPgTransaction } from './transaction.ts';
 import { postJournalEntryInTransaction } from './journal.ts';
 import { withSharedExecutionLease } from './executionControl.ts';
 import { captureVerifiedSponsorshipSettlement } from '../lib/sponsorshipSettlementCapture.ts';
@@ -17,18 +18,7 @@ export type SponsorshipReviewEventType =
   | 'award_verified' | 'funds_received' | 'fulfilment_verified';
 
 async function transaction<T>(work: (client: PoolClient) => Promise<T>): Promise<T> {
-  const client = await createPool().connect();
-  try {
-    await client.query('BEGIN');
-    const value = await work(client);
-    await client.query('COMMIT');
-    return value;
-  } catch (error) {
-    await client.query('ROLLBACK');
-    throw error;
-  } finally {
-    client.release();
-  }
+  return withPgTransaction(() => createPool().connect(), work);
 }
 
 export async function createSponsorshipProposalVersion(input: {
