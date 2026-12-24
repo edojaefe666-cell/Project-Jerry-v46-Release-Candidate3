@@ -147,7 +147,7 @@ export async function claimNextWorkspaceAuditTask(workerIdInput: string): Promis
   const workerId = requiredText(workerIdInput,'worker identity',160);
   return withSharedExecutionLease(async lease => transaction(async client => {
     const blocked = await blockStaleDurableTaskQueueItems(client, lease.epoch);
-    for (const row of blocked.rows) {
+    for (const row of blocked) {
       const item={ownerId:Number(row.owner_id),queueId:String(row.queue_id),executionId:String(row.execution_id)};
       await client.query(
         `UPDATE task_executions SET status='interrupted',checkpoint='Shared STOP epoch changed before worker execution.',updated_at=now()
