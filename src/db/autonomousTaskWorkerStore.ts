@@ -2,6 +2,16 @@ import type { PoolClient } from 'pg';
 import { createPool } from './index.ts';
 import { withSharedExecutionLease } from './executionControl.ts';
 import { DURABLE_TASK_WORKER_LEASE_MS, durableTaskCanRetry, durableTaskRetryDelaySeconds } from './durableTaskWorkerPolicy.ts';
+import {
+  appendDurableTaskQueueEvent as appendQueueEvent,
+  claimDurableTaskQueueItem,
+  completeDurableTaskQueueItem,
+  failDurableTaskQueueItem,
+  lockDurableTaskQueueLease,
+  renewDurableTaskQueueLease,
+  scheduleDurableTaskQueueRetry,
+  withDurableTaskTransaction,
+} from './durableTaskWorkerLifecycle.ts';
 import { executeWorkspaceAudit, verifyWorkspaceAudit } from '../lib/workspaceAuditAdapter.ts';
 import type { WorkspaceAuditResult, WorkspaceAuditVerification, GscCommercialPipelineSnapshot } from '../lib/workspaceAuditAdapter.ts';
 export type { WorkspaceAuditTaskCounts, WorkspaceAuditResult, WorkspaceAuditVerification, GscCommercialPipelineSnapshot } from '../lib/workspaceAuditAdapter.ts';
@@ -105,30 +115,7 @@ export async function readOwnerGscCommercialPipelineSnapshot(ownerUidInput: stri
 }
 
 async function transaction<T>(work: (client: PoolClient) => Promise<T>): Promise<T> {
-  const client = await pool.connect();
-  try {
-    await client.query('BEGIN');
-    const result = await work(client);
-    await client.query('COMMIT');
-    return result;
-  } catch (error) {
-    try { await client.query('ROLLBACK'); } catch { /* preserve original failure */ }
-    throw error;
-  } finally {
-    client.release();
-  }
-}
-
-async function appendQueueEvent(
-  client: PoolClient, item: { ownerId: number; queueId: string; executionId: string },
-  actorId: string, eventType: string, details: Record<string, unknown>,
-): Promise<void> {
-  await client.query(
-    `INSERT INTO jerry_task_execution_queue_events
-      (owner_id,queue_id,execution_id,actor_id,event_type,details_json,created_at)
-     VALUES($1,$2,$3,$4,$5,$6::jsonb,now())`,
-    [item.ownerId,item.queueId,item.executionId,actorId,eventType,JSON.stringify(details)],
-  );
+  return withDurableTaskTransaction(pool, work);
 }
 
 async function updateTaskWorkspace(
@@ -215,38 +202,25 @@ export async function claimNextWorkspaceAuditTask(workerIdInput: string): Promis
       await appendQueueEvent(client,item,workerId,'failed',{reason,retriesExhausted:true});
     }
 
-    const selected = await client.query(
-      `SELECT q.*,u.uid AS owner_uid
-         FROM jerry_task_execution_queue q
-         JOIN users u ON u.id=q.owner_id
-        WHERE q.execution_kind='workspace_audit' AND q.stop_epoch=$1
-          AND q.attempt_count<q.max_attempts
-          AND ((q.status IN ('queued','retry_wait') AND q.available_at<=now())
-            OR (q.status='claimed' AND q.lease_expires_at<=now()))
-        ORDER BY q.priority DESC,q.available_at ASC,q.created_at ASC
-        LIMIT 1 FOR UPDATE OF q SKIP LOCKED`,
-      [lease.epoch],
-    );
-    if (selected.rows.length !== 1) return null;
-    const row = selected.rows[0];
-    const reclaimed = row.status === 'claimed';
-    const updated = await client.query(
-      `UPDATE jerry_task_execution_queue
-          SET status='claimed',lease_owner=$1,lease_expires_at=now()+($2::int * interval '1 millisecond'),
-              heartbeat_at=now(),attempt_count=attempt_count+1,updated_at=now()
-        WHERE queue_id=$3 AND owner_id=$4
-        RETURNING attempt_count,max_attempts`,
-      [workerId,DURABLE_TASK_WORKER_LEASE_MS,row.queue_id,row.owner_id],
-    );
-    if (updated.rowCount !== 1) throw new Error('WORKER_CLAIM_RACE: queue item changed before claim.');
-    const item={ownerId:Number(row.owner_id),queueId:String(row.queue_id),executionId:String(row.execution_id)};
-    await appendQueueEvent(client,item,workerId,reclaimed?'lease_reclaimed':'claimed',{
-      attemptCount:Number(updated.rows[0].attempt_count),leaseMilliseconds:DURABLE_TASK_WORKER_LEASE_MS,stopEpoch:lease.epoch,
+    const claimed = await claimDurableTaskQueueItem(client, {
+      executionKind: 'workspace_audit',
+      workerId,
+      stopEpoch: lease.epoch,
+      leaseMilliseconds: DURABLE_TASK_WORKER_LEASE_MS,
     });
+    if (!claimed) return null;
+    const row = claimed.row;
     return {
-      ...item,ownerUid:String(row.owner_uid),taskId:String(row.task_id),requestHash:String(row.request_hash),
-      stopEpoch:lease.epoch,attemptCount:Number(updated.rows[0].attempt_count),
-      maxAttempts:Number(updated.rows[0].max_attempts),leaseOwner:workerId,
+      ownerId: Number(row.owner_id),
+      queueId: String(row.queue_id),
+      executionId: String(row.execution_id),
+      ownerUid: String(row.owner_uid),
+      taskId: String(row.task_id),
+      requestHash: String(row.request_hash),
+      stopEpoch: lease.epoch,
+      attemptCount: claimed.attemptCount,
+      maxAttempts: claimed.maxAttempts,
+      leaseOwner: workerId,
     };
   }));
 }
@@ -265,17 +239,7 @@ export async function readWorkspaceForClaimedTask(item: ClaimedWorkspaceAuditTas
 export async function heartbeatClaimedWorkspaceAuditTask(item: ClaimedWorkspaceAuditTask): Promise<boolean> {
   return withSharedExecutionLease(async lease => transaction(async client => {
     if(lease.epoch!==item.stopEpoch) return false;
-    const updated=await client.query(
-      `UPDATE jerry_task_execution_queue
-          SET heartbeat_at=now(),lease_expires_at=now()+($1::int * interval '1 millisecond'),updated_at=now()
-        WHERE owner_id=$2 AND queue_id=$3 AND status='claimed' AND lease_owner=$4
-          AND stop_epoch=$5 AND lease_expires_at>now()
-        RETURNING queue_id`,
-      [DURABLE_TASK_WORKER_LEASE_MS,item.ownerId,item.queueId,item.leaseOwner,item.stopEpoch],
-    );
-    if(updated.rowCount!==1) return false;
-    await appendQueueEvent(client,item,item.leaseOwner,'heartbeat',{stopEpoch:lease.epoch});
-    return true;
+    return renewDurableTaskQueueLease(client, item, DURABLE_TASK_WORKER_LEASE_MS);
   }));
 }
 
@@ -289,17 +253,7 @@ export async function completeClaimedWorkspaceAuditTask(
   }
   await withSharedExecutionLease(async lease => transaction(async client => {
     if(lease.epoch!==item.stopEpoch) throw new Error('WORKER_STOP_EPOCH_STALE: STOP epoch changed before completion.');
-    const queue=await client.query(
-      `SELECT status,lease_owner,lease_expires_at,stop_epoch
-         FROM jerry_task_execution_queue
-        WHERE owner_id=$1 AND queue_id=$2 FOR UPDATE`,
-      [item.ownerId,item.queueId],
-    );
-    const row=queue.rows[0];
-    if(!row||row.status!=='claimed'||row.lease_owner!==item.leaseOwner||
-       Number(row.stop_epoch)!==lease.epoch||new Date(row.lease_expires_at).getTime()<=Date.now()) {
-      throw new Error('WORKER_LEASE_LOST: task lease is no longer owned by this worker.');
-    }
+    await lockDurableTaskQueueLease(client, item, lease.epoch);
     const execution=await client.query(
       `SELECT status FROM task_executions WHERE user_id=$1 AND execution_id=$2 FOR UPDATE`,
       [item.ownerId,item.executionId],
@@ -344,15 +298,7 @@ export async function completeClaimedWorkspaceAuditTask(
       [item.ownerId,item.executionId,item.taskId,item.ownerUid,
        JSON.stringify({workerId:item.leaseOwner,verificationId:verification.verifierId,evidenceDigest:verification.evidenceDigest})],
     );
-    await client.query(
-      `UPDATE jerry_task_execution_queue
-          SET status='completed',lease_owner=NULL,lease_expires_at=NULL,heartbeat_at=NULL,
-              result_json=$1::jsonb,verification_json=$2::jsonb,completed_at=now(),updated_at=now(),last_error=NULL
-        WHERE owner_id=$3 AND queue_id=$4 AND status='claimed'`,
-      [JSON.stringify(result),JSON.stringify(verification),item.ownerId,item.queueId],
-    );
-    await appendQueueEvent(client,item,item.leaseOwner,'verified',{verifierId:verification.verifierId,evidenceDigest:verification.evidenceDigest});
-    await appendQueueEvent(client,item,item.leaseOwner,'completed',{taskId:item.taskId,executionId:item.executionId});
+    await completeDurableTaskQueueItem(client, item, result, verification);
   }));
 }
 
@@ -367,23 +313,11 @@ export async function failClaimedWorkspaceAuditTask(
         WHERE owner_id=$1 AND queue_id=$2 FOR UPDATE`,[item.ownerId,item.queueId]);
     const row=found.rows[0];
     if(!row||row.status!=='claimed'||row.lease_owner!==item.leaseOwner) return;
-    const canRetry=durableTaskCanRetry(retryable,Number(row.attempt_count),Number(row.max_attempts));
-    if(canRetry) {
-      const seconds=durableTaskRetryDelaySeconds(Number(row.attempt_count));
-      await client.query(
-        `UPDATE jerry_task_execution_queue
-            SET status='retry_wait',available_at=now()+($1::int*interval '1 second'),
-                lease_owner=NULL,lease_expires_at=NULL,heartbeat_at=NULL,last_error=$2,updated_at=now()
-          WHERE owner_id=$3 AND queue_id=$4`,
-        [seconds,message,item.ownerId,item.queueId]);
-      await appendQueueEvent(client,item,item.leaseOwner,'retry_scheduled',{error:message,backoffSeconds:seconds});
-      return;
-    }
-    await client.query(
-      `UPDATE jerry_task_execution_queue
-          SET status='failed',lease_owner=NULL,lease_expires_at=NULL,heartbeat_at=NULL,
-              last_error=$1,updated_at=now()
-        WHERE owner_id=$2 AND queue_id=$3`,[message,item.ownerId,item.queueId]);
+    const retryScheduled=await scheduleDurableTaskQueueRetry(
+      client,item,message,Number(row.attempt_count),Number(row.max_attempts),retryable,
+    );
+    if(retryScheduled) return;
+    await failDurableTaskQueueItem(client,item,message);
     await client.query(
       `UPDATE task_executions SET status='interrupted',checkpoint=$1,updated_at=now()
         WHERE user_id=$2 AND execution_id=$3 AND status='running'`,
@@ -396,7 +330,7 @@ export async function failClaimedWorkspaceAuditTask(
        VALUES($1,$2,$3,$4,'interrupted','running','interrupted',$5::jsonb,now())`,
       [item.ownerId,item.executionId,item.taskId,item.ownerUid,
        JSON.stringify({workerId:item.leaseOwner,error:message,retriesExhausted:true})]);
-    await appendQueueEvent(client,item,item.leaseOwner,'failed',{error:message,retriesExhausted:true});
+
   }));
 }
 
