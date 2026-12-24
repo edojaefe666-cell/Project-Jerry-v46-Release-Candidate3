@@ -24,7 +24,10 @@ export interface DurableTaskKindRegistry<TContext> {
 }
 
 export function createDurableTaskKindRegistry<TContext>(
-  adapters: readonly DurableTaskKindAdapter<TContext, never, never, never>[],
+  // Adapters may have different snapshot/result types. Erase those types only
+  // at this heterogeneous registry boundary; each adapter remains strongly
+  // typed at its declaration and when invoked by its owning executor.
+  adapters: readonly DurableTaskKindAdapter<TContext, any, any, any>[],
 ): DurableTaskKindRegistry<TContext> {
   const byKind = new Map<string, DurableTaskKindAdapter<TContext, unknown, unknown, unknown>>();
 
