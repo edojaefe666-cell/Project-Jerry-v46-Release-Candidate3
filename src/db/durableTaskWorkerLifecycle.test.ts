@@ -10,6 +10,8 @@ import {
   failExpiredDurableTaskQueueItem,
   lockExpiredDurableTaskQueueItems,
   lockDurableTaskQueueFailureState,
+  processExpiredDurableTaskQueueItems,
+  processStaleDurableTaskQueueItems,
   lockDurableTaskQueueLease,
   renewDurableTaskQueueLease,
   scheduleDurableTaskQueueRetry,
@@ -174,4 +176,48 @@ test('shared failure-state lock reads the attempt budget under a row lock', asyn
   assert.deepEqual(row, { status: 'claimed', lease_owner: 'worker-a', attempt_count: 2, max_attempts: 5 });
   assert.match(calls[0].sql, /WHERE owner_id=\$1 AND queue_id=\$2 FOR UPDATE/);
   assert.deepEqual(calls[0].values, [identity.ownerId, identity.queueId]);
+});
+
+
+test('shared STOP recovery orders kind projection after fencing and before append-only queue event', async () => {
+  const order: string[] = [];
+  const { client, calls } = fakeClient(sql => {
+    if (sql.includes('UPDATE jerry_task_execution_queue')) {
+      return { rows: [{ owner_id: 17, queue_id: 'queue-1', execution_id: 'execution-1', task_id: 'task-1', stop_epoch: 3 }], rowCount: 1 };
+    }
+    return { rows: [], rowCount: 1 };
+  });
+  const count = await processStaleDurableTaskQueueItems(client, 4, 'worker-sweeper', async row => {
+    order.push(`project:${row.task_id}`);
+  });
+  order.push('done');
+  assert.equal(count, 1);
+  assert.deepEqual(order, ['project:task-1', 'done']);
+  assert.equal(calls.length, 2);
+  assert.equal(calls[1].values?.[4], 'blocked');
+});
+
+test('shared expired-lease recovery projects domain interruption before fenced queue failure', async () => {
+  const order: string[] = [];
+  const { client, calls } = fakeClient(sql => {
+    if (sql.includes('SELECT q.owner_id')) {
+      return { rows: [{
+        owner_id: 17, queue_id: 'queue-1', execution_id: 'execution-1', task_id: 'task-1',
+        owner_uid: 'owner-uid', lease_owner: 'worker-a', stop_epoch: 4,
+      }], rowCount: 1 };
+    }
+    if (sql.includes('UPDATE jerry_task_execution_queue')) {
+      order.push('queue-failed');
+      return { rows: [], rowCount: 1 };
+    }
+    return { rows: [], rowCount: 1 };
+  });
+  const count = await processExpiredDurableTaskQueueItems(client, 'worker-sweeper',
+    'worker_lease_expired_after_retry_limit', async row => {
+      order.push(`project:${row.task_id}`);
+    });
+  assert.equal(count, 1);
+  assert.deepEqual(order, ['project:task-1', 'queue-failed']);
+  assert.equal(calls.length, 3);
+  assert.equal(calls[2].values?.[4], 'failed');
 });
