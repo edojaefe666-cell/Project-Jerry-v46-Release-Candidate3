@@ -15,6 +15,7 @@ on:
     branches:
       - "reconcile/jerry-owner-only-auth"
       - "fix/android-api35-recovery-dialog-foreground"
+      - "stage2/commercial-evidence-engine"
     paths:
       - "android-native/**"
       - "src/**"
