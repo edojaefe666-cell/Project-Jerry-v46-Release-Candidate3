@@ -9,6 +9,7 @@ import {
   failDurableTaskQueueItem,
   failExpiredDurableTaskQueueItem,
   lockExpiredDurableTaskQueueItems,
+  lockDurableTaskQueueFailureState,
   lockDurableTaskQueueLease,
   renewDurableTaskQueueLease,
   scheduleDurableTaskQueueRetry,
@@ -161,4 +162,16 @@ test('shared expired-lease failure is fenced and emits one append-only terminal 
   assert.equal(calls[0].values?.[4], identity.stopEpoch);
   assert.equal(calls[1].values?.[3], 'worker-sweeper');
   assert.equal(calls[1].values?.[4], 'failed');
+});
+
+
+test('shared failure-state lock reads the attempt budget under a row lock', async () => {
+  const { client, calls } = fakeClient(() => ({
+    rows: [{ status: 'claimed', lease_owner: 'worker-a', attempt_count: 2, max_attempts: 5 }],
+    rowCount: 1,
+  }));
+  const row = await lockDurableTaskQueueFailureState(client, identity.ownerId, identity.queueId);
+  assert.deepEqual(row, { status: 'claimed', lease_owner: 'worker-a', attempt_count: 2, max_attempts: 5 });
+  assert.match(calls[0].sql, /WHERE owner_id=\$1 AND queue_id=\$2 FOR UPDATE/);
+  assert.deepEqual(calls[0].values, [identity.ownerId, identity.queueId]);
 });
