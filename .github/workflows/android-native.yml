@@ -37,6 +37,7 @@ jobs:
     strategy:
       fail-fast: false
       # Verify both supported Android API levels on their stable hosted runners.
+      # This matrix is required on the integrated Stage 2 candidate head.
       # API 29 uses TCG on Ubuntu 22.04; API 35 uses KVM on Ubuntu 24.04.
       max-parallel: 1
       matrix:
