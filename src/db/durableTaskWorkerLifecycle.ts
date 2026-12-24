@@ -236,3 +236,80 @@ export async function failDurableTaskQueueItem(
     retriesExhausted: true,
   });
 }
+
+
+export interface StaleStopEpochQueueRow {
+  owner_id: number;
+  queue_id: string;
+  execution_id: string;
+  task_id: string;
+  stop_epoch: number;
+}
+
+/** Fence every stale queue row before any kind-specific interruption projection runs. */
+export async function blockStaleDurableTaskQueueItems(
+  client: PoolClient,
+  currentStopEpoch: number,
+): Promise<StaleStopEpochQueueRow[]> {
+  if (!Number.isSafeInteger(currentStopEpoch) || currentStopEpoch < 0) {
+    throw new Error('DURABLE_TASK_STOP_EPOCH_INVALID: current STOP epoch must be a non-negative safe integer.');
+  }
+  const result = await client.query(
+    `UPDATE jerry_task_execution_queue
+        SET status='blocked',lease_owner=NULL,lease_expires_at=NULL,heartbeat_at=NULL,
+            last_error='shared_stop_epoch_changed',updated_at=now()
+      WHERE stop_epoch<>$1 AND status IN ('queued','retry_wait','claimed')
+      RETURNING owner_id,queue_id,execution_id,task_id,stop_epoch`,
+    [currentStopEpoch],
+  );
+  return result.rows as StaleStopEpochQueueRow[];
+}
+
+export interface ExpiredDurableTaskQueueRow {
+  owner_id: number;
+  queue_id: string;
+  execution_id: string;
+  task_id: string;
+  owner_uid: string;
+  lease_owner: string;
+  stop_epoch: number;
+}
+
+/** Lock exhausted expired claims so only one worker performs their terminal projection. */
+export async function lockExpiredDurableTaskQueueItems(
+  client: PoolClient,
+): Promise<ExpiredDurableTaskQueueRow[]> {
+  const result = await client.query(
+    `SELECT q.owner_id,q.queue_id,q.execution_id,q.task_id,q.lease_owner,q.stop_epoch,u.uid AS owner_uid
+       FROM jerry_task_execution_queue q
+       JOIN users u ON u.id=q.owner_id
+      WHERE q.status='claimed' AND q.lease_expires_at<=now()
+        AND q.attempt_count>=q.max_attempts
+      FOR UPDATE OF q SKIP LOCKED`,
+  );
+  return result.rows as ExpiredDurableTaskQueueRow[];
+}
+
+/** Mark an exhausted expired claim failed, fenced by its original owner and STOP epoch. */
+export async function failExpiredDurableTaskQueueItem(
+  client: PoolClient,
+  item: DurableTaskQueueIdentity,
+  actorId: string,
+  reason: string,
+): Promise<void> {
+  const updated = await client.query(
+    `UPDATE jerry_task_execution_queue
+        SET status='failed',lease_owner=NULL,lease_expires_at=NULL,heartbeat_at=NULL,
+            last_error=$1,updated_at=now()
+      WHERE owner_id=$2 AND queue_id=$3 AND status='claimed' AND lease_owner=$4
+        AND stop_epoch=$5 AND lease_expires_at<=now() AND attempt_count>=max_attempts`,
+    [reason, item.ownerId, item.queueId, item.leaseOwner, item.stopEpoch],
+  );
+  if (updated.rowCount !== 1) {
+    throw new Error('WORKER_LEASE_LOST: expired queue item changed before terminal failure.');
+  }
+  await appendDurableTaskQueueEvent(client, item, actorId, 'failed', {
+    reason,
+    retriesExhausted: true,
+  });
+}
