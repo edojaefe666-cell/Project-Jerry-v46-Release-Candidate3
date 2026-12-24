@@ -6,9 +6,6 @@ function setup(overrides:Record<string,unknown>={}) {
   const before={id:'prospect-1',sourceType:'public_web',sourceReference:'https://example.com/pricing',
     sourceObservedAt:'2026-12-20T12:00:00.000Z',evidenceSummary:'Earlier pricing evidence.',
     confidenceScore:70,stage:'researched',contactPermissionStatus:'unknown',suppressed:false};
-  const updated={...before,sourceObservedAt:'2026-12-21T12:00:00.000Z',
-    evidenceSummary:'Verified HTTP 200 public-page retrieval; 64 bytes; SHA-256 '+ 'a'.repeat(64)+
-      '. Extracted page text: Pricing Pricing and plans for growing teams.'};
   const item={jobId:'job-1',ownerUid:'owner-1',prospectId:'prospect-1',approvalId:'approval_123456',
     canonicalUrl:'https://example.com/pricing',requestHash:'b'.repeat(64),attemptCount:1,maxAttempts:3,leaseOwner:'worker-1'};
   let persisted={...before};
@@ -19,9 +16,8 @@ function setup(overrides:Record<string,unknown>={}) {
     async fail(...args:unknown[]){calls.fail.push(args);return 'retry_wait';},
     async block(...args:unknown[]){calls.block.push(args);return true;}
   };
-  let reads=0;
   const repository={
-    async get(){reads++;return persisted;},
+    async get(){return persisted;},
     async refreshResearchEvidence(_id:string,evidence:any){persisted={...before,...evidence};return persisted;}
   };
   const dependencies={
