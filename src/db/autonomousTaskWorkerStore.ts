@@ -4,9 +4,12 @@ import { withSharedExecutionLease } from './executionControl.ts';
 import { DURABLE_TASK_WORKER_LEASE_MS } from './durableTaskWorkerPolicy.ts';
 import {
   appendDurableTaskQueueEvent as appendQueueEvent,
+  blockStaleDurableTaskQueueItems,
   claimDurableTaskQueueItem,
   completeDurableTaskQueueItem,
   failDurableTaskQueueItem,
+  failExpiredDurableTaskQueueItem,
+  lockExpiredDurableTaskQueueItems,
   lockDurableTaskQueueLease,
   renewDurableTaskQueueLease,
   scheduleDurableTaskQueueRetry,
@@ -143,14 +146,7 @@ async function updateTaskWorkspace(
 export async function claimNextWorkspaceAuditTask(workerIdInput: string): Promise<ClaimedWorkspaceAuditTask | null> {
   const workerId = requiredText(workerIdInput,'worker identity',160);
   return withSharedExecutionLease(async lease => transaction(async client => {
-    const blocked = await client.query(
-      `UPDATE jerry_task_execution_queue
-          SET status='blocked',lease_owner=NULL,lease_expires_at=NULL,heartbeat_at=NULL,
-              last_error='shared_stop_epoch_changed',updated_at=now()
-        WHERE stop_epoch<>$1 AND status IN ('queued','retry_wait','claimed')
-        RETURNING owner_id,queue_id,execution_id,task_id,stop_epoch`,
-      [lease.epoch],
-    );
+    const blocked = await blockStaleDurableTaskQueueItems(client, lease.epoch);
     for (const row of blocked.rows) {
       const item={ownerId:Number(row.owner_id),queueId:String(row.queue_id),executionId:String(row.execution_id)};
       await client.query(
@@ -171,21 +167,11 @@ export async function claimNextWorkspaceAuditTask(workerIdInput: string): Promis
       await appendQueueEvent(client,item,workerId,'blocked',{reason:'shared_stop_epoch_changed',currentStopEpoch:lease.epoch});
     }
 
-    const exhausted = await client.query(
-      `SELECT q.owner_id,q.queue_id,q.execution_id,q.task_id,u.uid AS owner_uid
-         FROM jerry_task_execution_queue q JOIN users u ON u.id=q.owner_id
-        WHERE q.status='claimed' AND q.lease_expires_at<=now()
-          AND q.attempt_count>=q.max_attempts
-        FOR UPDATE OF q SKIP LOCKED`,
-    );
+    const exhausted = await lockExpiredDurableTaskQueueItems(client);
     for (const row of exhausted.rows) {
       const item={ownerId:Number(row.owner_id),queueId:String(row.queue_id),executionId:String(row.execution_id)};
       const reason='worker_lease_expired_after_retry_limit';
-      await client.query(
-        `UPDATE jerry_task_execution_queue
-            SET status='failed',lease_owner=NULL,lease_expires_at=NULL,heartbeat_at=NULL,
-                last_error=$1,updated_at=now()
-          WHERE owner_id=$2 AND queue_id=$3`,[reason,item.ownerId,item.queueId]);
+
       await client.query(
         `UPDATE task_executions SET status='interrupted',checkpoint=$1,updated_at=now()
           WHERE user_id=$2 AND execution_id=$3 AND status='running'`,
@@ -199,7 +185,9 @@ export async function claimNextWorkspaceAuditTask(workerIdInput: string): Promis
         [item.ownerId,item.executionId,String(row.task_id),String(row.owner_uid),
          JSON.stringify({reason,retriesExhausted:true})],
       );
-      await appendQueueEvent(client,item,workerId,'failed',{reason,retriesExhausted:true});
+      await failExpiredDurableTaskQueueItem(client,{
+        ...item,leaseOwner:String(row.lease_owner),stopEpoch:Number(row.stop_epoch),
+      },workerId,reason);
     }
 
     const claimed = await claimDurableTaskQueueItem(client, {
