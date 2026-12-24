@@ -14,6 +14,8 @@ on:
   push:
     branches:
       - "reconcile/jerry-owner-only-auth"
+      - "fix/android-api35-recovery-dialog-foreground"
+      - "stage2/commercial-evidence-engine"
     paths:
       - "android-native/**"
       - "src/**"
@@ -27,16 +29,16 @@ permissions:
 
 # Avoid wasting runner time on superseded APK candidates.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.head_ref || github.ref_name }}
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.head_ref || github.ref_name }}
   cancel-in-progress: true
 
 jobs:
   android:
     strategy:
       fail-fast: false
-      # Keep the proven API 29 TCG job on Linux. Run API 35 on a current Intel macOS
-      # hosted runner so the x86_64 emulator can use hardware virtualization
-      # rather than timing out Android system services under Linux TCG.
+      # Verify both supported Android API levels on their stable hosted runners.
+      # This matrix is required on the integrated Stage 2 candidate head.
+      # API 29 uses TCG on Ubuntu 22.04; API 35 uses KVM on Ubuntu 24.04.
       max-parallel: 1
       matrix:
         include:
@@ -44,7 +46,7 @@ jobs:
             os: ubuntu-22.04
             arch: x86_64
           - api-level: 35
-            os: macos-15-intel
+            os: ubuntu-24.04
             arch: x86_64
     runs-on: ${{ matrix.os }}
     timeout-minutes: 75
@@ -52,10 +54,14 @@ jobs:
       - name: Check out source
         uses: actions/checkout@v4
 
-      # macOS ships shasum but not GNU timeout; coreutils supplies gtimeout.
-      - name: Install GNU core utilities on macOS
-        if: runner.os == 'macOS'
-        run: brew install coreutils
+      # Enable KVM for hardware-accelerated Android virtualization on Linux.
+      - name: Enable KVM group permissions
+        if: matrix.api-level == 35 && runner.os == 'Linux'
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          ls -l /dev/kvm
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
@@ -134,6 +140,7 @@ jobs:
       - name: Build debug APK, run unit tests and lint
         working-directory: android-native
         env:
+          JERRY_CONNECTED_RELEASE: ${{ github.event_name == 'workflow_dispatch' && vars.JERRY_CONNECTED_RELEASE == 'true' }}
           JERRY_ANDROID_KEY_ALIAS: ${{ secrets.JERRY_ANDROID_KEY_ALIAS }}
           JERRY_ANDROID_STORE_PASSWORD: ${{ secrets.JERRY_ANDROID_STORE_PASSWORD }}
           JERRY_ANDROID_KEY_PASSWORD: ${{ secrets.JERRY_ANDROID_KEY_PASSWORD }}
@@ -143,6 +150,14 @@ jobs:
             sha256sum app/build/outputs/apk/debug/app-debug.apk > app/build/outputs/apk/debug/app-debug.apk.sha256
           else
             shasum -a 256 app/build/outputs/apk/debug/app-debug.apk > app/build/outputs/apk/debug/app-debug.apk.sha256
+          fi
+          if [[ "$JERRY_CONNECTED_RELEASE" == "true" ]]; then
+            gradle --no-daemon :app:assembleRelease
+            if command -v sha256sum >/dev/null 2>&1; then
+              sha256sum app/build/outputs/apk/release/app-release.apk > app/build/outputs/apk/release/app-release.apk.sha256
+            else
+              shasum -a 256 app/build/outputs/apk/release/app-release.apk > app/build/outputs/apk/release/app-release.apk.sha256
+            fi
           fi
 
       # Publish compiled candidates even if the emulator smoke test fails, so
@@ -155,28 +170,25 @@ jobs:
           path: |
             android-native/app/build/outputs/apk/debug/app-debug.apk
             android-native/app/build/outputs/apk/debug/app-debug.apk.sha256
+            android-native/app/build/outputs/apk/release/app-release.apk
+            android-native/app/build/outputs/apk/release/app-release.apk.sha256
           if-no-files-found: warn
           retention-days: 14
 
       - name: Smoke test Jerry on Android API ${{ matrix.api-level }}
         timeout-minutes: 55
         uses: reactivecircus/android-emulator-runner@v2
-        # GitHub's ubuntu-22.04 hosted VM has no KVM accelerator. The
-        # emulator action therefore adds -accel off; current emulator builds
-        # require explicit TCG opt-in for software CPU emulation.
+        # API 29 needs explicit TCG opt-in; API 35 uses hardware-accelerated KVM.
         env:
-          # Only the Linux API 29 runner lacks hardware virtualization.
-          ANDROID_I_WANT_MY_TCG: ${{ matrix.os == 'ubuntu-22.04' && 'yes' || '' }}
+          ANDROID_I_WANT_MY_TCG: ${{ matrix.api-level == 29 && 'yes' || '' }}
         with:
           api-level: ${{ matrix.api-level }}
-          # API 35 uses the lean AOSP image; API 29 retains its proven Google APIs image.
-          target: ${{ matrix.api-level == 35 && 'default' || 'google_apis' }}
           arch: ${{ matrix.arch }}
+          target: ${{ matrix.api-level == 35 && 'default' || 'google_apis' }}
           profile: pixel_2
-          # API 35 runs with hardware virtualization on the supported Intel macOS runner;
-          # retain four guest cores instead of the slower Linux TCG configuration.
+          # Use the proven API 29 SwiftShader path and the API 35 Vulkan-disabled software renderer.
           emulator-options: >-
-            -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+            -no-window ${{ matrix.api-level == 35 && '-gpu software -feature -Vulkan' || '-gpu swiftshader_indirect' }} -no-snapshot -noaudio -no-boot-anim
             -camera-back none -memory 4096 -cores 4 -wipe-data
           emulator-boot-timeout: 900
           disable-animations: true

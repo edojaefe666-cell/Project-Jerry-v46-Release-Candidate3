@@ -17,25 +17,42 @@ function fakePool(handler?: (sql:string,values?:unknown[])=>unknown[]) {
 const base={prospectId:'prospect-1',approvalId:'approval_123456',canonicalUrl:'https://example.com/pricing',idempotencyKey:'refresh-key-0001'};
 
 test('enqueue is owner-scoped, stores a request hash and emits an audit event',async()=>{
-  const h=fakePool((sql)=>sql.includes('RETURNING job_id,status')?[{job_id:'job-1',status:'queued'}]:[]);
+  const h=fakePool(sql=>sql.includes('RETURNING job_id,status')?[{job_id:'job-1',status:'queued'}]:[]);
   const q=new PostgresGscSeoProspectRefreshQueue(h.pool,'owner-1');
   const result=await q.enqueue(base);
-  assert.deepEqual(result,{jobId:'job-1',status:'queued',created:true});
-  assert.match(h.calls[0].sql,/owner_uid,idempotency_key,request_hash/);
-  assert.equal(h.calls[0].values?.[1],'owner-1');
-  assert.match(h.calls[1].sql,/event_type,details/);
+  assert.equal(result.status,'queued');
+  assert.equal(result.created,true);
+  assert.match(result.jobId,/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
+  const insert=h.calls.find(x=>/INSERT INTO jerry_gsc_seo_prospect_refresh_jobs/.test(x.sql));
+  const audit=h.calls.find(x=>/INSERT INTO jerry_gsc_seo_prospect_refresh_events/.test(x.sql));
+  assert.ok(insert);
+  assert.ok(audit);
+  assert.equal(insert.values?.[0],result.jobId);
+  assert.match(insert.sql,/owner_uid.*idempotency_key.*request_hash/s);
+  assert.equal(insert.values?.[1],'owner-1');
+  assert.equal(audit.values?.[2],result.jobId);
 });
 
 test('enqueue returns existing job for same key and request but rejects changed request hash',async()=>{
-  const same=fakePool(sql=>sql.includes('RETURNING job_id,status')?[]:[{job_id:'job-existing',status:'retry_wait',request_hash:sql.includes('SELECT')?'': ''}]);
-  const q=new PostgresGscSeoProspectRefreshQueue(same.pool,'owner-1');
-  const hashCall=await q.enqueue(base).catch(e=>e);
-  assert.ok(hashCall instanceof Error);
-  const hash=(same.calls[0].values?.[6]) as string;
-  const replay=fakePool(sql=>sql.includes('RETURNING job_id,status')?[]:[{job_id:'job-existing',status:'retry_wait',request_hash:hash}]);
-  const result=await new PostgresGscSeoProspectRefreshQueue(replay.pool,'owner-1').enqueue(base);
-  assert.deepEqual(result,{jobId:'job-existing',status:'retry_wait',created:false});
-  await assert.rejects(()=>new PostgresGscSeoProspectRefreshQueue(replay.pool,'owner-1').enqueue({...base,canonicalUrl:'https://example.com/other'}),/IDEMPOTENCY_CONFLICT/);
+  let existing:{job_id:string;status:string;request_hash:string}|null=null;
+  const h=fakePool((sql,values)=>{
+    if (sql.includes('INSERT INTO jerry_gsc_seo_prospect_refresh_jobs')) {
+      if (existing) return [];
+      existing={job_id:String(values?.[0]),status:'queued',request_hash:String(values?.[6])};
+      return [{job_id:existing.job_id,status:existing.status}];
+    }
+    if (sql.includes('SELECT job_id,status,request_hash')) return existing?[existing]:[];
+    return [];
+  });
+  const q=new PostgresGscSeoProspectRefreshQueue(h.pool,'owner-1');
+  const created=await q.enqueue(base);
+  assert.equal(created.created,true);
+  const replay=await q.enqueue(base);
+  assert.deepEqual(replay,{jobId:created.jobId,status:'queued',created:false});
+  await assert.rejects(
+    ()=>q.enqueue({...base,canonicalUrl:'https://example.com/other'}),
+    /IDEMPOTENCY_CONFLICT/
+  );
 });
 
 test('claim uses owner-scoped SKIP LOCKED selection and increments bounded attempts',async()=>{
@@ -85,17 +102,20 @@ test('invalid URLs, idempotency keys and retry limits fail before database acces
   assert.equal(h.calls.length,0);
 });
 
-
 test('completion atomically stores verified evidence and marks the job complete',async()=>{
-  const h=fakePool(sql=>sql.includes('SELECT attempt_count FROM')?[{attempt_count:1}]:[]);
-  const q=new PostgresGscSeoProspectRefreshQueue(h.pool,'owner-1');
-  const item={jobId:'job-1',ownerUid:'owner-1',prospectId:'prospect-1',approvalId:'approval_123456',
-    canonicalUrl:base.canonicalUrl,requestHash:'a'.repeat(64),attemptCount:1,maxAttempts:3,leaseOwner:'worker-1'};
-  const summary='Pricing and plans for growing teams.';
   const hash='a'.repeat(64);
+  const summary='Pricing and plans for growing teams.';
   const evidence={requestedUrl:base.canonicalUrl,retrievedUrl:base.canonicalUrl,httpStatus:200 as const,
     observedAt:'2026-12-21T12:00:00.000Z',bytesReceived:64,contentSha256:hash,
     extractedSummary:summary,redirectsFollowed:0};
+  const stored={requested_url:evidence.requestedUrl,retrieved_url:evidence.retrievedUrl,http_status:200,
+    observed_at:evidence.observedAt,bytes_received:evidence.bytesReceived,content_sha256:hash,
+    extracted_summary:summary,redirects_followed:0,verification_status:'verified'};
+  const h=fakePool(sql=>sql.includes('SELECT attempt_count FROM')?[{attempt_count:1}]:
+    sql.includes('SELECT requested_url,retrieved_url')?[stored]:[]);
+  const q=new PostgresGscSeoProspectRefreshQueue(h.pool,'owner-1');
+  const item={jobId:'job-1',ownerUid:'owner-1',prospectId:'prospect-1',approvalId:'approval_123456',
+    canonicalUrl:base.canonicalUrl,requestHash:'a'.repeat(64),attemptCount:1,maxAttempts:3,leaseOwner:'worker-1'};
   const verified={id:'prospect-1',sourceType:'public_web',sourceReference:base.canonicalUrl,
     sourceObservedAt:evidence.observedAt,evidenceSummary:`SHA-256 ${hash}. Extracted page text: ${summary}`,
     stage:'researched',contactPermissionStatus:'unknown',suppressed:false};
@@ -115,7 +135,6 @@ test('terminal failure after retry limit is audited and does not schedule anothe
   assert.ok(h.calls.some(x=>/SET status='failed'/.test(x.sql)));
   assert.ok(h.calls.some(x=>/event_type,details/.test(x.sql)));
 });
-
 
 test('completion rolls back if the durable evidence row differs from the retrieved evidence',async()=>{
   const h=fakePool(sql=>sql.includes('SELECT attempt_count FROM')?[{attempt_count:1}]:sql.includes('SELECT requested_url,retrieved_url')?[{
@@ -138,7 +157,6 @@ test('completion rolls back if the durable evidence row differs from the retriev
   assert.ok(h.calls.some(x=>x.sql==='ROLLBACK'));
   assert.ok(!h.calls.some(x=>/SET status='completed'/.test(x.sql)));
 });
-
 
 test('expired final lease is moved to failed and receives an immutable failure event',async()=>{
   const h=fakePool(sql=>sql.includes('RETURNING job_id,attempt_count')?[{job_id:'expired-job',attempt_count:3}]:[]);

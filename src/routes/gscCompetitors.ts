@@ -17,6 +17,7 @@ import { validateGscCountryEvidence, type GscCountryEvidenceEnvelope } from '../
 import { PostgresGscCommerceOrderRepository } from '../db/gscCommerceOrderRepository.ts';
 import { PostgresGscProspectRepository } from '../db/gscProspectRepository.ts';
 import { getGscDailyNetProfitReport } from '../db/gscDailyNetProfitReportStore.ts';
+import { acceptGscCustomerDelivery, issueGscCustomerAcceptance } from '../db/gscCustomerAcceptanceStore.ts';
 import { createSponsorshipProposalVersion, appendSponsorshipReviewEvent, listSponsorshipReviewHistory, listSponsorshipProposalVersions, listSponsorshipReceiptJournalLinks, listSponsorshipOpportunities, createSponsorshipOpportunity, recordSponsorshipRecognitionOwnerDecision, buildSponsorshipRecognitionReviewFromPersistedEvidence } from '../db/sponsorshipReviewStore.ts';
 import { prepareOwnerSubmittedSponsorshipDraft } from '../lib/sponsorshipReviewPolicy.ts';
 import { verifySponsorshipOfficialSource } from '../lib/sponsorshipOfficialSourceVerification.ts';
@@ -89,6 +90,66 @@ export function createGscCompetitorRouter(dependencies: GscCompetitorRouterDepen
        .catch(() => response.status(503).json({ error: 'Country evidence could not be persisted.' }));
     } catch (error) {
       response.status(400).json({ error: error instanceof Error ? error.message : 'Country evidence is invalid.' });
+    }
+  });
+
+  // Customer-facing acknowledgement page. The credential stays in the URL fragment and is never sent in the GET request.
+  router.get('/commerce/customer-acceptance/page', (_request: Request, response: Response): void => {
+    response.setHeader('Cache-Control', 'no-store, max-age=0');
+    response.setHeader('Pragma', 'no-cache');
+    response.type('html').send(`<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer"><title>Confirm delivery — Jerry</title>
+<style>body{font:16px system-ui,sans-serif;max-width:38rem;margin:12vh auto;padding:1.5rem;line-height:1.5;color:#18212f}main{border:1px solid #d5dbe5;border-radius:14px;padding:1.5rem}button{padding:.8rem 1rem;border:0;border-radius:8px;background:#18212f;color:white;font:inherit}button:disabled{opacity:.5}#status{margin-top:1rem}</style></head>
+<body><main><h1>Confirm delivery</h1><p>Please confirm that you received the deliverable associated with this order.</p>
+<button id="accept" type="button" disabled>Confirm that I received it</button><p id="status" role="status">Checking your secure acceptance link…</p></main>
+<script>
+(() => {
+  const token = new URLSearchParams(location.hash.slice(1)).get('token');
+  const button = document.getElementById('accept');
+  const status = document.getElementById('status');
+  if (!token || token.length < 32 || token.length > 128) { status.textContent = 'This acceptance link is missing or invalid. Contact the sender for a new link.'; return; }
+  button.disabled = false;
+  button.addEventListener('click', async () => {
+    button.disabled = true; status.textContent = 'Recording your confirmation…';
+    try {
+      const response = await fetch('/api/gsc/commerce/customer-acceptance/accept', {
+        method: 'POST', headers: {'content-type':'application/json'},
+        body: JSON.stringify({token, accepted:true})
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || 'Confirmation could not be recorded.');
+      status.textContent = 'Thank you. Your delivery confirmation has been recorded.';
+      button.hidden = true;
+      history.replaceState(null, '', location.pathname);
+    } catch (error) {
+      status.textContent = error instanceof Error ? error.message : 'Confirmation could not be recorded.';
+      button.disabled = false;
+    }
+  });
+})();
+</script></body></html>`);
+  });
+
+  // Public, single-use customer capability endpoint. The bearer token is hashed and consumed atomically.
+  router.post('/commerce/customer-acceptance/accept', async (request: Request, response: Response): Promise<void> => {
+    const body = request.body as { token?: unknown; accepted?: unknown; note?: unknown } | null;
+    try {
+      if (!body || typeof body.token !== 'string' || body.accepted !== true ||
+          (body.note !== undefined && typeof body.note !== 'string')) {
+        response.status(400).json({ error: 'A valid acceptance token and explicit accepted=true confirmation are required.' });
+        return;
+      }
+      const result = await acceptGscCustomerDelivery({
+        pool: dependencies.pool, token: body.token, accepted: true,
+        ...(typeof body.note === 'string' ? { note: body.note } : {}),
+        now: dependencies.now?.() ?? Date.now(),
+      });
+      response.json({ acceptance: result, customerAcceptanceRecorded: true });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Customer acceptance could not be verified.';
+      response.status(/invalid|expired|revoked|already used|no longer eligible/i.test(message) ? 409 : 400)
+        .json({ error: message, customerAcceptanceRecorded: false });
     }
   });
 
@@ -413,6 +474,33 @@ export function createGscCompetitorRouter(dependencies: GscCompetitorRouterDepen
       const message = error instanceof Error ? error.message : 'Order cancellation failed.';
       response.status(/not found/i.test(message) ? 404 : /transition/i.test(message) ? 409 : 400)
         .json({ error: message });
+    }
+  });
+
+  router.post('/commerce/orders/:orderId/acceptance-link', async (request: Request, response: Response): Promise<void> => {
+    const ownerUid = authenticatedOwnerUid(request);
+    const configuredOwnerUid = dependencies.configuredOwnerUid?.trim();
+    if (!ownerUid) { response.status(401).json({ error: 'Authenticated owner identity is required.' }); return; }
+    if (!configuredOwnerUid) { response.status(503).json({ error: 'Jerry owner identity is not configured.' }); return; }
+    if (ownerUid !== configuredOwnerUid) { response.status(403).json({ error: 'Only the configured Jerry owner may issue customer acceptance links.' }); return; }
+    const body = request.body as { expiresInHours?: unknown } | null;
+    const expiresInHours = body?.expiresInHours === undefined ? 168 : body.expiresInHours;
+    if (!Number.isInteger(expiresInHours) || (expiresInHours as number) < 1 || (expiresInHours as number) > 720) {
+      response.status(400).json({ error: 'expiresInHours must be an integer between 1 and 720.' }); return;
+    }
+    try {
+      const issued = await issueGscCustomerAcceptance({
+        pool: dependencies.pool, ownerUid, orderId: request.params.orderId,
+        expiresInHours: expiresInHours as number, now: dependencies.now?.() ?? Date.now(),
+      });
+      // The raw bearer token is returned once. Do not log it or send it to the customer.
+      response.status(201).json({
+        acceptance: issued, sharePath: '/api/gsc/commerce/customer-acceptance/page#token=' + encodeURIComponent(issued.token),
+        customerContacted: false, messageSent: false,
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Customer acceptance link could not be issued.';
+      response.status(/Only a delivered order/i.test(message) ? 409 : 400).json({ error: message });
     }
   });
 
