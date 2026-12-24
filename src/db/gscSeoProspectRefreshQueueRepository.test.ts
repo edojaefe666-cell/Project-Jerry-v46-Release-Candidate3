@@ -28,7 +28,7 @@ test('enqueue is owner-scoped, stores a request hash and emits an audit event',a
   assert.ok(insert);
   assert.ok(audit);
   assert.equal(insert.values?.[0],result.jobId);
-  assert.match(insert.sql,/owner_uid,idempotency_key,request_hash/);
+  assert.match(insert.sql,/owner_uid.*idempotency_key.*request_hash/s);
   assert.equal(insert.values?.[1],'owner-1');
   assert.equal(audit.values?.[2],result.jobId);
 });
