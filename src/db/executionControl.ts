@@ -1,5 +1,6 @@
 import type { Pool, PoolClient } from 'pg';
 import { createPool } from './index.ts';
+import { withPgTransaction } from './transaction.ts';
 
 export interface SharedExecutionControl {
   stopped: boolean;
@@ -93,20 +94,12 @@ export async function updateSharedExecutionControl(input: {
   actorUid: string;
   reason: string;
 }, connect: () => Promise<PoolClient> = () => pool.connect()): Promise<SharedExecutionControl> {
-  const client = await connect();
-  try {
-    await client.query('BEGIN');
+  return withPgTransaction(connect, async (client) => {
     const next = await transitionSharedExecutionControl(client, input);
     // The PostgreSQL AFTER UPDATE trigger writes the immutable audit row
     // in this same transaction. Do not insert a duplicate application row.
-    await client.query('COMMIT');
     return next;
-  } catch (error) {
-    try { await client.query('ROLLBACK'); } catch { /* preserve original error */ }
-    throw error;
-  } finally {
-    client.release();
-  }
+  });
 }
 
 export async function isSharedExecutionStopped(): Promise<boolean> {
