@@ -15,11 +15,23 @@ import {
   withDurableTaskTransaction,
 } from './durableTaskWorkerLifecycle.ts';
 import { executeWorkspaceAudit, verifyWorkspaceAudit } from '../lib/workspaceAuditAdapter.ts';
+import { createDurableTaskKindRegistry } from './durableTaskKindRegistry.ts';
 import type { WorkspaceAuditResult, WorkspaceAuditVerification, GscCommercialPipelineSnapshot } from '../lib/workspaceAuditAdapter.ts';
 export type { WorkspaceAuditTaskCounts, WorkspaceAuditResult, WorkspaceAuditVerification, GscCommercialPipelineSnapshot } from '../lib/workspaceAuditAdapter.ts';
 export { executeWorkspaceAudit, verifyWorkspaceAudit } from '../lib/workspaceAuditAdapter.ts';
 
 const pool = createPool();
+
+interface WorkspaceAuditCommitEvidence {
+  workspace: unknown;
+  commercialPipeline: GscCommercialPipelineSnapshot;
+}
+
+interface WorkspaceAuditAdapterContext {
+  item: ClaimedWorkspaceAuditTask;
+  /** Populated only after canonical rows are locked at the completion boundary. */
+  commitEvidence?: WorkspaceAuditCommitEvidence;
+}
 
 export interface ClaimedWorkspaceAuditTask {
   queueId: string;
@@ -209,6 +221,50 @@ export async function claimNextWorkspaceAuditTask(workerIdInput: string): Promis
   }));
 }
 
+const workspaceAuditAdapter = {
+  kind: 'workspace_audit',
+  async readSnapshot(context: WorkspaceAuditAdapterContext): Promise<Record<string, unknown>> {
+    return readWorkspaceForClaimedTask(context.item);
+  },
+  async execute(
+    context: WorkspaceAuditAdapterContext,
+    snapshot: Record<string, unknown>,
+  ): Promise<WorkspaceAuditResult> {
+    return executeWorkspaceAudit(snapshot, context.item.taskId, context.item.executionId);
+  },
+  async verify(
+    context: WorkspaceAuditAdapterContext,
+    snapshot: Record<string, unknown>,
+    result: WorkspaceAuditResult,
+  ): Promise<WorkspaceAuditVerification | null> {
+    return verifyWorkspaceAudit(snapshot, result, context.item.taskId, context.item.executionId);
+  },
+  async verifyAtCommit(
+    context: WorkspaceAuditAdapterContext,
+    result: WorkspaceAuditResult,
+    verification: WorkspaceAuditVerification,
+  ): Promise<boolean> {
+    const evidence = context.commitEvidence;
+    if (!evidence || !result.commercialPipeline ||
+        JSON.stringify(evidence.commercialPipeline) !== JSON.stringify(result.commercialPipeline)) {
+      return false;
+    }
+    const independentlyVerified = verifyWorkspaceAudit(
+      evidence.workspace, result, context.item.taskId, context.item.executionId,
+    );
+    return Boolean(
+      independentlyVerified &&
+      independentlyVerified.evidenceDigest === verification.evidenceDigest &&
+      verification.verifierId === 'workspace-audit-verifier-v1' &&
+      JSON.stringify(independentlyVerified.criteriaResults) === JSON.stringify(verification.criteriaResults)
+    );
+  },
+};
+
+const durableTaskKindRegistry = createDurableTaskKindRegistry<WorkspaceAuditAdapterContext>([
+  workspaceAuditAdapter,
+]);
+
 export async function readWorkspaceForClaimedTask(item: ClaimedWorkspaceAuditTask): Promise<Record<string, unknown>> {
   const result=await pool.query(
     `SELECT state_json FROM workspaces WHERE user_id=$1`,[item.ownerId],
@@ -251,15 +307,17 @@ export async function completeClaimedWorkspaceAuditTask(
       [item.ownerId],
     );
     if(workspace.rows.length!==1) throw new Error('WORKER_WORKSPACE_MISSING: canonical owner workspace is unavailable.');
-    const verifiedNow=verifyWorkspaceAudit(workspace.rows[0].state_json,result,item.taskId,item.executionId);
     const currentCommercialPipeline=await readGscCommercialPipelineSnapshot(client,item.ownerUid);
-    if(!result.commercialPipeline || JSON.stringify(currentCommercialPipeline)!==JSON.stringify(result.commercialPipeline)) {
-      throw new Error('WORKER_COMMERCIAL_EVIDENCE_STALE: GSC prospect, customer or order counts changed before completion.');
-    }
-    if(!verifiedNow || verifiedNow.evidenceDigest!==verification.evidenceDigest ||
-       verification.verifierId!=='workspace-audit-verifier-v1' ||
-       JSON.stringify(verifiedNow.criteriaResults)!==JSON.stringify(verification.criteriaResults)) {
-      throw new Error('WORKER_VERIFICATION_STALE_OR_FORGED: completion evidence must be independently recomputed from the locked workspace.');
+    const adapterContext: WorkspaceAuditAdapterContext = {
+      item,
+      commitEvidence: {
+        workspace: workspace.rows[0].state_json,
+        commercialPipeline: currentCommercialPipeline,
+      },
+    };
+    const adapter = durableTaskKindRegistry.resolve('workspace_audit') as typeof workspaceAuditAdapter;
+    if (!await adapter.verifyAtCommit(adapterContext,result,verification)) {
+      throw new Error('WORKER_VERIFICATION_STALE_OR_FORGED: completion evidence must be independently recomputed from the locked workspace and owner-scoped commercial snapshot.');
     }
     const checkpoint=`Workspace audit ${item.executionId} independently verified.`;
     const output=JSON.stringify({
@@ -322,10 +380,12 @@ export async function runNextWorkspaceAuditTask(workerId: string): Promise<boole
     if(!await heartbeatClaimedWorkspaceAuditTask(item)) {
       throw new Error('WORKER_LEASE_LOST: worker could not renew its execution lease before reading the workspace.');
     }
-    const snapshot=await readWorkspaceForClaimedTask(item);
-    const result=executeWorkspaceAudit(snapshot,item.taskId,item.executionId);
+    const adapter = durableTaskKindRegistry.resolve('workspace_audit') as typeof workspaceAuditAdapter;
+    const adapterContext: WorkspaceAuditAdapterContext = { item };
+    const snapshot=await adapter.readSnapshot(adapterContext);
+    const result=await adapter.execute(adapterContext,snapshot);
     result.commercialPipeline=await readOwnerGscCommercialPipelineSnapshot(item.ownerUid);
-    const verification=verifyWorkspaceAudit(snapshot,result,item.taskId,item.executionId);
+    const verification=await adapter.verify(adapterContext,snapshot,result);
     if(!verification) throw new Error('WORKER_VERIFICATION_FAILED: independent workspace audit verification failed.');
     if(!await heartbeatClaimedWorkspaceAuditTask(item)) {
       throw new Error('WORKER_LEASE_LOST: worker could not renew its execution lease before completion.');
