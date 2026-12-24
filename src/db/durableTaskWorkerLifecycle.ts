@@ -88,8 +88,9 @@ export async function claimDurableTaskQueueItem(
         SET status='claimed',lease_owner=$1,lease_expires_at=now()+($2::int * interval '1 millisecond'),
             heartbeat_at=now(),attempt_count=attempt_count+1,updated_at=now()
       WHERE owner_id=$3 AND queue_id=$4 AND execution_kind=$5 AND stop_epoch=$6
+        AND execution_id=$7
       RETURNING attempt_count,max_attempts`,
-    [input.workerId, leaseMilliseconds, row.owner_id, row.queue_id, kind, input.stopEpoch],
+    [input.workerId, leaseMilliseconds, row.owner_id, row.queue_id, kind, input.stopEpoch, row.execution_id],
   );
   if (updated.rowCount !== 1) {
     throw new Error('WORKER_CLAIM_RACE: queue item changed before claim.');
@@ -126,9 +127,9 @@ export async function renewDurableTaskQueueLease(
     `UPDATE jerry_task_execution_queue
         SET heartbeat_at=now(),lease_expires_at=now()+($1::int * interval '1 millisecond'),updated_at=now()
       WHERE owner_id=$2 AND queue_id=$3 AND status='claimed' AND lease_owner=$4
-        AND stop_epoch=$5 AND lease_expires_at>now()
+        AND stop_epoch=$5 AND lease_expires_at>now() AND execution_id=$6
       RETURNING queue_id`,
-    [leaseMilliseconds, item.ownerId, item.queueId, item.leaseOwner, item.stopEpoch],
+    [leaseMilliseconds, item.ownerId, item.queueId, item.leaseOwner, item.stopEpoch, item.executionId],
   );
   if (updated.rowCount !== 1) return false;
   await appendDurableTaskQueueEvent(client, item, item.leaseOwner, 'heartbeat', { stopEpoch: item.stopEpoch });
@@ -142,13 +143,14 @@ export async function lockDurableTaskQueueLease(
   currentStopEpoch: number,
 ): Promise<void> {
   const queue = await client.query(
-    `SELECT status,lease_owner,stop_epoch,(lease_expires_at > now()) AS lease_valid
+    `SELECT status,lease_owner,stop_epoch,execution_id,(lease_expires_at > now()) AS lease_valid
        FROM jerry_task_execution_queue
       WHERE owner_id=$1 AND queue_id=$2 FOR UPDATE`,
     [item.ownerId, item.queueId],
   );
   const row = queue.rows[0];
   if (!row || row.status !== 'claimed' || row.lease_owner !== item.leaseOwner ||
+      row.execution_id !== item.executionId ||
       Number(row.stop_epoch) !== currentStopEpoch || currentStopEpoch !== item.stopEpoch ||
       row.lease_valid !== true) {
     throw new Error('WORKER_LEASE_LOST: task lease is no longer owned by this worker.');
@@ -191,8 +193,9 @@ export async function completeDurableTaskQueueItem(
     `UPDATE jerry_task_execution_queue
         SET status='completed',lease_owner=NULL,lease_expires_at=NULL,heartbeat_at=NULL,
             result_json=$1::jsonb,verification_json=$2::jsonb,completed_at=now(),updated_at=now(),last_error=NULL
-      WHERE owner_id=$3 AND queue_id=$4 AND status='claimed' AND lease_owner=$5 AND stop_epoch=$6`,
-    [JSON.stringify(result), JSON.stringify(verification), item.ownerId, item.queueId, item.leaseOwner, item.stopEpoch],
+      WHERE owner_id=$3 AND queue_id=$4 AND status='claimed' AND lease_owner=$5 AND stop_epoch=$6
+        AND execution_id=$7`,
+    [JSON.stringify(result), JSON.stringify(verification), item.ownerId, item.queueId, item.leaseOwner, item.stopEpoch, item.executionId],
   );
   if (updated.rowCount !== 1) {
     throw new Error('WORKER_LEASE_LOST: queue item changed before atomic completion.');
