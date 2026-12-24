@@ -32,6 +32,9 @@ export function createDurableTaskKindRegistry<TContext>(
   const byKind = new Map<string, DurableTaskKindAdapter<TContext, unknown, unknown, unknown>>();
 
   for (const adapter of adapters) {
+    if (!adapter || typeof adapter !== 'object') {
+      throw new Error('TASK_KIND_REGISTRY_INVALID: adapter must be an object.');
+    }
     const kind = typeof adapter.kind === 'string' ? adapter.kind.trim() : '';
     if (!kind || kind !== adapter.kind || !/^[a-z][a-z0-9_]{0,63}$/.test(kind)) {
       throw new Error('TASK_KIND_REGISTRY_INVALID: adapter kind must be a canonical lowercase identifier.');
@@ -45,7 +48,18 @@ export function createDurableTaskKindRegistry<TContext>(
         typeof adapter.verifyAtCommit !== 'function') {
       throw new Error(`TASK_KIND_REGISTRY_INCOMPLETE: adapter "${kind}" is missing a required lifecycle method.`);
     }
-    byKind.set(kind, adapter as DurableTaskKindAdapter<TContext, unknown, unknown, unknown>);
+
+    // Snapshot the trusted methods and freeze the registry-owned adapter.
+    // A caller retaining the original object cannot swap an executor or verifier
+    // after registration and silently change the dispatch authority.
+    const registeredAdapter = Object.freeze({
+      kind,
+      readSnapshot: adapter.readSnapshot,
+      execute: adapter.execute,
+      verify: adapter.verify,
+      verifyAtCommit: adapter.verifyAtCommit,
+    }) as DurableTaskKindAdapter<TContext, unknown, unknown, unknown>;
+    byKind.set(kind, registeredAdapter);
   }
 
   const registeredKinds = Object.freeze([...byKind.keys()].sort());
