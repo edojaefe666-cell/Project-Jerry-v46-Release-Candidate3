@@ -123,7 +123,8 @@ test('shared lease renewal is conditional and appends heartbeat only after a suc
   changed = true;
   assert.equal(await renewDurableTaskQueueLease(client, identity), true);
   assert.equal(calls.length, 3);
-  assert.match(calls[1].sql, /lease_expires_at>now\(\)/);
+  assert.match(calls[1].sql, /lease_expires_at>now\\(\\).*execution_id=\\$6/s);
+  assert.equal(calls[1].values?.[5], identity.executionId);
   assert.equal(calls[2].values?.[4], 'heartbeat');
 });
 
@@ -160,7 +161,8 @@ test('shared completion and failure transitions are owner/lease fenced and appen
   await completeDurableTaskQueueItem(completed.client, identity,
     { taskId: 'task-1' }, { verifierId: 'verifier-v1', evidenceDigest: 'digest' });
   assert.equal(completed.calls.length, 3);
-  assert.match(completed.calls[0].sql, /status='claimed'.*lease_owner=\$5/s);
+  assert.match(completed.calls[0].sql, /status='claimed'.*lease_owner=\\$5.*execution_id=\\$7/s);
+  assert.equal(completed.calls[0].values?.[6], identity.executionId);
   assert.equal(completed.calls[1].values?.[4], 'verified');
   assert.equal(completed.calls[2].values?.[4], 'completed');
 
