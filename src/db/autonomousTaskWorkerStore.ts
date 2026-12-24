@@ -1,7 +1,7 @@
 import type { PoolClient } from 'pg';
 import { createPool } from './index.ts';
 import { withSharedExecutionLease } from './executionControl.ts';
-import { DURABLE_TASK_WORKER_LEASE_MS, durableTaskCanRetry, durableTaskRetryDelaySeconds } from './durableTaskWorkerPolicy.ts';
+import { DURABLE_TASK_WORKER_LEASE_MS } from './durableTaskWorkerPolicy.ts';
 import {
   appendDurableTaskQueueEvent as appendQueueEvent,
   claimDurableTaskQueueItem,
