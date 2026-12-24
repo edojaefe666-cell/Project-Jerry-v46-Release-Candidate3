@@ -22,17 +22,6 @@ export interface ClaimedWorkspaceAuditTask {
   leaseOwner: string;
 }
 
-: number; paid: number; inFulfillment: number; delivered: number; accepted: number; cancelled: number; refunded: number };
-}
-
-export interface WorkspaceAuditVerification {
-  status: 'passed';
-  verifierId: 'workspace-audit-verifier-v1';
-  verifiedAt: string;
-  evidenceDigest: string;
-  criteriaResults: Array<{ criterion: string; passed: true }>;
-}
-
 function requiredText(value: unknown, label: string, max = 200): string {
   if (typeof value !== 'string') throw new Error(`A valid ${label} is required.`);
   const result = value.trim();
