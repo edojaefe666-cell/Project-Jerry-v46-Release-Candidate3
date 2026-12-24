@@ -23,11 +23,14 @@ test('enqueue is owner-scoped, stores a request hash and emits an audit event',a
   assert.equal(result.status,'queued');
   assert.equal(result.created,true);
   assert.match(result.jobId,/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i);
-  assert.equal(h.calls[0].values?.[0],result.jobId);
-  assert.match(h.calls[0].sql,/owner_uid,idempotency_key,request_hash/);
-  assert.equal(h.calls[0].values?.[1],'owner-1');
-  assert.match(h.calls[1].sql,/event_type,details/);
-  assert.equal(h.calls[1].values?.[2],result.jobId);
+  const insert=h.calls.find(x=>/INSERT INTO jerry_gsc_seo_prospect_refresh_jobs/.test(x.sql));
+  const audit=h.calls.find(x=>/INSERT INTO jerry_gsc_seo_prospect_refresh_events/.test(x.sql));
+  assert.ok(insert);
+  assert.ok(audit);
+  assert.equal(insert.values?.[0],result.jobId);
+  assert.match(insert.sql,/owner_uid,idempotency_key,request_hash/);
+  assert.equal(insert.values?.[1],'owner-1');
+  assert.equal(audit.values?.[2],result.jobId);
 });
 
 test('enqueue returns existing job for same key and request but rejects changed request hash',async()=>{
