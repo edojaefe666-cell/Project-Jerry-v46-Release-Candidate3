@@ -3,14 +3,12 @@ import { createPool } from './index.ts';
 import { withSharedExecutionLease } from './executionControl.ts';
 import { DURABLE_TASK_WORKER_LEASE_MS } from './durableTaskWorkerPolicy.ts';
 import {
-  appendDurableTaskQueueEvent as appendQueueEvent,
-  blockStaleDurableTaskQueueItems,
   claimDurableTaskQueueItem,
   completeDurableTaskQueueItem,
   failDurableTaskQueueItem,
-  failExpiredDurableTaskQueueItem,
-  lockExpiredDurableTaskQueueItems,
   lockDurableTaskQueueFailureState,
+  processExpiredDurableTaskQueueItems,
+  processStaleDurableTaskQueueItems,
   lockDurableTaskQueueLease,
   renewDurableTaskQueueLease,
   scheduleDurableTaskQueueRetry,
@@ -147,49 +145,46 @@ async function updateTaskWorkspace(
 export async function claimNextWorkspaceAuditTask(workerIdInput: string): Promise<ClaimedWorkspaceAuditTask | null> {
   const workerId = requiredText(workerIdInput,'worker identity',160);
   return withSharedExecutionLease(async lease => transaction(async client => {
-    const blocked = await blockStaleDurableTaskQueueItems(client, lease.epoch);
-    for (const row of blocked) {
-      const item={ownerId:Number(row.owner_id),queueId:String(row.queue_id),executionId:String(row.execution_id)};
+    await processStaleDurableTaskQueueItems(client, lease.epoch, workerId, async row => {
+      const ownerId=Number(row.owner_id);
+      const executionId=String(row.execution_id);
+      const taskId=String(row.task_id);
       await client.query(
         `UPDATE task_executions SET status='interrupted',checkpoint='Shared STOP epoch changed before worker execution.',updated_at=now()
           WHERE user_id=$1 AND execution_id=$2 AND status='running'`,
-        [item.ownerId,item.executionId],
+        [ownerId,executionId],
       );
-      await updateTaskWorkspace(client,item.ownerId,String(row.task_id),'interrupted',
+      await updateTaskWorkspace(client,ownerId,taskId,'interrupted',
         'Shared STOP epoch changed before worker execution; owner review is required.');
-      const owner=await client.query('SELECT uid FROM users WHERE id=$1',[item.ownerId]);
+      const owner=await client.query('SELECT uid FROM users WHERE id=$1',[ownerId]);
       await client.query(
         `INSERT INTO task_execution_events
           (user_id,execution_id,task_id,actor_uid,event_type,from_status,to_status,details_json,created_at)
          VALUES($1,$2,$3,$4,'interrupted','running','interrupted',$5::jsonb,now())`,
-        [item.ownerId,item.executionId,String(row.task_id),String(owner.rows[0]?.uid ?? workerId),
+        [ownerId,executionId,taskId,String(owner.rows[0]?.uid ?? workerId),
          JSON.stringify({reason:'shared_stop_epoch_changed',previousStopEpoch:Number(row.stop_epoch),currentStopEpoch:lease.epoch})],
       );
-      await appendQueueEvent(client,item,workerId,'blocked',{reason:'shared_stop_epoch_changed',currentStopEpoch:lease.epoch});
-    }
+    });
 
-    const exhausted = await lockExpiredDurableTaskQueueItems(client);
-    for (const row of exhausted) {
-      const item={ownerId:Number(row.owner_id),queueId:String(row.queue_id),executionId:String(row.execution_id)};
-      const reason='worker_lease_expired_after_retry_limit';
-
+    const exhaustedReason='worker_lease_expired_after_retry_limit';
+    await processExpiredDurableTaskQueueItems(client,workerId,exhaustedReason,async row => {
+      const ownerId=Number(row.owner_id);
+      const executionId=String(row.execution_id);
+      const taskId=String(row.task_id);
       await client.query(
         `UPDATE task_executions SET status='interrupted',checkpoint=$1,updated_at=now()
           WHERE user_id=$2 AND execution_id=$3 AND status='running'`,
-        [reason,item.ownerId,item.executionId]);
-      await updateTaskWorkspace(client,item.ownerId,String(row.task_id),'interrupted',
+        [exhaustedReason,ownerId,executionId]);
+      await updateTaskWorkspace(client,ownerId,taskId,'interrupted',
         'Worker lease expired after the retry limit; reconcile before retrying.');
       await client.query(
         `INSERT INTO task_execution_events
           (user_id,execution_id,task_id,actor_uid,event_type,from_status,to_status,details_json,created_at)
          VALUES($1,$2,$3,$4,'interrupted','running','interrupted',$5::jsonb,now())`,
-        [item.ownerId,item.executionId,String(row.task_id),String(row.owner_uid),
-         JSON.stringify({reason,retriesExhausted:true})],
+        [ownerId,executionId,taskId,String(row.owner_uid),
+         JSON.stringify({reason:exhaustedReason,retriesExhausted:true})],
       );
-      await failExpiredDurableTaskQueueItem(client,{
-        ...item,leaseOwner:String(row.lease_owner),stopEpoch:Number(row.stop_epoch),
-      },workerId,reason);
-    }
+    });
 
     const claimed = await claimDurableTaskQueueItem(client, {
       executionKind: 'workspace_audit',
