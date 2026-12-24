@@ -3,6 +3,7 @@ import {
   type GscCompetitorObservationRepository
 } from '../lib/gscCompetitorLedger.ts';
 import type { GscCompetitorOfferObservation } from '../lib/gscCompetitorIntelligence.ts';
+import { withPgTransaction } from './transaction.ts';
 
 type QueryResult<Row> = { rows: Row[] };
 type Queryable = {
@@ -54,9 +55,7 @@ export class PostgresGscCompetitorObservationRepository implements GscCompetitor
 
   async append(observations: readonly GscCompetitorOfferObservation[]): Promise<void> {
     if (!observations.length) return;
-    const client = await this.pool.connect();
-    try {
-      await client.query('BEGIN');
+    return withPgTransaction(() => this.pool.connect(), async (client) => {
       for (const item of observations) {
         await client.query(
           `INSERT INTO jerry_gsc_competitor_observations
@@ -65,13 +64,7 @@ export class PostgresGscCompetitorObservationRepository implements GscCompetitor
           [this.ownerUid, item.id, gscCompetitorOfferKey(item), item.observedAt, JSON.stringify(item)]
         );
       }
-      await client.query('COMMIT');
-    } catch (error) {
-      try { await client.query('ROLLBACK'); } catch { /* preserve the original insert failure */ }
-      throw error;
-    } finally {
-      client.release();
-    }
+    });
   }
 
   async list(input: { countryCode?: string; competitorName?: string; limit?: number } = {}) {
