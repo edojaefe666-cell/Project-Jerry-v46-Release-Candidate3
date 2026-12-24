@@ -1,0 +1,238 @@
+import type { Pool, PoolClient } from 'pg';
+import {
+  DURABLE_TASK_WORKER_LEASE_MS,
+  durableTaskCanRetry,
+  durableTaskRetryDelaySeconds,
+} from './durableTaskWorkerPolicy.ts';
+
+export interface DurableTaskQueueIdentity {
+  ownerId: number;
+  queueId: string;
+  executionId: string;
+  leaseOwner: string;
+  stopEpoch: number;
+}
+
+export interface DurableTaskQueueEventIdentity {
+  ownerId: number;
+  queueId: string;
+  executionId: string;
+}
+
+export async function withDurableTaskTransaction<T>(
+  pool: Pool,
+  work: (client: PoolClient) => Promise<T>,
+): Promise<T> {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const result = await work(client);
+    await client.query('COMMIT');
+    return result;
+  } catch (error) {
+    try { await client.query('ROLLBACK'); } catch { /* preserve original failure */ }
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+export async function appendDurableTaskQueueEvent(
+  client: PoolClient,
+  item: DurableTaskQueueEventIdentity,
+  actorId: string,
+  eventType: string,
+  details: Record<string, unknown>,
+): Promise<void> {
+  await client.query(
+    `INSERT INTO jerry_task_execution_queue_events
+      (owner_id,queue_id,execution_id,actor_id,event_type,details_json,created_at)
+     VALUES($1,$2,$3,$4,$5,$6::jsonb,now())`,
+    [item.ownerId, item.queueId, item.executionId, actorId, eventType, JSON.stringify(details)],
+  );
+}
+
+export interface ClaimDurableTaskQueueItemInput {
+  executionKind: string;
+  workerId: string;
+  stopEpoch: number;
+  leaseMilliseconds?: number;
+}
+
+export interface ClaimedDurableTaskQueueRow {
+  row: Record<string, unknown>;
+  attemptCount: number;
+  maxAttempts: number;
+  reclaimed: boolean;
+}
+
+/** Shared, kind-scoped claim primitive. Caller must hold the shared STOP lease and transaction. */
+export async function claimDurableTaskQueueItem(
+  client: PoolClient,
+  input: ClaimDurableTaskQueueItemInput,
+): Promise<ClaimedDurableTaskQueueRow | null> {
+  const kind = input.executionKind;
+  const leaseMilliseconds = input.leaseMilliseconds ?? DURABLE_TASK_WORKER_LEASE_MS;
+  if (typeof kind !== 'string' || !/^[a-z][a-z0-9_]{0,63}$/.test(kind) ||
+      !input.workerId.trim() || !Number.isSafeInteger(input.stopEpoch) || input.stopEpoch < 0 ||
+      !Number.isSafeInteger(leaseMilliseconds) || leaseMilliseconds < 1) {
+    throw new Error('DURABLE_TASK_CLAIM_INPUT_INVALID: kind, worker, epoch and lease must be valid.');
+  }
+  const selected = await client.query(
+    `SELECT q.*,u.uid AS owner_uid
+       FROM jerry_task_execution_queue q
+       JOIN users u ON u.id=q.owner_id
+      WHERE q.execution_kind=$1 AND q.stop_epoch=$2
+        AND q.attempt_count<q.max_attempts
+        AND ((q.status IN ('queued','retry_wait') AND q.available_at<=now())
+          OR (q.status='claimed' AND q.lease_expires_at<=now()))
+      ORDER BY q.priority DESC,q.available_at ASC,q.created_at ASC
+      LIMIT 1 FOR UPDATE OF q SKIP LOCKED`,
+    [kind, input.stopEpoch],
+  );
+  if (selected.rows.length !== 1) return null;
+  const row = selected.rows[0] as Record<string, unknown>;
+  const reclaimed = row.status === 'claimed';
+  const updated = await client.query(
+    `UPDATE jerry_task_execution_queue
+        SET status='claimed',lease_owner=$1,lease_expires_at=now()+($2::int * interval '1 millisecond'),
+            heartbeat_at=now(),attempt_count=attempt_count+1,updated_at=now()
+      WHERE owner_id=$3 AND queue_id=$4 AND execution_kind=$5 AND stop_epoch=$6
+      RETURNING attempt_count,max_attempts`,
+    [input.workerId, leaseMilliseconds, row.owner_id, row.queue_id, kind, input.stopEpoch],
+  );
+  if (updated.rowCount !== 1) {
+    throw new Error('WORKER_CLAIM_RACE: queue item changed before claim.');
+  }
+  const attemptCount = Number(updated.rows[0].attempt_count);
+  const maxAttempts = Number(updated.rows[0].max_attempts);
+  if (!Number.isSafeInteger(attemptCount) || !Number.isSafeInteger(maxAttempts) ||
+      attemptCount < 1 || maxAttempts < attemptCount) {
+    throw new Error('DURABLE_TASK_CLAIM_COUNTERS_INVALID: claimed attempt counters are corrupt.');
+  }
+  const eventItem = {
+    ownerId: Number(row.owner_id),
+    queueId: String(row.queue_id),
+    executionId: String(row.execution_id),
+  };
+  await appendDurableTaskQueueEvent(client, eventItem, input.workerId, reclaimed ? 'lease_reclaimed' : 'claimed', {
+    attemptCount,
+    leaseMilliseconds,
+    stopEpoch: input.stopEpoch,
+  });
+  return { row, attemptCount, maxAttempts, reclaimed };
+}
+
+/** Lease renewal is conditional on owner, kind-independent queue identity, epoch and unexpired lease. */
+export async function renewDurableTaskQueueLease(
+  client: PoolClient,
+  item: DurableTaskQueueIdentity,
+  leaseMilliseconds = DURABLE_TASK_WORKER_LEASE_MS,
+): Promise<boolean> {
+  if (!Number.isSafeInteger(leaseMilliseconds) || leaseMilliseconds < 1) {
+    throw new Error('DURABLE_TASK_LEASE_INVALID: lease duration must be a positive safe integer.');
+  }
+  const updated = await client.query(
+    `UPDATE jerry_task_execution_queue
+        SET heartbeat_at=now(),lease_expires_at=now()+($1::int * interval '1 millisecond'),updated_at=now()
+      WHERE owner_id=$2 AND queue_id=$3 AND status='claimed' AND lease_owner=$4
+        AND stop_epoch=$5 AND lease_expires_at>now()
+      RETURNING queue_id`,
+    [leaseMilliseconds, item.ownerId, item.queueId, item.leaseOwner, item.stopEpoch],
+  );
+  if (updated.rowCount !== 1) return false;
+  await appendDurableTaskQueueEvent(client, item, item.leaseOwner, 'heartbeat', { stopEpoch: item.stopEpoch });
+  return true;
+}
+
+/** Locks and validates the canonical queue lease before kind-specific commit work. */
+export async function lockDurableTaskQueueLease(
+  client: PoolClient,
+  item: DurableTaskQueueIdentity,
+  currentStopEpoch: number,
+): Promise<void> {
+  const queue = await client.query(
+    `SELECT status,lease_owner,lease_expires_at,stop_epoch
+       FROM jerry_task_execution_queue
+      WHERE owner_id=$1 AND queue_id=$2 FOR UPDATE`,
+    [item.ownerId, item.queueId],
+  );
+  const row = queue.rows[0];
+  if (!row || row.status !== 'claimed' || row.lease_owner !== item.leaseOwner ||
+      Number(row.stop_epoch) !== currentStopEpoch || currentStopEpoch !== item.stopEpoch ||
+      !row.lease_expires_at || new Date(row.lease_expires_at).getTime() <= Date.now()) {
+    throw new Error('WORKER_LEASE_LOST: task lease is no longer owned by this worker.');
+  }
+}
+
+export async function scheduleDurableTaskQueueRetry(
+  client: PoolClient,
+  item: DurableTaskQueueIdentity,
+  errorMessage: string,
+  attemptCount: number,
+  maxAttempts: number,
+  retryable = true,
+): Promise<boolean> {
+  if (!durableTaskCanRetry(retryable, attemptCount, maxAttempts)) return false;
+  const seconds = durableTaskRetryDelaySeconds(attemptCount);
+  const updated = await client.query(
+    `UPDATE jerry_task_execution_queue
+        SET status='retry_wait',available_at=now()+($1::int*interval '1 second'),
+            lease_owner=NULL,lease_expires_at=NULL,heartbeat_at=NULL,last_error=$2,updated_at=now()
+      WHERE owner_id=$3 AND queue_id=$4 AND status='claimed' AND lease_owner=$5 AND stop_epoch=$6`,
+    [seconds, errorMessage, item.ownerId, item.queueId, item.leaseOwner, item.stopEpoch],
+  );
+  if (updated.rowCount !== 1) return false;
+  await appendDurableTaskQueueEvent(client, item, item.leaseOwner, 'retry_scheduled', {
+    error: errorMessage,
+    backoffSeconds: seconds,
+  });
+  return true;
+}
+
+export async function completeDurableTaskQueueItem(
+  client: PoolClient,
+  item: DurableTaskQueueIdentity,
+  result: unknown,
+  verification: unknown,
+): Promise<void> {
+  const updated = await client.query(
+    `UPDATE jerry_task_execution_queue
+        SET status='completed',lease_owner=NULL,lease_expires_at=NULL,heartbeat_at=NULL,
+            result_json=$1::jsonb,verification_json=$2::jsonb,completed_at=now(),updated_at=now(),last_error=NULL
+      WHERE owner_id=$3 AND queue_id=$4 AND status='claimed' AND lease_owner=$5 AND stop_epoch=$6`,
+    [JSON.stringify(result), JSON.stringify(verification), item.ownerId, item.queueId, item.leaseOwner, item.stopEpoch],
+  );
+  if (updated.rowCount !== 1) {
+    throw new Error('WORKER_LEASE_LOST: queue item changed before atomic completion.');
+  }
+  await appendDurableTaskQueueEvent(client, item, item.leaseOwner, 'verified', {
+    verifierId: (verification as { verifierId?: unknown } | null)?.verifierId,
+    evidenceDigest: (verification as { evidenceDigest?: unknown } | null)?.evidenceDigest,
+  });
+  await appendDurableTaskQueueEvent(client, item, item.leaseOwner, 'completed', {
+    taskId: (result as { taskId?: unknown } | null)?.taskId,
+    executionId: item.executionId,
+  });
+}
+
+export async function failDurableTaskQueueItem(
+  client: PoolClient,
+  item: DurableTaskQueueIdentity,
+  errorMessage: string,
+): Promise<void> {
+  const updated = await client.query(
+    `UPDATE jerry_task_execution_queue
+        SET status='failed',lease_owner=NULL,lease_expires_at=NULL,heartbeat_at=NULL,
+            last_error=$1,updated_at=now()
+      WHERE owner_id=$2 AND queue_id=$3 AND status='claimed' AND lease_owner=$4 AND stop_epoch=$5`,
+    [errorMessage, item.ownerId, item.queueId, item.leaseOwner, item.stopEpoch],
+  );
+  if (updated.rowCount !== 1) {
+    throw new Error('WORKER_LEASE_LOST: queue item changed before terminal failure.');
+  }
+  await appendDurableTaskQueueEvent(client, item, item.leaseOwner, 'failed', {
+    error: errorMessage,
+    retriesExhausted: true,
+  });
+}
