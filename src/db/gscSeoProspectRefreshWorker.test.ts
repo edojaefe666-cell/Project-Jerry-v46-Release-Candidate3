@@ -11,6 +11,7 @@ function setup(overrides:Record<string,unknown>={}) {
       '. Extracted page text: Pricing Pricing and plans for growing teams.'};
   const item={jobId:'job-1',ownerUid:'owner-1',prospectId:'prospect-1',approvalId:'approval_123456',
     canonicalUrl:'https://example.com/pricing',requestHash:'b'.repeat(64),attemptCount:1,maxAttempts:3,leaseOwner:'worker-1'};
+  let persisted={...before};
   const calls:{complete:unknown[];fail:unknown[];block:unknown[]}={complete:[],fail:[],block:[]};
   const queue={
     async claimNext(){return item;},
@@ -20,8 +21,8 @@ function setup(overrides:Record<string,unknown>={}) {
   };
   let reads=0;
   const repository={
-    async get(){reads++;return reads<=2?before:updated;},
-    async refreshResearchEvidence(_id:string,evidence:any){return {...updated,...evidence};}
+    async get(){reads++;return persisted;},
+    async refreshResearchEvidence(_id:string,evidence:any){persisted={...before,...evidence};return persisted;}
   };
   const dependencies={
     queue,repository,authenticatedOwnerUid:'owner-1',configuredOwnerUid:'owner-1',workerId:'worker-1',
