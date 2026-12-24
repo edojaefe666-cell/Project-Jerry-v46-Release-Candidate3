@@ -1,6 +1,7 @@
 import type { PoolClient } from 'pg';
 import { withSharedExecutionLease } from './executionControl.ts';
 import { resolveOwnerIdentity } from './ownerIdentity.ts';
+import { withPgTransaction } from './transaction.ts';
 
 export type WorkforceDispatchOutcome = 'dispatched' | 'succeeded' | 'failed' | 'ambiguous';
 
@@ -87,9 +88,7 @@ export async function transitionWorkforceDispatchAttempt(
 
   return withSharedExecutionLease(async (lease) => {
     const { pool } = await import('./index.ts');
-    const client = await (connect ?? (() => pool.connect()))();
-    try {
-      await client.query('BEGIN');
+    return withPgTransaction(connect ?? (() => pool.connect()), async (client) => {
       await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [ownerUid]);
       const owner = await resolveOwnerIdentity(client, ownerUid);
       const found = await client.query(
@@ -200,13 +199,7 @@ export async function transitionWorkforceDispatchAttempt(
         [owner.userId, attemptId, ownerUid, eventType, previousStatus, nextStatus, lease.epoch,
           evidenceReference, JSON.stringify({ reason: reason ?? null, adapterIdentity, independentlyVerified: true })],
       );
-      await client.query('COMMIT');
       return { attemptId, previousStatus, status: nextStatus, executionEpoch: lease.epoch, replayed: false };
-    } catch (error) {
-      try { await client.query('ROLLBACK'); } catch { /* preserve original failure */ }
-      throw error;
-    } finally {
-      client.release();
-    }
+    });
   }, connect);
 }
