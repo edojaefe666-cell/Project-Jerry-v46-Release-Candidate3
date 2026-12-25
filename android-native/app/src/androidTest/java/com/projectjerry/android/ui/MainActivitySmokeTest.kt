@@ -428,8 +428,9 @@ class MainActivitySmokeTest {
             ) {
                 SystemClock.sleep(50L)
             }
-            val firstActivity = activityRef.get()
-            assertNotNull("ActivityManager must launch Jerry's MainActivity", firstActivity)
+            val firstActivity = checkNotNull(activityRef.get()) {
+                "ActivityManager must launch Jerry's MainActivity"
+            }
             assertTrue(
                 "Jerry's initial MainActivity must own foreground window focus",
                 awaitForegroundActivity(activityRef, resumedActivityRef, device, targetContext.packageName)
