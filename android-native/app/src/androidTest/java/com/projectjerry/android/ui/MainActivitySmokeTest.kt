@@ -6,6 +6,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.util.Log
 import android.view.ViewGroup
 import android.webkit.WebView
 import androidx.test.core.app.ActivityScenario
@@ -374,24 +375,46 @@ class MainActivitySmokeTest {
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         val activityRef = AtomicReference<MainActivity?>()
         val resumedActivityRef = AtomicReference<MainActivity?>()
+        val lifecycleEvents = java.util.Collections.synchronizedList(mutableListOf<String>())
+        fun recordLifecycleEvent(event: String, activity: android.app.Activity) {
+            if (activity is MainActivity) {
+                val entry = "t=${SystemClock.uptimeMillis()} event=$event " +
+                    "instance=${System.identityHashCode(activity)} task=${activity.taskId} " +
+                    "finishing=${activity.isFinishing} destroyed=${activity.isDestroyed} " +
+                    "windowFocus=${activity.hasWindowFocus()}"
+                lifecycleEvents.add(entry)
+                android.util.Log.i("JerryApi35Lifecycle", entry)
+            }
+        }
         val application = targetContext.applicationContext as Application
         val lifecycleCallbacks = object : Application.ActivityLifecycleCallbacks {
             override fun onActivityCreated(activity: android.app.Activity, savedInstanceState: Bundle?) {
                 if (activity is MainActivity) activityRef.set(activity)
+                recordLifecycleEvent("created", activity)
             }
-            override fun onActivityStarted(activity: android.app.Activity) = Unit
+            override fun onActivityStarted(activity: android.app.Activity) {
+                recordLifecycleEvent("started", activity)
+            }
             override fun onActivityResumed(activity: android.app.Activity) {
                 if (activity is MainActivity) {
                     activityRef.set(activity)
                     resumedActivityRef.set(activity)
                 }
+                recordLifecycleEvent("resumed", activity)
             }
             override fun onActivityPaused(activity: android.app.Activity) {
                 if (activity is MainActivity) resumedActivityRef.compareAndSet(activity, null)
+                recordLifecycleEvent("paused", activity)
             }
-            override fun onActivityStopped(activity: android.app.Activity) = Unit
-            override fun onActivitySaveInstanceState(activity: android.app.Activity, outState: Bundle) = Unit
-            override fun onActivityDestroyed(activity: android.app.Activity) = Unit
+            override fun onActivityStopped(activity: android.app.Activity) {
+                recordLifecycleEvent("stopped", activity)
+            }
+            override fun onActivitySaveInstanceState(activity: android.app.Activity, outState: Bundle) {
+                recordLifecycleEvent("saveInstanceState", activity)
+            }
+            override fun onActivityDestroyed(activity: android.app.Activity) {
+                recordLifecycleEvent("destroyed", activity)
+            }
         }
         application.registerActivityLifecycleCallbacks(lifecycleCallbacks)
         try {
@@ -425,15 +448,35 @@ class MainActivitySmokeTest {
             )
 
             val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
-            assertTrue(
-                "The recreated MainActivity must be resumed, own window focus, and be the foreground package before recovery is requested",
-                awaitForegroundActivity(
-                    activityRef,
-                    resumedActivityRef,
-                    device,
-                    targetContext.packageName
-                )
+            val foregroundRestored = awaitForegroundActivity(
+                activityRef,
+                resumedActivityRef,
+                device,
+                targetContext.packageName
             )
+            if (!foregroundRestored) {
+                val current = activityRef.get()
+                val resumed = resumedActivityRef.get()
+                val currentState = current?.let {
+                    "instance=${System.identityHashCode(it)}, task=${it.taskId}, " +
+                        "finishing=${it.isFinishing}, destroyed=${it.isDestroyed}"
+                } ?: "null"
+                val resumedState = resumed?.let {
+                    "instance=${System.identityHashCode(it)}, task=${it.taskId}, " +
+                        "finishing=${it.isFinishing}, destroyed=${it.isDestroyed}"
+                } ?: "null"
+                val focus = AtomicBoolean(false)
+                InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                    if (current != null && !current.isFinishing && !current.isDestroyed) {
+                        focus.set(current.hasWindowFocus())
+                    }
+                }
+                throw AssertionError(
+                    "Foreground restoration timed out. package=${device.currentPackageName}, " +
+                        "current={$currentState}, resumed={$resumedState}, " +
+                        "currentWindowFocus=${focus.get()}, lifecycleEvents=${lifecycleEvents.joinToString(" || ")}"
+                )
+            }
             postDuplicateRecoveryRequestsOnActivity(activityRef, requestId, ownerUid, deviceId)
             assertTrue(
                 "The recreated Activity must accept a fresh request ID after teardown",
