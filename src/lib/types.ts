@@ -1,6 +1,7 @@
 export type WorkspaceTab =
   | 'overview'
   | 'brain'
+  | 'operating_brain'
   | 'goals'
   | 'tasks'
   | 'business'

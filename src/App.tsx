@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   LayoutDashboard,
   Brain,
+  Activity,
   Target,
   ListChecks,
   Briefcase,
@@ -59,6 +60,7 @@ import { DeviceManagement } from './components/DeviceManagement';
 import { apiFetch, checkBackendReadiness } from './lib/apiClient';
 import { OverviewHub } from './components/OverviewHub';
 import { BrainConsole } from './components/BrainConsole';
+import { JerryOperatingBrain } from './components/JerryOperatingBrain';
 import { GoalsPlanner } from './components/GoalsPlanner';
 import { TasksRecovery } from './components/TasksRecovery';
 import { BusinessLab } from './components/BusinessLab';
@@ -70,6 +72,7 @@ import { MemoryAndSystem } from './components/MemoryAndSystem';
 const NAV_ITEMS: Array<{ id: WorkspaceTab; label: string; icon: typeof LayoutDashboard }> = [
   { id: 'overview', label: 'Command Hub', icon: LayoutDashboard },
   { id: 'brain', label: 'Jerry Brain', icon: Brain },
+  { id: 'operating_brain', label: 'Operating Brain', icon: Activity },
   { id: 'goals', label: 'Goals & 8-Level Plans', icon: Target },
   { id: 'tasks', label: 'Tasks & Recovery', icon: ListChecks },
   { id: 'business', label: 'Jerry Business', icon: Briefcase },
@@ -1252,6 +1255,10 @@ export default function App() {
                   onCompileDailySummary={handleCompileDailySummary}
                   onMarkSummaryRead={handleMarkSummaryRead}
                 />
+              )}
+
+              {activeTab === 'operating_brain' && (
+                <JerryOperatingBrain tasks={state.tasks} goals={state.goals} />
               )}
 
               {activeTab === 'brain' && (
