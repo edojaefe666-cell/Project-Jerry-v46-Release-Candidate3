@@ -408,6 +408,11 @@
       "filename": "0087_gsc_seo_prospect_refresh_queue.sql",
       "sha256": "0c7266a7f82689398d0824965dcc275dd56c3a79c7ccb85430f8fa20e562586c",
       "provenance": "repository_snapshot"
+    },
+    {
+      "filename": "0088_income_opportunity_evidence_store.sql",
+      "sha256": "8b4d25332582a2a6097f37e72193468bdf07d6b28f29256c562a0e894739f9e2",
+      "provenance": "repository_snapshot"
     }
   ]
 }
