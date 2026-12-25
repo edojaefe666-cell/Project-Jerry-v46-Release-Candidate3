@@ -326,6 +326,36 @@ class MainActivitySmokeTest {
         return false
     }
 
+    private fun awaitForegroundActivity(
+        activityRef: AtomicReference<MainActivity?>,
+        resumedActivityRef: AtomicReference<MainActivity?>,
+        device: UiDevice,
+        expectedPackage: String,
+        timeoutMs: Long = 15_000L,
+    ): Boolean {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val deadline = SystemClock.uptimeMillis() + timeoutMs
+        while (SystemClock.uptimeMillis() < deadline) {
+            val activity = activityRef.get()
+            if (activity != null && resumedActivityRef.get() === activity &&
+                !activity.isFinishing && !activity.isDestroyed &&
+                device.currentPackageName == expectedPackage
+            ) {
+                val hasWindowFocus = AtomicBoolean(false)
+                instrumentation.runOnMainSync {
+                    if (!activity.isFinishing && !activity.isDestroyed) {
+                        hasWindowFocus.set(activity.hasWindowFocus())
+                    }
+                }
+                if (hasWindowFocus.get() && resumedActivityRef.get() === activity &&
+                    activityRef.get() === activity
+                ) return true
+            }
+            SystemClock.sleep(100L)
+        }
+        return false
+    }
+
     @Test
     fun ownerRecoveryDialogIsCancelledOnActivityRecreationAndCanBeReissuedOnce() {
         val targetContext = InstrumentationRegistry.getInstrumentation().targetContext
@@ -343,6 +373,7 @@ class MainActivitySmokeTest {
         val launchIntent = Intent(targetContext, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         val activityRef = AtomicReference<MainActivity?>()
+        val resumedActivityRef = AtomicReference<MainActivity?>()
         val application = targetContext.applicationContext as Application
         val lifecycleCallbacks = object : Application.ActivityLifecycleCallbacks {
             override fun onActivityCreated(activity: android.app.Activity, savedInstanceState: Bundle?) {
@@ -350,9 +381,14 @@ class MainActivitySmokeTest {
             }
             override fun onActivityStarted(activity: android.app.Activity) = Unit
             override fun onActivityResumed(activity: android.app.Activity) {
-                if (activity is MainActivity) activityRef.set(activity)
+                if (activity is MainActivity) {
+                    activityRef.set(activity)
+                    resumedActivityRef.set(activity)
+                }
             }
-            override fun onActivityPaused(activity: android.app.Activity) = Unit
+            override fun onActivityPaused(activity: android.app.Activity) {
+                if (activity is MainActivity) resumedActivityRef.compareAndSet(activity, null)
+            }
             override fun onActivityStopped(activity: android.app.Activity) = Unit
             override fun onActivitySaveInstanceState(activity: android.app.Activity, outState: Bundle) = Unit
             override fun onActivityDestroyed(activity: android.app.Activity) = Unit
@@ -389,6 +425,15 @@ class MainActivitySmokeTest {
             )
 
             val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+            assertTrue(
+                "The recreated MainActivity must be resumed, own window focus, and be the foreground package before recovery is requested",
+                awaitForegroundActivity(
+                    activityRef,
+                    resumedActivityRef,
+                    device,
+                    targetContext.packageName
+                )
+            )
             postDuplicateRecoveryRequestsOnActivity(activityRef, requestId, ownerUid, deviceId)
             assertTrue(
                 "The recreated Activity must accept a fresh request ID after teardown",
