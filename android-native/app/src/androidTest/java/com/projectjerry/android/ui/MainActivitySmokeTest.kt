@@ -371,8 +371,7 @@ class MainActivitySmokeTest {
                 .createInitialMemoryDataKey(ownerUid, deviceId, 1)
         )
 
-        val launchIntent = Intent(targetContext, MainActivity::class.java)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
         val activityRef = AtomicReference<MainActivity?>()
         val resumedActivityRef = AtomicReference<MainActivity?>()
         val lifecycleEvents = java.util.Collections.synchronizedList(mutableListOf<String>())
@@ -418,9 +417,23 @@ class MainActivitySmokeTest {
         }
         application.registerActivityLifecycleCallbacks(lifecycleCallbacks)
         try {
-            val firstActivity = InstrumentationRegistry.getInstrumentation()
-                .startActivitySync(launchIntent) as MainActivity
-            activityRef.set(firstActivity)
+            // Launch through ActivityManager's shell entry point so the app task,
+            // rather than the instrumentation runner's task, owns foreground focus.
+            device.executeShellCommand(
+                "am start -n ${targetContext.packageName}/.ui.MainActivity"
+            )
+            val launchDeadline = SystemClock.uptimeMillis() + 15_000L
+            while (SystemClock.uptimeMillis() < launchDeadline &&
+                (activityRef.get() == null || resumedActivityRef.get() !== activityRef.get())
+            ) {
+                SystemClock.sleep(50L)
+            }
+            val firstActivity = activityRef.get()
+            assertNotNull("ActivityManager must launch Jerry's MainActivity", firstActivity)
+            assertTrue(
+                "Jerry's initial MainActivity must own foreground window focus",
+                awaitForegroundActivity(activityRef, resumedActivityRef, device, targetContext.packageName)
+            )
             assertTrue("Jerry's first WebView must expose the trusted native bridge", awaitBridgeOnActivity(activityRef))
             postDuplicateRecoveryRequestsOnActivity(activityRef, requestId, ownerUid, deviceId)
             assertTrue(
@@ -447,7 +460,6 @@ class MainActivitySmokeTest {
                 awaitBridgeOnActivity(activityRef)
             )
 
-            val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
             val foregroundRestored = awaitForegroundActivity(
                 activityRef,
                 resumedActivityRef,
