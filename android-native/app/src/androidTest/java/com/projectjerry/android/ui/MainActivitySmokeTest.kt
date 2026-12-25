@@ -348,11 +348,25 @@ class MainActivitySmokeTest {
                         hasWindowFocus.set(activity.hasWindowFocus())
                     }
                 }
-                if (hasWindowFocus.get() && resumedActivityRef.get() === activity &&
-                    activityRef.get() === activity
+                val resumedMatches = resumedActivityRef.get() === activity
+                val activityMatches = activityRef.get() === activity
+                val currentPackage = device.currentPackageName
+                val state = "package=$currentPackage expected=$expectedPackage " +
+                    "instance=${System.identityHashCode(activity)} task=${activity.taskId} " +
+                    "resumedMatches=$resumedMatches activityMatches=$activityMatches " +
+                    "finishing=${activity.isFinishing} destroyed=${activity.isDestroyed} " +
+                    "windowFocus=${hasWindowFocus.get()}"
+                android.util.Log.i("JerryApi35Focus", state)
+                if (hasWindowFocus.get() && resumedMatches && activityMatches &&
+                    currentPackage == expectedPackage
                 ) return true
+            } else {
+                val state = "package=${device.currentPackageName} expected=$expectedPackage " +
+                    "activity=${activity?.let { System.identityHashCode(it) }} " +
+                    "resumed=${resumedActivityRef.get()?.let { System.identityHashCode(it) }}"
+                android.util.Log.i("JerryApi35Focus", state)
             }
-            SystemClock.sleep(100L)
+            SystemClock.sleep(250L)
         }
         return false
     }
