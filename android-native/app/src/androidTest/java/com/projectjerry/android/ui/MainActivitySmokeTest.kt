@@ -450,10 +450,31 @@ class MainActivitySmokeTest {
             val firstActivity = checkNotNull(activityRef.get()) {
                 "ActivityManager must launch Jerry's MainActivity"
             }
-            assertTrue(
-                "Jerry's initial MainActivity must own foreground window focus",
-                awaitForegroundActivity(activityRef, resumedActivityRef, device, targetContext.packageName)
+            val initialForegroundRestored = awaitForegroundActivity(
+                activityRef,
+                resumedActivityRef,
+                device,
+                targetContext.packageName
             )
+            if (!initialForegroundRestored) {
+                val current = activityRef.get()
+                val resumed = resumedActivityRef.get()
+                val currentState = current?.let {
+                    "instance=${System.identityHashCode(it)}, task=${it.taskId}, " +
+                        "finishing=${it.isFinishing}, destroyed=${it.isDestroyed}, " +
+                        "windowFocus=${it.hasWindowFocus()}"
+                } ?: "null"
+                val resumedState = resumed?.let {
+                    "instance=${System.identityHashCode(it)}, task=${it.taskId}, " +
+                        "finishing=${it.isFinishing}, destroyed=${it.isDestroyed}"
+                } ?: "null"
+                throw AssertionError(
+                    "Jerry's initial MainActivity must own foreground window focus. " +
+                        "launchResult={$launchResult}, package=${device.currentPackageName}, " +
+                        "current={$currentState}, resumed={$resumedState}, " +
+                        "lifecycleEvents=${lifecycleEvents.joinToString(" || ")}"
+                )
+            }
             assertTrue("Jerry's first WebView must expose the trusted native bridge", awaitBridgeOnActivity(activityRef))
             postDuplicateRecoveryRequestsOnActivity(activityRef, requestId, ownerUid, deviceId)
             assertTrue(
