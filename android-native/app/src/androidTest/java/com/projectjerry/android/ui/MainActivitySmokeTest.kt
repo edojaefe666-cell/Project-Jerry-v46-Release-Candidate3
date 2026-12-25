@@ -419,8 +419,13 @@ class MainActivitySmokeTest {
         try {
             // Launch through ActivityManager's shell entry point so the app task,
             // rather than the instrumentation runner's task, owns foreground focus.
-            device.executeShellCommand(
-                "am start -n ${targetContext.packageName}/.ui.MainActivity"
+            device.pressHome()
+            val launchResult = device.executeShellCommand(
+                "am start -W -n ${targetContext.packageName}/.ui.MainActivity"
+            )
+            assertTrue(
+                "ActivityManager must complete the foreground MainActivity launch: $launchResult",
+                launchResult.contains("Status: ok")
             )
             val launchDeadline = SystemClock.uptimeMillis() + 15_000L
             while (SystemClock.uptimeMillis() < launchDeadline &&
