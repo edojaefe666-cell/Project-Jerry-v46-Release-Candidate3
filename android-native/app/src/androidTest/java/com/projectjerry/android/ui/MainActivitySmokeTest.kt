@@ -431,27 +431,13 @@ class MainActivitySmokeTest {
         }
         application.registerActivityLifecycleCallbacks(lifecycleCallbacks)
         try {
-            // Launch asynchronously through ActivityManager so the app task,
-            // rather than the instrumentation runner's task, owns foreground focus.
-            // Do not use am start -W: on API 35 the wait-for-launch response can
-            // time out while system services are still starting under emulator load.
-            device.pressHome()
-            val launchResult = device.executeShellCommand(
-                "am start -n ${targetContext.packageName}/.ui.MainActivity"
-            )
-            assertTrue(
-                "ActivityManager must accept the foreground MainActivity launch: $launchResult",
-                !launchResult.contains("Error:")
-            )
-            val launchDeadline = SystemClock.uptimeMillis() + 15_000L
-            while (SystemClock.uptimeMillis() < launchDeadline &&
-                (activityRef.get() == null || resumedActivityRef.get() !== activityRef.get())
-            ) {
-                SystemClock.sleep(50L)
-            }
-            val firstActivity = checkNotNull(activityRef.get()) {
-                "ActivityManager must launch Jerry's MainActivity"
-            }
+            // Start the target Activity directly through Instrumentation. This avoids
+            // shell-launched background-task handoff on API 35 while keeping the
+            // real Activity lifecycle, focus, bridge and recovery assertions intact.
+            val launchIntent = Intent(targetContext, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            val firstActivity = InstrumentationRegistry.getInstrumentation()
+                .startActivitySync(launchIntent) as MainActivity
             val initialForegroundRestored = awaitForegroundActivity(
                 activityRef,
                 resumedActivityRef,
