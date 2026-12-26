@@ -522,6 +522,17 @@ export async function completeClaimedIncomeOpportunityReviewTask(
       throw new Error('WORKER_WORKSPACE_MISSING: canonical owner workspace is unavailable.');
     }
     const canonicalContext = buildIncomeOpportunityReviewTaskContext(item, workspace.rows[0].state_json);
+    // Source-capture and qualification append paths lock this same owner/opportunity row.
+    // Holding it through commit-time revalidation prevents a newer capture being appended
+    // between the canonical evidence read and task completion.
+    const opportunityLock = await client.query(
+      `SELECT opportunity_id FROM jerry_income_opportunities
+        WHERE owner_uid=$1 AND opportunity_id=$2 FOR UPDATE`,
+      [item.ownerUid, canonicalContext.opportunityId],
+    );
+    if (opportunityLock.rowCount !== 1) {
+      throw new Error('INCOME_REVIEW_OPPORTUNITY_NOT_FOUND: opportunity is not owned by the claimed owner.');
+    }
     const adapter = durableTaskKindRegistry.resolve('income_opportunity_review') as typeof incomeOpportunityReviewAdapter;
     if (!await adapter.verifyAtCommit(canonicalContext, result, verification)) {
       throw new Error('INCOME_REVIEW_EVIDENCE_STALE_OR_FORGED: latest owner-scoped qualification evidence must be re-read and independently verified at commit.');
