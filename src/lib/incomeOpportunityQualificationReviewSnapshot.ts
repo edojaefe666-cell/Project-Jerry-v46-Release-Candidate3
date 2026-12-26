@@ -1,10 +1,19 @@
-import type { IncomeOpportunityReviewSnapshot } from './incomeOpportunityReviewAdapter.ts';
-import type { PersistedIncomeOpportunityQualificationCandidate } from './incomeOpportunityQualificationCandidate.ts';
+import type { IncomeOpportunityCandidate } from './incomeOpportunityChannels';
+import type { PersistedIncomeOpportunityQualificationCandidate } from './incomeOpportunityQualificationCandidate';
+
+/** Structural shape consumed by the deterministic review adapter across its draft dependency. */
+export interface IncomeOpportunityQualificationReviewSnapshot {
+  ownerUid: string;
+  applicantCountry: string;
+  capturedAt: string;
+  candidates: IncomeOpportunityCandidate[];
+}
+
 /** Converts persisted owner-declared evidence into a review snapshot; never infers location. */
 export function buildIncomeOpportunityReviewSnapshot(input: {
   authenticatedOwnerUid: string;
   qualifications: readonly PersistedIncomeOpportunityQualificationCandidate[];
-}): IncomeOpportunityReviewSnapshot {
+}): IncomeOpportunityQualificationReviewSnapshot {
   const ownerUid=input.authenticatedOwnerUid.trim();
   if(!ownerUid||ownerUid.length>200) throw new Error('INCOME_REVIEW_OWNER_REQUIRED');
   if(input.qualifications.length===0||input.qualifications.length>500) throw new Error('INCOME_REVIEW_CANDIDATE_COUNT_INVALID');
