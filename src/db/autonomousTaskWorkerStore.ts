@@ -162,7 +162,10 @@ async function updateTaskWorkspace(
     [ownerId,JSON.stringify({ ...state, tasks: nextTasks })]);
 }
 
-export async function claimNextWorkspaceAuditTask(\n  workerIdInput: string, executionKind: 'workspace_audit' | 'income_opportunity_review' = 'workspace_audit',\n): Promise<ClaimedWorkspaceAuditTask | null> {\n  durableTaskKindRegistry.resolve(executionKind);
+export async function claimNextWorkspaceAuditTask(
+  workerIdInput: string, executionKind: 'workspace_audit' | 'income_opportunity_review' = 'workspace_audit',
+): Promise<ClaimedWorkspaceAuditTask | null> {
+  durableTaskKindRegistry.resolve(executionKind);
   const workerId = requiredText(workerIdInput,'worker identity',160);
   return withSharedExecutionLease(async lease => transaction(async client => {
     await processStaleDurableTaskQueueItems(client, lease.epoch, workerId, async row => {
