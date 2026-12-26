@@ -40,6 +40,8 @@ function canonicalHttpsUrl(value: unknown): string | null {
     if (url.protocol !== 'https:' || url.username || url.password || url.port) return null;
     url.hash = '';
     url.hostname = url.hostname.toLowerCase();
+    url.pathname = url.pathname.replace(/\/{2,}/g, '/').replace(/\/$/, '') || '/';
+    url.searchParams.sort();
     return url.toString();
   } catch {
     return null;
