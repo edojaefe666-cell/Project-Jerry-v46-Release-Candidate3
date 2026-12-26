@@ -23,6 +23,9 @@ export async function appendIncomeOpportunityQualificationCandidate(input: {
     throw new Error('Qualification candidate index is outside the supported range.');
   }
   const qualification = parsePersistedIncomeOpportunityQualificationCandidate(input.qualification);
+  if (qualification.applicantCountryEvidence.ownerUid !== uid) {
+    throw new Error('Applicant-country evidence must be declared by the authenticated owner.');
+  }
   const client = await createPool().connect();
   try {
     await client.query('BEGIN');
@@ -107,6 +110,9 @@ export async function readIncomeOpportunityQualificationCandidates(input: {
   );
   return result.rows.map(row => {
     const parsed = parsePersistedIncomeOpportunityQualificationCandidate(row.candidate_json);
+    if (parsed.applicantCountryEvidence.ownerUid !== uid) {
+      throw new Error('Persisted applicant-country evidence is detached from the authenticated owner.');
+    }
     if (parsed.sourceCapture.captureId !== String(row.capture_id) ||
         parsed.sourceCapture.contentSha256 !== String(row.content_sha256).trim() ||
         new Date(parsed.sourceCapture.capturedAt).toISOString() !== new Date(row.captured_at).toISOString() ||

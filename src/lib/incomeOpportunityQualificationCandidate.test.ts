@@ -9,6 +9,7 @@ type QualificationFixture = {
   schemaVersion: number;
   candidate: Record<string, unknown>;
   sourceCapture: Record<string, unknown>;
+  applicantCountryEvidence: Record<string, unknown>;
   verification: Record<string, unknown>;
 };
 
@@ -31,6 +32,9 @@ const valid = (): QualificationFixture => ({
     contentSha256: 'a'.repeat(64),
     capturedAt: '2026-12-26T10:01:00.000Z',
     finalUrl: 'https://example.org/opportunity/42',
+  },
+  applicantCountryEvidence: {
+    countryCode: 'NG', source: 'owner_declared', ownerUid: 'owner-1', declaredAt: '2026-12-26T10:00:00.000Z',
   },
   verification: {
     sourceTrust: 'unknown',
@@ -89,4 +93,17 @@ test('rejects unbounded or fabricated financial and evidence values', () => {
   const unknownField = valid();
   unknownField.candidate.approved = true;
   assert.throws(() => parsePersistedIncomeOpportunityQualificationCandidate(unknownField), /unsupported fields/);
+});
+
+
+test('requires explicit owner-declared applicant country evidence', () => {
+  const missing = valid();
+  delete missing.applicantCountryEvidence;
+  assert.throws(() => parsePersistedIncomeOpportunityQualificationCandidate(missing), /schema/);
+  const inferred = valid();
+  inferred.applicantCountryEvidence.source = 'device_location';
+  assert.throws(() => parsePersistedIncomeOpportunityQualificationCandidate(inferred), /owner-declared/);
+  const malformed = valid();
+  malformed.applicantCountryEvidence.countryCode = 'Nigeria';
+  assert.throws(() => parsePersistedIncomeOpportunityQualificationCandidate(malformed), /owner-declared/);
 });

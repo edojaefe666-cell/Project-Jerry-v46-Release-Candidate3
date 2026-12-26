@@ -14,6 +14,12 @@ export interface PersistedIncomeOpportunityQualificationCandidate {
     capturedAt: string;
     finalUrl: string;
   };
+  applicantCountryEvidence: {
+    countryCode: string;
+    source: 'owner_declared';
+    ownerUid: string;
+    declaredAt: string;
+  };
   verification: {
     sourceTrust: 'unknown';
     claims: 'not_verified';
@@ -116,7 +122,7 @@ export function parsePersistedIncomeOpportunityQualificationCandidate(
   input: unknown,
 ): PersistedIncomeOpportunityQualificationCandidate {
   if (!isRecord(input) || input.schemaVersion !== INCOME_OPPORTUNITY_QUALIFICATION_SCHEMA_VERSION ||
-      !isRecord(input.sourceCapture) || !isRecord(input.verification)) {
+      !isRecord(input.sourceCapture) || !isRecord(input.applicantCountryEvidence) || !isRecord(input.verification)) {
     throw new Error('Unsupported income opportunity qualification schema.');
   }
   const capture = input.sourceCapture;
@@ -132,6 +138,12 @@ export function parsePersistedIncomeOpportunityQualificationCandidate(
       input.verification.status !== 'pending_owner_review') {
     throw new Error('Qualification verification state cannot be promoted by intake.');
   }
+  const countryEvidence = input.applicantCountryEvidence;
+  if (typeof countryEvidence.countryCode !== 'string' || !/^[A-Z]{2}$/.test(countryEvidence.countryCode) ||
+      countryEvidence.source !== 'owner_declared' || !validText(countryEvidence.ownerUid, 200) ||
+      typeof countryEvidence.declaredAt !== 'string' || !Number.isFinite(Date.parse(countryEvidence.declaredAt))) {
+    throw new Error('Applicant country must have explicit owner-declared ISO country evidence.');
+  }
   const candidate = validateCandidate(input.candidate, finalUrl);
   return {
     schemaVersion: INCOME_OPPORTUNITY_QUALIFICATION_SCHEMA_VERSION,
@@ -141,6 +153,12 @@ export function parsePersistedIncomeOpportunityQualificationCandidate(
       contentSha256: capture.contentSha256,
       capturedAt: capture.capturedAt,
       finalUrl,
+    },
+    applicantCountryEvidence: {
+      countryCode: countryEvidence.countryCode,
+      source: 'owner_declared',
+      ownerUid: countryEvidence.ownerUid,
+      declaredAt: countryEvidence.declaredAt,
     },
     verification: {
       sourceTrust: 'unknown',
