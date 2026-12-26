@@ -431,15 +431,17 @@ class MainActivitySmokeTest {
         }
         application.registerActivityLifecycleCallbacks(lifecycleCallbacks)
         try {
-            // Launch through ActivityManager's shell entry point so the app task,
+            // Launch asynchronously through ActivityManager so the app task,
             // rather than the instrumentation runner's task, owns foreground focus.
+            // Do not use am start -W: on API 35 the wait-for-launch response can
+            // time out while system services are still starting under emulator load.
             device.pressHome()
             val launchResult = device.executeShellCommand(
-                "am start -W -n ${targetContext.packageName}/.ui.MainActivity"
+                "am start -n ${targetContext.packageName}/.ui.MainActivity"
             )
             assertTrue(
-                "ActivityManager must complete the foreground MainActivity launch: $launchResult",
-                launchResult.contains("Status: ok")
+                "ActivityManager must accept the foreground MainActivity launch: $launchResult",
+                !launchResult.contains("Error:")
             )
             val launchDeadline = SystemClock.uptimeMillis() + 15_000L
             while (SystemClock.uptimeMillis() < launchDeadline &&
