@@ -8,7 +8,10 @@ import {
   readIncomeOpportunityQualificationCandidates,
 } from './incomeOpportunityQualificationStore.ts';
 import { upsertIncomeOpportunity } from './incomeOpportunityStore.ts';
-import { INCOME_OPPORTUNITY_QUALIFICATION_SCHEMA_VERSION } from '../lib/incomeOpportunityQualificationCandidate.ts';
+import {
+  INCOME_OPPORTUNITY_QUALIFICATION_SCHEMA_VERSION,
+  type PersistedIncomeOpportunityQualificationCandidate,
+} from '../lib/incomeOpportunityQualificationCandidate.ts';
 
 const migrationPath = new URL('../../drizzle/0089_income_opportunity_qualification_candidates.sql', import.meta.url);
 
@@ -59,7 +62,7 @@ test('PostgreSQL qualification candidates enforce owner isolation, current captu
       },
       sourceCapture: { captureId, contentSha256: digest, capturedAt, finalUrl: opportunityUrl },
       verification: { sourceTrust:'unknown',claims:'not_verified',status:'pending_owner_review' },
-    } as const;
+    } satisfies PersistedIncomeOpportunityQualificationCandidate;
 
     const inserted = await appendIncomeOpportunityQualificationCandidate({
       uid: ownerA, opportunityId, candidateIndex: 0, qualification,
@@ -110,7 +113,23 @@ test('PostgreSQL qualification candidates enforce owner isolation, current captu
       /latest canonical source capture/,
     );
   } finally {
-    await pool.query('DROP TABLE IF EXISTS jerry_income_opportunity_qualification_candidates CASCADE');
+    const table = await pool.query<{ exists: boolean }>(
+      "SELECT to_regclass('public.jerry_income_opportunity_qualification_candidates') IS NOT NULL AS exists",
+    );
+    if (table.rows[0]?.exists) {
+      await pool.query('ALTER TABLE jerry_income_opportunity_qualification_candidates DISABLE TRIGGER USER');
+      await pool.query('DELETE FROM jerry_income_opportunity_qualification_candidates WHERE owner_uid IN ($1,$2)', [ownerA,ownerB]);
+      await pool.query('ALTER TABLE jerry_income_opportunity_qualification_candidates ENABLE TRIGGER USER');
+    }
+    const captures = await pool.query<{ exists: boolean }>(
+      "SELECT to_regclass('public.jerry_income_opportunity_source_captures') IS NOT NULL AS exists",
+    );
+    if (captures.rows[0]?.exists) {
+      await pool.query('ALTER TABLE jerry_income_opportunity_source_captures DISABLE TRIGGER USER');
+      await pool.query('DELETE FROM jerry_income_opportunity_source_captures WHERE owner_uid IN ($1,$2)', [ownerA,ownerB]);
+      await pool.query('ALTER TABLE jerry_income_opportunity_source_captures ENABLE TRIGGER USER');
+    }
+    await pool.query('DELETE FROM jerry_income_opportunities WHERE owner_uid IN ($1,$2)', [ownerA,ownerB]);
     await pool.query('DELETE FROM users WHERE uid IN ($1,$2)', [ownerA,ownerB]);
   }
 });
