@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import { runNextWorkspaceAuditTask, runNextIncomeOpportunityReviewTask } from '../db/autonomousTaskWorkerStore.ts';
+import { runNextTaskFairly } from '../lib/durableTaskWorkerScheduler.ts';
 
 const POLL_INTERVAL_MS = 2_000;
-const workerId = `jerry-workspace-audit-${randomUUID()}`;
+const workerId = `jerry-task-worker-${randomUUID()}`;
 let stopping = false;
 
 const stop = () => { stopping = true; };
@@ -21,11 +22,17 @@ export async function runTaskWorkerLoop(options: {
     throw new Error('Task worker is disabled. Set JERRY_TASK_WORKER_ENABLED=true only in an approved worker runtime.');
   }
   const poll = Math.max(250,Math.min(30_000,options.pollIntervalMs ?? POLL_INTERVAL_MS));
+  const runners = [
+    () => runNextWorkspaceAuditTask(workerId),
+    () => runNextIncomeOpportunityReviewTask(workerId),
+  ] as const;
+  let schedulerCursor = 0;
   do {
     try {
-      const worked = await runNextWorkspaceAuditTask(workerId) || await runNextIncomeOpportunityReviewTask(workerId);
+      const result = await runNextTaskFairly(runners, schedulerCursor);
+      schedulerCursor = result.nextIndex;
       if (options.once) return;
-      if (!worked) await wait(poll);
+      if (!result.worked) await wait(poll);
     } catch (error) {
       // The durable lease expires and permits safe recovery after a worker crash.
       // Never fabricate completion or bypass the retry/reconciliation path.
