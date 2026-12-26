@@ -13,7 +13,8 @@ import {
   failClaimedWorkspaceAuditTask,
   getOwnerTaskExecutionStatus,
   readWorkspaceForClaimedTask,
-  runNextWorkspaceAuditTask,\n  runNextIncomeOpportunityReviewTask,
+  runNextWorkspaceAuditTask,
+  runNextIncomeOpportunityReviewTask,
   readOwnerGscCommercialPipelineSnapshot,
   verifyWorkspaceAudit,
 } from './autonomousTaskWorkerStore.ts';
