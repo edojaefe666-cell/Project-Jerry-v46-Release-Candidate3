@@ -499,7 +499,28 @@ class MainActivitySmokeTest {
                 resumedActivityRef,
                 device,
                 targetContext.packageName
-            )
+            ) || run {
+                // API 35 instrumentation may reclaim focus after recreate() while
+                // Jerry remains resumed in its original task. Bring that task forward
+                // without launching another MainActivity or resetting bridge state.
+                val recreatedActivity = checkNotNull(activityRef.get()) {
+                    "Recreated Jerry MainActivity must remain available for task restoration"
+                }
+                val moveTaskResult = device.executeShellCommand(
+                    "am task move-to-front ${recreatedActivity.taskId}"
+                )
+                android.util.Log.i(
+                    "JerryApi35Lifecycle",
+                    "move-to-front task=${recreatedActivity.taskId} result=$moveTaskResult"
+                )
+                awaitForegroundActivity(
+                    activityRef,
+                    resumedActivityRef,
+                    device,
+                    targetContext.packageName,
+                    timeoutMs = 20_000L
+                )
+            }
             if (!foregroundRestored) {
                 val current = activityRef.get()
                 val resumed = resumedActivityRef.get()
