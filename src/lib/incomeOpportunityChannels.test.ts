@@ -99,7 +99,7 @@ import {
 } from './incomeOpportunityReviewAdapter.ts';
 
 test('income review adapter is owner-scoped, deterministic and strictly review-only', async () => {
-  const context = { ownerUid: 'owner-1', taskId: 'task-1', executionId: 'execution-1' };
+  const context = { ownerUid: 'owner-1', taskId: 'task-1', executionId: 'execution-1', opportunityId: 'opportunity-1' };
   const snapshot: IncomeOpportunityReviewSnapshot = {
     ownerUid: 'owner-1',
     applicantCountry: 'Nigeria',
@@ -123,7 +123,7 @@ test('income review adapter is owner-scoped, deterministic and strictly review-o
 });
 
 test('commit verifier re-reads canonical evidence and rejects stale snapshots', async () => {
-  const context = { ownerUid: 'owner-1', taskId: 'task-1', executionId: 'execution-1' };
+  const context = { ownerUid: 'owner-1', taskId: 'task-1', executionId: 'execution-1', opportunityId: 'opportunity-1' };
   const original: IncomeOpportunityReviewSnapshot = {
     ownerUid: 'owner-1', applicantCountry: 'Nigeria',
     capturedAt: '2026-12-26T10:00:00.000Z', candidates: [{ ...base }],
