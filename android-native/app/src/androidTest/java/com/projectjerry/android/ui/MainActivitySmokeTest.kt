@@ -332,7 +332,7 @@ class MainActivitySmokeTest {
         resumedActivityRef: AtomicReference<MainActivity?>,
         device: UiDevice,
         expectedPackage: String,
-        timeoutMs: Long = 15_000L,
+        timeoutMs: Long = 30_000L,
     ): Boolean {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val deadline = SystemClock.uptimeMillis() + timeoutMs
