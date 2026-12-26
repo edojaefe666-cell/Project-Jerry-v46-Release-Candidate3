@@ -436,9 +436,37 @@ class MainActivitySmokeTest {
             val firstActivity = checkNotNull(activityRef.get()) {
                 "ActivityManager must launch Jerry's MainActivity"
             }
+            val initiallyForeground = awaitForegroundActivity(
+                activityRef,
+                resumedActivityRef,
+                device,
+                targetContext.packageName,
+                timeoutMs = 15_000L
+            )
+            val foregroundReady = initiallyForeground || run {
+                // API 35 can report the shell-launched task as resumed before its
+                // window has focus. Reassert the app task from Home once, then
+                // wait for real focus; keep the focus assertion strict.
+                device.pressHome()
+                val retryLaunch = device.executeShellCommand(
+                    "am start -W -n ${targetContext.packageName}/.ui.MainActivity"
+                )
+                assertTrue(
+                    "ActivityManager must restore Jerry to the foreground: $retryLaunch",
+                    retryLaunch.contains("Status: ok")
+                )
+                awaitForegroundActivity(
+                    activityRef,
+                    resumedActivityRef,
+                    device,
+                    targetContext.packageName,
+                    timeoutMs = 30_000L
+                )
+            }
             assertTrue(
-                "Jerry's initial MainActivity must own foreground window focus",
-                awaitForegroundActivity(activityRef, resumedActivityRef, device, targetContext.packageName)
+                "Jerry's initial MainActivity must own foreground window focus after launch/retry; " +
+                    "package=${device.currentPackageName}, lifecycleEvents=${lifecycleEvents.joinToString(" || ")}",
+                foregroundReady
             )
             assertTrue("Jerry's first WebView must expose the trusted native bridge", awaitBridgeOnActivity(activityRef))
             postDuplicateRecoveryRequestsOnActivity(activityRef, requestId, ownerUid, deviceId)
