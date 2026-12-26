@@ -1,10 +1,17 @@
 import { createHash } from 'node:crypto';
-import type { DurableTaskKindAdapter } from '../db/durableTaskKindRegistry.ts';
 import {
   assessIncomeOpportunity,
   type IncomeOpportunityCandidate,
   type IncomeOpportunityAssessment,
 } from './incomeOpportunityChannels.ts';
+
+export interface IncomeOpportunityReviewAdapterContract<TContext, TSnapshot, TResult, TVerification> {
+  readonly kind: string;
+  readSnapshot(context: TContext): Promise<TSnapshot>;
+  execute(context: TContext, snapshot: TSnapshot): Promise<TResult>;
+  verify(context: TContext, snapshot: TSnapshot, result: TResult): Promise<TVerification | null>;
+  verifyAtCommit(context: TContext, result: TResult, verification: TVerification): Promise<boolean>;
+}
 
 export interface IncomeOpportunityReviewContext {
   ownerUid: string;
@@ -131,7 +138,7 @@ export function verifyIncomeOpportunityReview(
 /** Adapter factory; the supplied reader must return canonical owner-scoped records. */
 export function createIncomeOpportunityReviewAdapter(
   readCanonicalSnapshot: (context: IncomeOpportunityReviewContext) => Promise<IncomeOpportunityReviewSnapshot>,
-): DurableTaskKindAdapter<
+): IncomeOpportunityReviewAdapterContract<
   IncomeOpportunityReviewContext,
   IncomeOpportunityReviewSnapshot,
   IncomeOpportunityReviewResult,
