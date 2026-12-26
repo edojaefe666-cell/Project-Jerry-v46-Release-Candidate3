@@ -306,8 +306,14 @@ test('PostgreSQL tenant isolation: workspace, approvals, idempotency, tasks, led
 
     await new Promise((resolve) => setTimeout(resolve, 10));
     const recoveryA = await recoverStaleTaskExecutions(userA.uid, userA.email, 0);
-    const afterB = await getWorkspaceForUser(userB.uid, userB.email);
-    assert.ok(recoveryA.recoveredCount >= 1);
+    const [afterA, afterB] = await Promise.all([
+      getWorkspaceForUser(userA.uid, userA.email),
+      getWorkspaceForUser(userB.uid, userB.email),
+    ]);
+    assert.equal(recoveryA.recoveredCount, 0,
+      'Legacy stale recovery must leave queue-backed executions to the durable queue lease/recovery lifecycle.');
+    assert.equal(afterA?.tasks.find((item) => item.id === auditTaskId)?.status, 'running',
+      'Legacy recovery must not interrupt User A queue-backed execution.');
     assert.equal(afterB?.tasks.find((item) => item.id === auditTaskId)?.status, 'running',
       'User A recovery must not change User B audit task state.');
   } finally {
