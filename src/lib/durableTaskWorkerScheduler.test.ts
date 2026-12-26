@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'bun:test';
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
 import { runNextTaskFairly } from './durableTaskWorkerScheduler.ts';
 
 describe('runNextTaskFairly', () => {
@@ -10,9 +11,9 @@ describe('runNextTaskFairly', () => {
     ];
     const first = await runNextTaskFairly(runners, 0);
     const second = await runNextTaskFairly(runners, first.nextIndex);
-    expect(calls).toEqual(['audit', 'income', 'income', 'audit']);
-    expect(first).toEqual({ worked: false, nextIndex: 1 });
-    expect(second).toEqual({ worked: false, nextIndex: 0 });
+    assert.deepEqual(calls, ['audit', 'income', 'income', 'audit']);
+    assert.deepEqual(first, { worked: false, nextIndex: 1 });
+    assert.deepEqual(second, { worked: false, nextIndex: 0 });
   });
 
   it('lets a later task kind run before a continuously busy earlier kind', async () => {
@@ -23,18 +24,23 @@ describe('runNextTaskFairly', () => {
     ];
     const first = await runNextTaskFairly(runners, 0);
     const second = await runNextTaskFairly(runners, first.nextIndex);
-    expect(calls).toEqual(['audit', 'income']);
-    expect(first).toEqual({ worked: true, nextIndex: 1 });
-    expect(second).toEqual({ worked: true, nextIndex: 0 });
+    assert.deepEqual(calls, ['audit', 'income']);
+    assert.deepEqual(first, { worked: true, nextIndex: 1 });
+    assert.deepEqual(second, { worked: true, nextIndex: 0 });
   });
 
   it('propagates runner errors without claiming success', async () => {
-    await expect(runNextTaskFairly([async () => { throw new Error('boom'); }]))
-      .rejects.toThrow('boom');
+    await assert.rejects(
+      runNextTaskFairly([async () => { throw new Error('boom'); }]),
+      /boom/,
+    );
   });
 
   it('rejects an invalid registry or cursor', async () => {
-    await expect(runNextTaskFairly([])).rejects.toThrow('TASK_SCHEDULER_INVALID');
-    await expect(runNextTaskFairly([async () => false], -1)).rejects.toThrow('TASK_SCHEDULER_INVALID');
+    await assert.rejects(runNextTaskFairly([]), /TASK_SCHEDULER_INVALID/);
+    await assert.rejects(
+      runNextTaskFairly([async () => false], -1),
+      /TASK_SCHEDULER_INVALID/,
+    );
   });
 });
