@@ -408,6 +408,21 @@
       "filename": "0087_gsc_seo_prospect_refresh_queue.sql",
       "sha256": "0c7266a7f82689398d0824965dcc275dd56c3a79c7ccb85430f8fa20e562586c",
       "provenance": "repository_snapshot"
+    },
+    {
+      "filename": "0088_income_opportunity_evidence_store.sql",
+      "sha256": "8b4d25332582a2a6097f37e72193468bdf07d6b28f29256c562a0e894739f9e2",
+      "provenance": "repository_snapshot"
+    },
+    {
+      "filename": "0089_income_opportunity_qualification_candidates.sql",
+      "sha256": "f29b64054281507312aefee874b788e16a04dc800cda7de64cfb7937afb7f733",
+      "provenance": "repository_snapshot"
+    },
+    {
+      "filename": "0090_income_opportunity_review_execution_kind.sql",
+      "sha256": "e3f0097f1fa99fb6b265c563024490f25629c94f2cb61daece20838e4a7f1d7c",
+      "provenance": "repository_snapshot"
     }
   ]
 }

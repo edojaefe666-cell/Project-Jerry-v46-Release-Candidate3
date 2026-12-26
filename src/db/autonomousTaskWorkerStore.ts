@@ -16,6 +16,14 @@ import {
 } from './durableTaskWorkerLifecycle.ts';
 import { executeWorkspaceAudit, verifyWorkspaceAudit } from '../lib/workspaceAuditAdapter.ts';
 import { createDurableTaskKindRegistry } from './durableTaskKindRegistry.ts';
+import { readIncomeOpportunityQualificationCandidates } from './incomeOpportunityQualificationStore.ts';
+import { buildIncomeOpportunityReviewSnapshot } from '../lib/incomeOpportunityQualificationReviewSnapshot.ts';
+import {
+  createIncomeOpportunityReviewAdapter,
+  type IncomeOpportunityReviewContext,
+  type IncomeOpportunityReviewResult,
+  type IncomeOpportunityReviewVerification,
+} from '../lib/incomeOpportunityReviewAdapter.ts';
 import type { WorkspaceAuditResult, WorkspaceAuditVerification, GscCommercialPipelineSnapshot } from '../lib/workspaceAuditAdapter.ts';
 export type { WorkspaceAuditTaskCounts, WorkspaceAuditResult, WorkspaceAuditVerification, GscCommercialPipelineSnapshot } from '../lib/workspaceAuditAdapter.ts';
 export { executeWorkspaceAudit, verifyWorkspaceAudit } from '../lib/workspaceAuditAdapter.ts';
@@ -154,7 +162,10 @@ async function updateTaskWorkspace(
     [ownerId,JSON.stringify({ ...state, tasks: nextTasks })]);
 }
 
-export async function claimNextWorkspaceAuditTask(workerIdInput: string): Promise<ClaimedWorkspaceAuditTask | null> {
+export async function claimNextWorkspaceAuditTask(
+  workerIdInput: string, executionKind: 'workspace_audit' | 'income_opportunity_review' = 'workspace_audit',
+): Promise<ClaimedWorkspaceAuditTask | null> {
+  durableTaskKindRegistry.resolve(executionKind);
   const workerId = requiredText(workerIdInput,'worker identity',160);
   return withSharedExecutionLease(async lease => transaction(async client => {
     await processStaleDurableTaskQueueItems(client, lease.epoch, workerId, async row => {
@@ -199,7 +210,7 @@ export async function claimNextWorkspaceAuditTask(workerIdInput: string): Promis
     });
 
     const claimed = await claimDurableTaskQueueItem(client, {
-      executionKind: 'workspace_audit',
+      executionKind,
       workerId,
       stopEpoch: lease.epoch,
       leaseMilliseconds: DURABLE_TASK_WORKER_LEASE_MS,
@@ -261,8 +272,20 @@ const workspaceAuditAdapter = {
   },
 };
 
-const durableTaskKindRegistry = createDurableTaskKindRegistry<WorkspaceAuditAdapterContext>([
+const incomeOpportunityReviewAdapter = createIncomeOpportunityReviewAdapter(async context => {
+  const qualifications = await readIncomeOpportunityQualificationCandidates({
+    uid: context.ownerUid,
+    opportunityId: context.opportunityId,
+  });
+  return buildIncomeOpportunityReviewSnapshot({
+    authenticatedOwnerUid: context.ownerUid,
+    qualifications,
+  });
+});
+
+const durableTaskKindRegistry = createDurableTaskKindRegistry<any>([
   workspaceAuditAdapter,
+  incomeOpportunityReviewAdapter,
 ]);
 
 export async function readWorkspaceForClaimedTask(item: ClaimedWorkspaceAuditTask): Promise<Record<string, unknown>> {
@@ -426,4 +449,146 @@ export async function getOwnerTaskExecutionStatus(
     [Number(owner.rows[0].id),executionId],
   );
   return { ...result.rows[0], events:events.rows };
+}
+
+
+/** Build the exact owner/task/opportunity binding from canonical workspace state. */
+export function buildIncomeOpportunityReviewTaskContext(
+  item: ClaimedWorkspaceAuditTask,
+  workspaceState: unknown,
+): IncomeOpportunityReviewContext {
+  const state = objectState(workspaceState);
+  const task = stringArray(state.tasks).find(candidate => candidate.id === item.taskId);
+  if (!task || task.status !== 'running') {
+    throw new Error('INCOME_REVIEW_TASK_NOT_RUNNING: exact owner task is not running.');
+  }
+  if (task.executionKind !== 'income_opportunity_review' ||
+      task.category !== 'operations' ||
+      task.backgroundEligible !== true ||
+      task.requiresApproval === true ||
+      Number(task.financialImpactUsd ?? 0) !== 0 ||
+      Number(task.expectedRevenueUsd ?? task.projectedRevenueUsd ?? 0) !== 0) {
+    throw new Error('INCOME_REVIEW_TASK_POLICY_INVALID: only zero-spend operations review tasks are supported.');
+  }
+  return {
+    ownerUid: item.ownerUid,
+    taskId: item.taskId,
+    executionId: item.executionId,
+    opportunityId: requiredText(task.incomeOpportunityId, 'income opportunity ID', 200),
+  };
+}
+
+async function readIncomeOpportunityReviewTaskContext(
+  item: ClaimedWorkspaceAuditTask,
+): Promise<IncomeOpportunityReviewContext> {
+  const result = await pool.query('SELECT state_json FROM workspaces WHERE user_id=$1', [item.ownerId]);
+  if (result.rows.length !== 1) {
+    throw new Error('INCOME_REVIEW_WORKSPACE_MISSING: owner workspace is unavailable.');
+  }
+  return buildIncomeOpportunityReviewTaskContext(item, result.rows[0].state_json);
+}
+
+/** Commit only a freshly re-read deterministic assessment for owner review. */
+export async function completeClaimedIncomeOpportunityReviewTask(
+  item: ClaimedWorkspaceAuditTask,
+  context: IncomeOpportunityReviewContext,
+  result: IncomeOpportunityReviewResult,
+  verification: IncomeOpportunityReviewVerification,
+): Promise<void> {
+  if (verification.status !== 'passed' ||
+      result.taskId !== item.taskId ||
+      result.executionId !== item.executionId ||
+      result.ownerUid !== item.ownerUid ||
+      result.opportunityId !== context.opportunityId) {
+    throw new Error('INCOME_REVIEW_VERIFICATION_REQUIRED: result identity or independent verification is invalid.');
+  }
+  await withSharedExecutionLease(async lease => transaction(async client => {
+    if (lease.epoch !== item.stopEpoch) {
+      throw new Error('WORKER_STOP_EPOCH_STALE: STOP epoch changed before income review completion.');
+    }
+    await lockDurableTaskQueueLease(client, item, lease.epoch);
+    const execution = await client.query(
+      'SELECT status FROM task_executions WHERE user_id=$1 AND execution_id=$2 FOR UPDATE',
+      [item.ownerId, item.executionId],
+    );
+    if (execution.rows[0]?.status !== 'running') {
+      throw new Error('WORKER_EXECUTION_NOT_RUNNING: canonical income review execution cannot be completed.');
+    }
+    const workspace = await client.query(
+      'SELECT state_json FROM workspaces WHERE user_id=$1 FOR UPDATE',
+      [item.ownerId],
+    );
+    if (workspace.rows.length !== 1) {
+      throw new Error('WORKER_WORKSPACE_MISSING: canonical owner workspace is unavailable.');
+    }
+    const canonicalContext = buildIncomeOpportunityReviewTaskContext(item, workspace.rows[0].state_json);
+    // Source-capture and qualification append paths lock this same owner/opportunity row.
+    // Holding it through commit-time revalidation prevents a newer capture being appended
+    // between the canonical evidence read and task completion.
+    const opportunityLock = await client.query(
+      `SELECT opportunity_id FROM jerry_income_opportunities
+        WHERE owner_uid=$1 AND opportunity_id=$2 FOR UPDATE`,
+      [item.ownerUid, canonicalContext.opportunityId],
+    );
+    if (opportunityLock.rowCount !== 1) {
+      throw new Error('INCOME_REVIEW_OPPORTUNITY_NOT_FOUND: opportunity is not owned by the claimed owner.');
+    }
+    const adapter = durableTaskKindRegistry.resolve('income_opportunity_review') as typeof incomeOpportunityReviewAdapter;
+    if (!await adapter.verifyAtCommit(canonicalContext, result, verification)) {
+      throw new Error('INCOME_REVIEW_EVIDENCE_STALE_OR_FORGED: latest owner-scoped qualification evidence must be re-read and independently verified at commit.');
+    }
+    const checkpoint = `Income opportunity review ${item.executionId} independently verified; owner review is required.`;
+    const output = JSON.stringify({
+      status: 'pending_owner_review',
+      taskId: result.taskId,
+      executionId: result.executionId,
+      opportunityId: result.opportunityId,
+      capturedAt: result.capturedAt,
+      summary: result.summary,
+      assessments: result.assessments,
+      evidenceDigest: result.evidenceDigest,
+      verification: verification.evidenceDigest,
+    }, null, 2);
+    await updateTaskWorkspace(client, item.ownerId, item.taskId, 'completed', checkpoint, output);
+    await client.query(
+      `UPDATE task_executions SET status='completed',checkpoint=$1,result_json=$2::jsonb,
+          completed_at=now(),updated_at=now()
+        WHERE user_id=$3 AND execution_id=$4 AND status='running'`,
+      [checkpoint, JSON.stringify({ deliverableOutput: output, projectedRevenueUsd: 0, incomeOpportunityReview: result, verification }), item.ownerId, item.executionId],
+    );
+    await client.query(
+      `INSERT INTO task_execution_events
+        (user_id,execution_id,task_id,actor_uid,event_type,from_status,to_status,details_json,created_at)
+       VALUES($1,$2,$3,$4,'completed','running','completed',$5::jsonb,now())`,
+      [item.ownerId, item.executionId, item.taskId, item.ownerUid,
+       JSON.stringify({ workerId: item.leaseOwner, verificationId: verification.verifierId, evidenceDigest: verification.evidenceDigest, outcome: 'pending_owner_review' })],
+    );
+    await completeDurableTaskQueueItem(client, item, result, verification);
+  }));
+}
+
+/** Runs only the registered owner-review adapter; it never applies, contacts or pays. */
+export async function runNextIncomeOpportunityReviewTask(workerId: string): Promise<boolean> {
+  const item = await claimNextWorkspaceAuditTask(workerId, 'income_opportunity_review');
+  if (!item) return false;
+  try {
+    if (!await heartbeatClaimedWorkspaceAuditTask(item)) {
+      throw new Error('WORKER_LEASE_LOST: income review worker could not renew its lease before reading evidence.');
+    }
+    const context = await readIncomeOpportunityReviewTaskContext(item);
+    const adapter = durableTaskKindRegistry.resolve('income_opportunity_review') as typeof incomeOpportunityReviewAdapter;
+    const snapshot = await adapter.readSnapshot(context);
+    const result = await adapter.execute(context, snapshot);
+    const verification = await adapter.verify(context, snapshot, result);
+    if (!verification) {
+      throw new Error('INCOME_REVIEW_VERIFICATION_FAILED: independent assessment verification failed.');
+    }
+    if (!await heartbeatClaimedWorkspaceAuditTask(item)) {
+      throw new Error('WORKER_LEASE_LOST: income review worker could not renew its lease before completion.');
+    }
+    await completeClaimedIncomeOpportunityReviewTask(item, context, result, verification);
+  } catch (error) {
+    await failClaimedWorkspaceAuditTask(item, error, true);
+  }
+  return true;
 }
