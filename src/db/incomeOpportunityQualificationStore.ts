@@ -26,14 +26,17 @@ export async function appendIncomeOpportunityQualificationCandidate(input: {
   const client = await createPool().connect();
   try {
     await client.query('BEGIN');
+    const opportunity = await client.query(
+      'SELECT opportunity_id FROM jerry_income_opportunities WHERE owner_uid=$1 AND opportunity_id=$2 FOR UPDATE',
+      [uid,input.opportunityId],
+    );
+    if (!opportunity.rowCount) throw new Error('Income opportunity was not found for this owner.');
     const latest = await client.query(
-      `SELECT c.capture_id,c.content_sha256,c.captured_at,c.final_url
-         FROM jerry_income_opportunity_source_captures c
-         JOIN jerry_income_opportunities o
-           ON o.owner_uid=c.owner_uid AND o.opportunity_id=c.opportunity_id
-        WHERE c.owner_uid=$1 AND c.opportunity_id=$2
-        ORDER BY c.captured_at DESC,c.created_at DESC
-        LIMIT 1 FOR UPDATE OF c`,
+      `SELECT capture_id,content_sha256,captured_at,final_url
+         FROM jerry_income_opportunity_source_captures
+        WHERE owner_uid=$1 AND opportunity_id=$2
+        ORDER BY captured_at DESC,created_at DESC
+        LIMIT 1`,
       [uid,input.opportunityId],
     );
     if (!latest.rowCount) throw new Error('No source capture exists for this owner opportunity.');
