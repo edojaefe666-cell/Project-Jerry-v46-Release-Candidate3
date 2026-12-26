@@ -89,3 +89,51 @@ test('canonicalizes repeated path separators and whitespace in opportunity title
   );
   assert.equal(first, second);
 });
+
+
+import {
+  executeIncomeOpportunityReview,
+  verifyIncomeOpportunityReview,
+  createIncomeOpportunityReviewAdapter,
+  type IncomeOpportunityReviewSnapshot,
+} from './incomeOpportunityReviewAdapter.ts';
+
+test('income review adapter is owner-scoped, deterministic and strictly review-only', async () => {
+  const context = { ownerUid: 'owner-1', taskId: 'task-1', executionId: 'execution-1' };
+  const snapshot: IncomeOpportunityReviewSnapshot = {
+    ownerUid: 'owner-1',
+    applicantCountry: 'Nigeria',
+    capturedAt: '2026-12-26T10:00:00.000Z',
+    candidates: [{ ...base }],
+  };
+  const result = executeIncomeOpportunityReview(context, snapshot);
+  assert.equal(result.summary.total, 1);
+  assert.equal(result.summary.readyForOwnerReview, 1);
+  assert.equal(result.summary.requiresOwnerAuthorization, 1);
+  assert.equal(result.assessments[0].executionBoundary, 'owner_authorization_required');
+  assert.equal(verifyIncomeOpportunityReview(context, snapshot, result)?.status, 'passed');
+  assert.equal(verifyIncomeOpportunityReview(context, snapshot, {
+    ...result, summary: { ...result.summary, readyForOwnerReview: 0 },
+  }), null);
+  assert.throws(() => executeIncomeOpportunityReview(
+    { ...context, ownerUid: 'other-owner' }, snapshot,
+  ), /INCOME_REVIEW_OWNER_MISMATCH/);
+  assert.equal('submit' in result, false);
+  assert.equal('contact' in result, false);
+});
+
+test('commit verifier re-reads canonical evidence and rejects stale snapshots', async () => {
+  const context = { ownerUid: 'owner-1', taskId: 'task-1', executionId: 'execution-1' };
+  const original: IncomeOpportunityReviewSnapshot = {
+    ownerUid: 'owner-1', applicantCountry: 'Nigeria',
+    capturedAt: '2026-12-26T10:00:00.000Z', candidates: [{ ...base }],
+  };
+  let current = original;
+  const adapter = createIncomeOpportunityReviewAdapter(async () => current);
+  const result = await adapter.execute(context, original);
+  const verification = await adapter.verify(context, original, result);
+  assert.ok(verification);
+  assert.equal(await adapter.verifyAtCommit(context, result, verification!), true);
+  current = { ...original, candidates: [{ ...base, upfrontFeeUsd: 25 }] };
+  assert.equal(await adapter.verifyAtCommit(context, result, verification!), false);
+});
