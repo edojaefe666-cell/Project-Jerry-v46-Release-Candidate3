@@ -159,15 +159,19 @@ export function createIncomeOpportunityReviewAdapter(
       return verifyIncomeOpportunityReview(context, snapshot, result);
     },
     async verifyAtCommit(context, result, verification) {
-      const current = await readCanonicalSnapshot(context);
-      const independentlyVerified = verifyIncomeOpportunityReview(context, current, result);
-      return Boolean(
-        independentlyVerified &&
-        verification.status === 'passed' &&
-        verification.verifierId === independentlyVerified.verifierId &&
-        verification.evidenceDigest === independentlyVerified.evidenceDigest &&
-        verification.assessmentCount === independentlyVerified.assessmentCount,
-      );
+      try {
+        const current = await readCanonicalSnapshot(context);
+        const independentlyVerified = verifyIncomeOpportunityReview(context, current, result);
+        return Boolean(
+          independentlyVerified &&
+          verification.status === 'passed' &&
+          verification.verifierId === independentlyVerified.verifierId &&
+          verification.evidenceDigest === independentlyVerified.evidenceDigest &&
+          verification.assessmentCount === independentlyVerified.assessmentCount,
+        );
+      } catch {
+        return false;
+      }
     },
   };
 }
