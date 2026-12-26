@@ -458,7 +458,7 @@ class MainActivitySmokeTest {
                 } ?: "null"
                 throw AssertionError(
                     "Jerry's initial MainActivity must own foreground window focus. " +
-                        "launchResult={$launchResult}, package=${device.currentPackageName}, " +
+                        "launchActivity=${firstActivity.javaClass.name}, package=${device.currentPackageName}, " +
                         "current={$currentState}, resumed={$resumedState}, " +
                         "lifecycleEvents=${lifecycleEvents.joinToString(" || ")}"
                 )
