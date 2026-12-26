@@ -256,7 +256,8 @@ test('durable task queue claims atomically, retries safely, verifies independent
     assert.deepEqual(staleEvents.rows.map(x=>x.event_type),['enqueued','blocked']);
   } finally {
     // Queue and audit events are append-only. The uniquely scoped fixture is retained only in disposable CI.
-    await pool.end();
+    // Shared test pool remains open for the following income-review integration test.
+
   }
 });
 
