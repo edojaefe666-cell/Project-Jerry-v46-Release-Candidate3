@@ -16,7 +16,7 @@ export const OPERATING_STAGES: readonly OperatingStage[] = [
   { id: 'authorization', title: 'Check owner authorization', description: 'Enforce identity, scoped approvals, permissions and emergency STOP.', status: 'foundation', evidence: 'Authenticated routes, approval gates and shared STOP controls are present.' },
   { id: 'agent_selection', title: 'Select verified agents', description: 'Match work only to agents with current capability evidence.', status: 'partial', evidence: 'Capability discovery and verification exist; workforce dispatch is still denied by the planner.' },
   { id: 'dispatch', title: 'Dispatch and coordinate work', description: 'Assign eligible work and coordinate dependencies and handoffs.', status: 'planned', evidence: 'No general-purpose autonomous dispatch runtime is enabled.' },
-  { id: 'execution', title: 'Execute authorized work', description: 'Build, fix, update, upgrade and operate within the approved scope.', status: 'partial', evidence: 'The durable worker currently supports the read-only workspace audit executor.' },
+  { id: 'execution', title: 'Execute authorized work', description: 'Build, fix, update, upgrade and operate within the approved scope.', status: 'partial', evidence: 'The durable worker supports read-only workspace audits and zero-spend internal objective analysis; engineering code changes and external action adapters remain disabled.' },
   { id: 'monitoring', title: 'Track every progress step', description: 'Persist task states, checkpoints, heartbeats and audit events.', status: 'foundation', evidence: 'Durable queue records, leases, heartbeats and execution events are present.' },
   { id: 'recovery', title: 'Recover from failures', description: 'Detect stale work, retry safely and surface exhausted attempts.', status: 'foundation', evidence: 'Lease recovery, bounded retries and interruption handling are present.' },
   { id: 'testing', title: 'Test and independently verify', description: 'Run relevant checks and verify results against acceptance criteria.', status: 'partial', evidence: 'An independent workspace-audit verifier exists; general code-change verification is not yet wired into autonomous execution.' },
@@ -75,7 +75,8 @@ export function deriveGoalProgress(goals: readonly Goal[], tasks: readonly Auton
       status: goal.status,
       taskCount: linkedTasks.length,
       verifiedTaskCount,
-      checked: goal.status === 'completed' && linkedTasks.length > 0 && verifiedTaskCount === linkedTasks.length,
+      checked: goal.status === 'completed' && linkedTasks.length > 0 && verifiedTaskCount === linkedTasks.length &&
+        (linkedTasks.some(task => task.executionKind !== 'brain_analysis') || /^plan:\s+\S/i.test(goal.title.trim())),
     };
   });
 }

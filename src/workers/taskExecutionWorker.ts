@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
-import { runNextWorkspaceAuditTask } from '../db/autonomousTaskWorkerStore.ts';
+import { runNextJerryTask } from '../db/autonomousTaskWorkerStore.ts';
 
 const POLL_INTERVAL_MS = 2_000;
-const workerId = `jerry-workspace-audit-${randomUUID()}`;
+const workerId = `jerry-task-worker-${randomUUID()}`;
 let stopping = false;
 
 const stop = () => { stopping = true; };
@@ -23,7 +23,7 @@ export async function runTaskWorkerLoop(options: {
   const poll = Math.max(250,Math.min(30_000,options.pollIntervalMs ?? POLL_INTERVAL_MS));
   do {
     try {
-      const worked = await runNextWorkspaceAuditTask(workerId);
+      const worked = await runNextJerryTask(workerId);
       if (options.once) return;
       if (!worked) await wait(poll);
     } catch (error) {

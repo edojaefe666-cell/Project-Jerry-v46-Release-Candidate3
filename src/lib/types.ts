@@ -103,7 +103,7 @@ export type TaskExecutionStatus =
 
 export interface AutonomousTask {
   /** Explicit built-in executor; unknown or absent kinds are never auto-dispatched. */
-  executionKind?: 'workspace_audit';
+  executionKind?: 'workspace_audit' | 'brain_analysis';
   id: string;
   goalId: string;
   title: string;

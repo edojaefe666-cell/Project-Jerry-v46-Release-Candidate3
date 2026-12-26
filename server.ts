@@ -4321,8 +4321,8 @@ const deviceApprovalRateLimit = createSharedOwnerRateLimiter('device-approval', 
     }
   });
 
-  // Only the built-in read-only workspace audit executor is currently supported.
-  // Other task kinds remain blocked until their typed adapter and independent verifier exist.
+  // Only explicitly typed, zero-spend built-in executors with deterministic completion verification are admitted.
+  // Current adapters are read-only workspace audit and internal brain analysis; other task kinds remain blocked.
   app.post('/api/jerry/execute-task', requireAuth, requireExecutionEnabled, async (req: AuthRequest, res) => {
     const body = req.body as { taskId?: unknown; idempotencyKey?: unknown; approvalId?: unknown };
     if (typeof body.taskId !== 'string' || typeof body.idempotencyKey !== 'string' ||
@@ -4341,8 +4341,8 @@ const deviceApprovalRateLimit = createSharedOwnerRateLimiter('device-approval', 
         executionId: result.executionId,
         taskId: body.taskId,
         replayed: result.replayed,
-        worker: 'durable_read_only_workspace_audit',
-        note: 'Queue admission is durable; completion is reported only after independent verification by the worker.',
+        worker: 'durable_typed_builtin_worker',
+        note: 'Queue admission is durable; completion is reported only after executor-specific verification by the worker.',
       });
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Task admission failed.';
