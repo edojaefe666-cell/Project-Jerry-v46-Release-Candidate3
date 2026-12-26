@@ -431,12 +431,9 @@ class MainActivitySmokeTest {
         }
         application.registerActivityLifecycleCallbacks(lifecycleCallbacks)
         try {
-            // The API 35 hosted emulator can report the system package as current
-            // while the display/keyguard has not been dismissed, even after the
-            // target Activity reaches RESUMED. Establish an unlocked interactive
-            // launcher state before starting Jerry; retain the strict focus checks.
+            // Establish an interactive launcher state before starting Jerry;
+            // retain the strict foreground package and window-focus checks.
             device.wakeUp()
-            device.dismissKeyguard()
             device.pressHome()
 
             // Start the target Activity directly through Instrumentation. This avoids
