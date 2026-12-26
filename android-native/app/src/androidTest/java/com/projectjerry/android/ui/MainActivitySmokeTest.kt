@@ -1,9 +1,12 @@
 package com.projectjerry.android.ui
 
+import android.app.Application
 import android.content.Intent
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.util.Log
 import android.view.ViewGroup
 import android.webkit.WebView
 import androidx.test.core.app.ActivityScenario
@@ -227,6 +230,133 @@ class MainActivitySmokeTest {
         return false
     }
 
+    private fun evaluateJavascriptOnActivity(
+        activityRef: AtomicReference<MainActivity?>,
+        script: String,
+    ): String? {
+        val activity = activityRef.get() ?: return null
+        val completed = CountDownLatch(1)
+        val result = AtomicReference<String?>(null)
+        InstrumentationRegistry.getInstrumentation().runOnMainSync {
+            if (!activity.isFinishing && !activity.isDestroyed) {
+                val content = activity.findViewById<ViewGroup>(android.R.id.content)
+                findWebView(content)?.evaluateJavascript(script) { value ->
+                    result.set(value)
+                    completed.countDown()
+                } ?: completed.countDown()
+            } else {
+                completed.countDown()
+            }
+        }
+        return if (completed.await(5, TimeUnit.SECONDS)) result.get() else null
+    }
+
+    private fun awaitBridgeOnActivity(
+        activityRef: AtomicReference<MainActivity?>,
+        timeoutMs: Long = 60_000L,
+    ): Boolean {
+        val deadline = SystemClock.uptimeMillis() + timeoutMs
+        while (SystemClock.uptimeMillis() < deadline) {
+            if (evaluateJavascriptOnActivity(
+                    activityRef,
+                    "Boolean(document.readyState === 'complete' && window.JerryNativeAuth && typeof window.JerryNativeAuth.postMessage === 'function')"
+                ) == "true"
+            ) return true
+            SystemClock.sleep(250L)
+        }
+        return false
+    }
+
+    private fun postDuplicateRecoveryRequestsOnActivity(
+        activityRef: AtomicReference<MainActivity?>,
+        requestId: String,
+        ownerUid: String,
+        deviceId: String,
+    ) {
+        val message = JSONObject()
+            .put("type", "createOwnerMemoryRecoveryEnvelope")
+            .put("requestId", requestId)
+            .put("ownerUid", ownerUid)
+            .put("deviceId", deviceId)
+            .put("keyVersion", 1)
+        val encoded = JSONObject.quote(message.toString())
+        val script = """
+            window.__jerryRecoveryReplies = [];
+            window.JerryNativeAuth.onmessage = function(event) {
+              try { window.__jerryRecoveryReplies.push(JSON.parse(event.data)); } catch (_) {}
+            };
+            window.JerryNativeAuth.postMessage($encoded);
+            window.JerryNativeAuth.postMessage($encoded);
+        """.trimIndent()
+        assertNotNull(
+            "Jerry native bridge must accept the recovery request",
+            evaluateJavascriptOnActivity(activityRef, script)
+        )
+    }
+
+    private fun awaitDuplicateReplyCountOnActivity(
+        activityRef: AtomicReference<MainActivity?>,
+        expected: Int,
+        timeoutMs: Long = 10_000L,
+    ): Boolean {
+        val deadline = SystemClock.uptimeMillis() + timeoutMs
+        while (SystemClock.uptimeMillis() < deadline) {
+            val count = evaluateJavascriptOnActivity(
+                activityRef,
+                "(window.__jerryRecoveryReplies || []).filter(function(reply) { return String(reply.error || '').indexOf('already pending') >= 0; }).length"
+            )?.trim('"')?.toIntOrNull()
+            if (count == expected) return true
+            SystemClock.sleep(100L)
+        }
+        return false
+    }
+
+    private fun awaitRecoveryCancellationReplyOnActivity(
+        activityRef: AtomicReference<MainActivity?>,
+        timeoutMs: Long = 10_000L,
+    ): Boolean {
+        val deadline = SystemClock.uptimeMillis() + timeoutMs
+        while (SystemClock.uptimeMillis() < deadline) {
+            val cancelled = evaluateJavascriptOnActivity(
+                activityRef,
+                "(window.__jerryRecoveryReplies || []).some(function(reply) { return String(reply.error || '').toLowerCase().indexOf('cancelled') >= 0; })"
+            )
+            if (cancelled == "true") return true
+            SystemClock.sleep(100L)
+        }
+        return false
+    }
+
+    private fun awaitForegroundActivity(
+        activityRef: AtomicReference<MainActivity?>,
+        resumedActivityRef: AtomicReference<MainActivity?>,
+        device: UiDevice,
+        expectedPackage: String,
+        timeoutMs: Long = 15_000L,
+    ): Boolean {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val deadline = SystemClock.uptimeMillis() + timeoutMs
+        while (SystemClock.uptimeMillis() < deadline) {
+            val activity = activityRef.get()
+            if (activity != null && resumedActivityRef.get() === activity &&
+                !activity.isFinishing && !activity.isDestroyed &&
+                device.currentPackageName == expectedPackage
+            ) {
+                val hasWindowFocus = AtomicBoolean(false)
+                instrumentation.runOnMainSync {
+                    if (!activity.isFinishing && !activity.isDestroyed) {
+                        hasWindowFocus.set(activity.hasWindowFocus())
+                    }
+                }
+                if (hasWindowFocus.get() && resumedActivityRef.get() === activity &&
+                    activityRef.get() === activity
+                ) return true
+            }
+            SystemClock.sleep(100L)
+        }
+        return false
+    }
+
     @Test
     fun ownerRecoveryDialogIsCancelledOnActivityRecreationAndCanBeReissuedOnce() {
         val targetContext = InstrumentationRegistry.getInstrumentation().targetContext
@@ -241,43 +371,144 @@ class MainActivitySmokeTest {
                 .createInitialMemoryDataKey(ownerUid, deviceId, 1)
         )
 
-        val launchIntent = Intent(targetContext, MainActivity::class.java)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        val scenario = ActivityScenario.launch<MainActivity>(launchIntent)
+        val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+        val activityRef = AtomicReference<MainActivity?>()
+        val resumedActivityRef = AtomicReference<MainActivity?>()
+        val lifecycleEvents = java.util.Collections.synchronizedList(mutableListOf<String>())
+        fun recordLifecycleEvent(event: String, activity: android.app.Activity) {
+            if (activity is MainActivity) {
+                val entry = "t=${SystemClock.uptimeMillis()} event=$event " +
+                    "instance=${System.identityHashCode(activity)} task=${activity.taskId} " +
+                    "finishing=${activity.isFinishing} destroyed=${activity.isDestroyed} " +
+                    "windowFocus=${activity.hasWindowFocus()}"
+                lifecycleEvents.add(entry)
+                android.util.Log.i("JerryApi35Lifecycle", entry)
+            }
+        }
+        val application = targetContext.applicationContext as Application
+        val lifecycleCallbacks = object : Application.ActivityLifecycleCallbacks {
+            override fun onActivityCreated(activity: android.app.Activity, savedInstanceState: Bundle?) {
+                if (activity is MainActivity) activityRef.set(activity)
+                recordLifecycleEvent("created", activity)
+            }
+            override fun onActivityStarted(activity: android.app.Activity) {
+                recordLifecycleEvent("started", activity)
+            }
+            override fun onActivityResumed(activity: android.app.Activity) {
+                if (activity is MainActivity) {
+                    activityRef.set(activity)
+                    resumedActivityRef.set(activity)
+                }
+                recordLifecycleEvent("resumed", activity)
+            }
+            override fun onActivityPaused(activity: android.app.Activity) {
+                if (activity is MainActivity) resumedActivityRef.compareAndSet(activity, null)
+                recordLifecycleEvent("paused", activity)
+            }
+            override fun onActivityStopped(activity: android.app.Activity) {
+                recordLifecycleEvent("stopped", activity)
+            }
+            override fun onActivitySaveInstanceState(activity: android.app.Activity, outState: Bundle) {
+                recordLifecycleEvent("saveInstanceState", activity)
+            }
+            override fun onActivityDestroyed(activity: android.app.Activity) {
+                recordLifecycleEvent("destroyed", activity)
+            }
+        }
+        application.registerActivityLifecycleCallbacks(lifecycleCallbacks)
         try {
-            assertTrue("Jerry's first WebView must expose the trusted native bridge", awaitBridge(scenario))
-            postDuplicateRecoveryRequests(scenario, requestId, ownerUid, deviceId)
+            // Launch through ActivityManager's shell entry point so the app task,
+            // rather than the instrumentation runner's task, owns foreground focus.
+            device.pressHome()
+            val launchResult = device.executeShellCommand(
+                "am start -W -n ${targetContext.packageName}/.ui.MainActivity"
+            )
+            assertTrue(
+                "ActivityManager must complete the foreground MainActivity launch: $launchResult",
+                launchResult.contains("Status: ok")
+            )
+            val launchDeadline = SystemClock.uptimeMillis() + 15_000L
+            while (SystemClock.uptimeMillis() < launchDeadline &&
+                (activityRef.get() == null || resumedActivityRef.get() !== activityRef.get())
+            ) {
+                SystemClock.sleep(50L)
+            }
+            val firstActivity = checkNotNull(activityRef.get()) {
+                "ActivityManager must launch Jerry's MainActivity"
+            }
+            assertTrue(
+                "Jerry's initial MainActivity must own foreground window focus",
+                awaitForegroundActivity(activityRef, resumedActivityRef, device, targetContext.packageName)
+            )
+            assertTrue("Jerry's first WebView must expose the trusted native bridge", awaitBridgeOnActivity(activityRef))
+            postDuplicateRecoveryRequestsOnActivity(activityRef, requestId, ownerUid, deviceId)
             assertTrue(
                 "A second matching request must be rejected while the owner confirmation is pending",
-                awaitDuplicateReplyCount(scenario, 1)
+                awaitDuplicateReplyCountOnActivity(activityRef, 1)
             )
 
-            // Recreate while the first confirmation dialog is still pending.
-            // MainActivity.onDestroy must drain its cancellation registry safely.
-            scenario.recreate()
-            assertTrue("Jerry's recreated WebView must expose the trusted native bridge", awaitBridge(scenario))
-            // API 35's ActivityScenario recreation helper can temporarily leave its
-            // EmptyActivity in front of the target. Reassert RESUMED before sending
-            // the second request so the owner confirmation is shown by a foreground
-            // Activity rather than being silently queued behind the test host.
-            scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
-            postDuplicateRecoveryRequests(scenario, requestId, ownerUid, deviceId)
+            // Recreate the target Activity directly. Avoid ActivityScenario's
+            // EmptyActivity host handoff, which can background and finish the
+            // target task on API 35.
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                firstActivity.recreate()
+            }
+            val recreationDeadline = SystemClock.uptimeMillis() + 15_000L
+            while (SystemClock.uptimeMillis() < recreationDeadline && activityRef.get() === firstActivity) {
+                SystemClock.sleep(50L)
+            }
+            assertTrue(
+                "Instrumentation must observe a new MainActivity instance after recreation",
+                activityRef.get() != null && activityRef.get() !== firstActivity
+            )
+            assertTrue(
+                "Jerry's recreated WebView must expose the trusted native bridge",
+                awaitBridgeOnActivity(activityRef)
+            )
+
+            val foregroundRestored = awaitForegroundActivity(
+                activityRef,
+                resumedActivityRef,
+                device,
+                targetContext.packageName
+            )
+            if (!foregroundRestored) {
+                val current = activityRef.get()
+                val resumed = resumedActivityRef.get()
+                val currentState = current?.let {
+                    "instance=${System.identityHashCode(it)}, task=${it.taskId}, " +
+                        "finishing=${it.isFinishing}, destroyed=${it.isDestroyed}"
+                } ?: "null"
+                val resumedState = resumed?.let {
+                    "instance=${System.identityHashCode(it)}, task=${it.taskId}, " +
+                        "finishing=${it.isFinishing}, destroyed=${it.isDestroyed}"
+                } ?: "null"
+                val focus = AtomicBoolean(false)
+                InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                    if (current != null && !current.isFinishing && !current.isDestroyed) {
+                        focus.set(current.hasWindowFocus())
+                    }
+                }
+                throw AssertionError(
+                    "Foreground restoration timed out. package=${device.currentPackageName}, " +
+                        "current={$currentState}, resumed={$resumedState}, " +
+                        "currentWindowFocus=${focus.get()}, lifecycleEvents=${lifecycleEvents.joinToString(" || ")}"
+                )
+            }
+            postDuplicateRecoveryRequestsOnActivity(activityRef, requestId, ownerUid, deviceId)
             assertTrue(
                 "The recreated Activity must accept a fresh request ID after teardown",
-                awaitDuplicateReplyCount(scenario, 1)
+                awaitDuplicateReplyCountOnActivity(activityRef, 1)
             )
 
-            // Use a real UI-level tap on the visible Cancel button. Instrumentation's
-            // synthetic BACK key can be consumed by ActivityScenario's host activity
-            // on API 35, leaving the app dialog untouched.
-            val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+            // Use a real UI-level tap on the visible Cancel button.
             val recoveryDialogTitle = device.wait(
                 Until.findObject(By.text("Create an offline Jerry recovery key?")),
                 10_000L
             )
             if (recoveryDialogTitle == null) {
                 val hierarchyFile = File(
-                    InstrumentationRegistry.getInstrumentation().targetContext.cacheDir,
+                    targetContext.cacheDir,
                     "recovery-dialog-window-hierarchy.xml"
                 )
                 device.dumpWindowHierarchy(hierarchyFile)
@@ -287,23 +518,29 @@ class MainActivitySmokeTest {
                         "Foreground package=${device.currentPackageName}; window hierarchy=$hierarchy"
                 )
             }
-            // AlertDialog's negative action is the framework button2 view. Targeting
-            // its stable resource ID avoids text/accessibility matching differences
-            // across Android API levels and emulator locale configurations.
             val cancelButton = device.wait(Until.findObject(By.res("android", "button2")), 5_000L)
             assertNotNull("Owner recovery confirmation must expose its negative Cancel action", cancelButton)
             cancelButton.click()
             assertTrue(
                 "Cancelling the recreated recovery dialog must deliver a terminal native reply",
-                awaitRecoveryCancellationReply(scenario)
+                awaitRecoveryCancellationReplyOnActivity(activityRef)
             )
-            val replyCount = evaluateJavascript(
-                scenario,
+            val replyCount = evaluateJavascriptOnActivity(
+                activityRef,
                 "(window.__jerryRecoveryReplies || []).length"
             )?.trim('"')?.toIntOrNull()
-            assertTrue("One duplicate rejection and one cancellation reply are expected; actual reply count was $replyCount", replyCount == 2)
+            assertTrue(
+                "One duplicate rejection and one cancellation reply are expected; actual reply count was $replyCount",
+                replyCount == 2
+            )
         } finally {
-            scenario.close()
+            application.unregisterActivityLifecycleCallbacks(lifecycleCallbacks)
+            val currentActivity = activityRef.get()
+            InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                if (currentActivity != null && !currentActivity.isFinishing && !currentActivity.isDestroyed) {
+                    currentActivity.finish()
+                }
+            }
         }
     }
 
