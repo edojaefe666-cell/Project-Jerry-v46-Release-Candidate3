@@ -5,7 +5,14 @@ import {
   parsePersistedIncomeOpportunityQualificationCandidate,
 } from './incomeOpportunityQualificationCandidate.ts';
 
-const valid = () => ({
+type QualificationFixture = {
+  schemaVersion: number;
+  candidate: Record<string, unknown>;
+  sourceCapture: Record<string, unknown>;
+  verification: Record<string, unknown>;
+};
+
+const valid = (): QualificationFixture => ({
   schemaVersion: INCOME_OPPORTUNITY_QUALIFICATION_SCHEMA_VERSION,
   candidate: {
     title: 'Remote evaluation project',
