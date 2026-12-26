@@ -17,6 +17,7 @@ export interface IncomeOpportunityReviewContext {
   ownerUid: string;
   taskId: string;
   executionId: string;
+  opportunityId: string;
 }
 
 export interface IncomeOpportunityReviewSnapshot {
@@ -30,6 +31,7 @@ export interface IncomeOpportunityReviewResult {
   taskId: string;
   executionId: string;
   ownerUid: string;
+  opportunityId: string;
   capturedAt: string;
   assessments: IncomeOpportunityAssessment[];
   summary: {
@@ -58,7 +60,7 @@ function validateSnapshot(
   context: IncomeOpportunityReviewContext,
   snapshot: IncomeOpportunityReviewSnapshot,
 ): void {
-  if (!context.ownerUid?.trim() || !context.taskId?.trim() || !context.executionId?.trim()) {
+  if (!context.ownerUid?.trim() || !context.taskId?.trim() || !context.executionId?.trim() || !context.opportunityId?.trim()) {
     throw new Error('INCOME_REVIEW_CONTEXT_INVALID: owner, task and execution identities are required.');
   }
   if (snapshot.ownerUid !== context.ownerUid) {
@@ -94,6 +96,7 @@ export function executeIncomeOpportunityReview(
   };
   const evidenceDigest = digest({
     ownerUid: snapshot.ownerUid,
+    opportunityId: context.opportunityId,
     applicantCountry: snapshot.applicantCountry,
     capturedAt: snapshot.capturedAt,
     candidates: snapshot.candidates,
@@ -104,6 +107,7 @@ export function executeIncomeOpportunityReview(
     taskId: context.taskId,
     executionId: context.executionId,
     ownerUid: context.ownerUid,
+    opportunityId: context.opportunityId,
     capturedAt: snapshot.capturedAt,
     assessments,
     summary,
@@ -122,6 +126,7 @@ export function verifyIncomeOpportunityReview(
     if (result.taskId !== context.taskId ||
         result.executionId !== context.executionId ||
         result.ownerUid !== context.ownerUid ||
+        result.opportunityId !== context.opportunityId ||
         result.evidenceDigest !== expected.evidenceDigest ||
         JSON.stringify(result) !== JSON.stringify(expected)) return null;
     return {
