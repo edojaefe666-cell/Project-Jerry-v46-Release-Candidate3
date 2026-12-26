@@ -34,6 +34,8 @@ export async function runTaskWorkerLoop(options: {
       if (options.once) return;
       if (!result.worked) await wait(poll);
     } catch (error) {
+      // Rotate even after a failing executor so one broken task kind cannot starve its peers.
+      schedulerCursor = (schedulerCursor + 1) % runners.length;
       // The durable lease expires and permits safe recovery after a worker crash.
       // Never fabricate completion or bypass the retry/reconciliation path.
       process.stderr.write(`Jerry task worker iteration failed: ${error instanceof Error ? error.message : String(error)}\n`);
