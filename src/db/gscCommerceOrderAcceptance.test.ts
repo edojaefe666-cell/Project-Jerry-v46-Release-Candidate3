@@ -7,6 +7,7 @@ class AcceptancePool {
   status = 'delivered';
   boundUid = 'firebase-customer-1';
   prior: Record<string, unknown> | null = null;
+  failOnAcceptanceInsert = false;
   async query<Row = Record<string, unknown>>(sql: string, values: unknown[] = []) {
     this.calls.push({ sql, values });
     return { rows: [] as Row[] };
@@ -30,6 +31,7 @@ class AcceptancePool {
           return { rows: [{ id: 'order-1' }] as Row[] };
         }
         if (sql.includes('INSERT INTO jerry_gsc_order_delivery_acceptances')) {
+          if (this.failOnAcceptanceInsert) throw new Error('simulated evidence insert failure');
           return { rows: [{ acceptedAt: '2026-12-28T10:01:00.000Z' }] as Row[] };
         }
         return { rows: [] as Row[] };
@@ -94,6 +96,19 @@ test('an order outside delivered state cannot be accepted', async () => {
   await assert.rejects(() => makeRepository(pool).acceptCustomerDelivery('order-1', 'firebase-customer-1', 'accept-key-0003'), /Only a delivered order/);
   assert.equal(pool.calls.some(x => x.sql.startsWith('UPDATE jerry_gsc_commerce_orders')), false);
   assert.equal(pool.calls.some(x => x.sql.includes('INSERT INTO jerry_gsc_order_delivery_acceptances')), false);
+});
+
+test('acceptance evidence failure rolls back the order update and accepted event', async () => {
+  const pool = new AcceptancePool();
+  pool.failOnAcceptanceInsert = true;
+  await assert.rejects(
+    () => makeRepository(pool).acceptCustomerDelivery('order-1', 'firebase-customer-1', 'accept-key-rollback-01'),
+    /simulated evidence insert failure/
+  );
+  assert.ok(pool.calls.some(x => x.sql.startsWith('UPDATE jerry_gsc_commerce_orders')));
+  assert.ok(pool.calls.some(x => x.sql.includes("VALUES ($1,$2,$3,'accepted'")));
+  assert.ok(pool.calls.some(x => x.sql === 'ROLLBACK'));
+  assert.equal(pool.calls.some(x => x.sql === 'COMMIT'), false);
 });
 
 test('invalid acceptance identifiers are rejected before opening a transaction', async () => {
