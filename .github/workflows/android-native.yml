@@ -134,15 +134,38 @@ jobs:
       - name: Build debug APK, run unit tests and lint
         working-directory: android-native
         env:
+          JERRY_CONNECTED_RELEASE: ${{ vars.JERRY_CONNECTED_RELEASE }}
+          ANDROID_MATRIX_API_LEVEL: ${{ matrix.api-level }}
           JERRY_ANDROID_KEY_ALIAS: ${{ secrets.JERRY_ANDROID_KEY_ALIAS }}
           JERRY_ANDROID_STORE_PASSWORD: ${{ secrets.JERRY_ANDROID_STORE_PASSWORD }}
           JERRY_ANDROID_KEY_PASSWORD: ${{ secrets.JERRY_ANDROID_KEY_PASSWORD }}
         run: |
-          gradle --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest :app:testDebugUnitTest :app:lintDebug :app:lintRelease
+          set -euo pipefail
+          tasks=(
+            :app:assembleDebug
+            :app:assembleDebugAndroidTest
+            :app:testDebugUnitTest
+            :app:lintDebug
+            :app:lintRelease
+          )
+          # Produce a connected signed release only on the API 35 runner, and
+          # only after the opt-in configuration/keystore guard has succeeded.
+          if [[ "${GITHUB_EVENT_NAME}" == "workflow_dispatch" &&
+                "${JERRY_CONNECTED_RELEASE}" == "true" &&
+                "${ANDROID_MATRIX_API_LEVEL}" == "35" ]]; then
+            tasks+=( :app:assembleRelease )
+          fi
+          gradle --no-daemon "${tasks[@]}"
           if command -v sha256sum >/dev/null 2>&1; then
             sha256sum app/build/outputs/apk/debug/app-debug.apk > app/build/outputs/apk/debug/app-debug.apk.sha256
+            if [[ -f app/build/outputs/apk/release/app-release.apk ]]; then
+              sha256sum app/build/outputs/apk/release/app-release.apk > app/build/outputs/apk/release/app-release.apk.sha256
+            fi
           else
             shasum -a 256 app/build/outputs/apk/debug/app-debug.apk > app/build/outputs/apk/debug/app-debug.apk.sha256
+            if [[ -f app/build/outputs/apk/release/app-release.apk ]]; then
+              shasum -a 256 app/build/outputs/apk/release/app-release.apk > app/build/outputs/apk/release/app-release.apk.sha256
+            fi
           fi
 
       # Publish compiled candidates even if the emulator smoke test fails, so
@@ -155,6 +178,8 @@ jobs:
           path: |
             android-native/app/build/outputs/apk/debug/app-debug.apk
             android-native/app/build/outputs/apk/debug/app-debug.apk.sha256
+            android-native/app/build/outputs/apk/release/app-release.apk
+            android-native/app/build/outputs/apk/release/app-release.apk.sha256
           if-no-files-found: warn
           retention-days: 14
 
