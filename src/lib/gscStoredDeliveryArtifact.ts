@@ -34,7 +34,7 @@ export async function deliverVerifiedStoredArtifact(
   const artifactId = typeof input?.artifactId === 'string' ? input.artifactId.trim() : '';
   if (!ownerUid || ownerUid.length > 256 || !orderId || orderId.length > 80 ||
       !artifactId || artifactId.length > 200 ||
-      !Number.isSafeInteger(input.artifactVersion) || input.artifactVersion < 1) {
+      input.artifactVersion !== 1) {
     throw new Error('Authenticated delivery request is invalid.');
   }
 
