@@ -35,45 +35,7 @@ BEGIN
           AND draft_creation_approval_ref IS NOT NULL
           AND length(btrim(source_opportunity_id)) BETWEEN 1 AND 200
           AND length(btrim(source_capture_id)) BETWEEN 1 AND 200
-          AND source_sha256 ~ '^[a-f0-9]{64}
-      );
-  END IF;
-END;
-$$;
-
-DO $$
-BEGIN
-  IF NOT EXISTS (
-    SELECT 1 FROM pg_constraint
-     WHERE conname='jerry_gsc_commerce_offer_source_opportunity_fk'
-       AND conrelid='jerry_gsc_commerce_offers'::regclass
-  ) THEN
-    ALTER TABLE jerry_gsc_commerce_offers
-      ADD CONSTRAINT jerry_gsc_commerce_offer_source_opportunity_fk
-      FOREIGN KEY (owner_uid,source_opportunity_id)
-      REFERENCES jerry_income_opportunities(owner_uid,opportunity_id);
-  END IF;
-  IF NOT EXISTS (
-    SELECT 1 FROM pg_constraint
-     WHERE conname='jerry_gsc_commerce_offer_source_capture_fk'
-       AND conrelid='jerry_gsc_commerce_offers'::regclass
-  ) THEN
-    ALTER TABLE jerry_gsc_commerce_offers
-      ADD CONSTRAINT jerry_gsc_commerce_offer_source_capture_fk
-      FOREIGN KEY (owner_uid,source_capture_id)
-      REFERENCES jerry_income_opportunity_source_captures(owner_uid,capture_id);
-  END IF;
-END;
-$$;
-
-CREATE UNIQUE INDEX IF NOT EXISTS jerry_gsc_commerce_offer_income_source_uq
-  ON jerry_gsc_commerce_offers(owner_uid,source_opportunity_id,source_capture_id,source_candidate_index)
-  WHERE source_opportunity_id IS NOT NULL;
-
-CREATE UNIQUE INDEX IF NOT EXISTS jerry_gsc_commerce_offer_draft_approval_ref_uq
-  ON jerry_gsc_commerce_offers(owner_uid,draft_creation_approval_ref)
-  WHERE draft_creation_approval_ref IS NOT NULL;
-
+          AND source_sha256 ~ '^[a-f0-9]{64}$'
           AND source_candidate_index BETWEEN 0 AND 499
           AND length(btrim(draft_creation_approval_ref)) BETWEEN 1 AND 256)
       );
