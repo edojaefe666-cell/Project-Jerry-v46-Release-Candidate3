@@ -402,6 +402,126 @@ export class PostgresGscCommerceOrderRepository {
     }
   }
 
+  /** Accept the latest immutable delivered artifact as the Firebase identity bound to this exact order. */
+  async acceptCustomerDelivery(
+    orderIdInput: string,
+    firebaseUidInput: string,
+    requestKeyInput: string
+  ): Promise<{
+    id: string; status: 'accepted'; acceptanceId: string; deliveryId: string;
+    artifactId: string; artifactVersion: number; artifactSha256: string; acceptedAt: string; replayed: boolean;
+  }> {
+    const orderId = boundedText(orderIdInput, 1, 80, 'Order ID');
+    const firebaseUid = boundedText(firebaseUidInput, 1, 256, 'Verified Firebase UID');
+    const requestKey = boundedText(requestKeyInput, 8, 128, 'Acceptance request key');
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      const orderResult = await client.query<{
+        status: GscOrderStatus; customerId: string;
+      }>(
+        `SELECT o.status, o.customer_id AS "customerId"
+           FROM jerry_gsc_commerce_orders o
+           JOIN jerry_gsc_customer_identity_bindings b
+             ON b.owner_uid=o.owner_uid AND b.customer_id=o.customer_id
+          WHERE o.owner_uid=$1 AND o.order_id=$2 AND b.firebase_uid=$3
+          FOR UPDATE OF o`,
+        [this.ownerUid, orderId, firebaseUid]
+      );
+      const order = orderResult.rows[0];
+      if (!order) throw new Error('Customer order was not found.');
+
+      const deliveryResult = await client.query<{
+        deliveryId: string; artifactId: string; artifactVersion: number;
+        artifactSha256: string; deliveredAt: string;
+      }>(
+        `SELECT delivery_id AS "deliveryId", artifact_id AS "artifactId",
+                artifact_version AS "artifactVersion", artifact_sha256 AS "artifactSha256",
+                delivered_at AS "deliveredAt"
+           FROM jerry_gsc_order_delivery_artifacts
+          WHERE owner_uid=$1 AND order_id=$2 AND customer_id=$3
+          ORDER BY delivered_at DESC, delivery_id DESC LIMIT 1 FOR SHARE`,
+        [this.ownerUid, orderId, order.customerId]
+      );
+      const delivery = deliveryResult.rows[0];
+      if (!delivery) throw new Error('No immutable delivered artifact exists for this order.');
+      const requestSha256 = createHash('sha256').update(JSON.stringify({
+        ownerUid: this.ownerUid, orderId, customerId: order.customerId, firebaseUid,
+        deliveryId: delivery.deliveryId, artifactId: delivery.artifactId,
+        artifactVersion: delivery.artifactVersion, artifactSha256: delivery.artifactSha256,
+      }), 'utf8').digest('hex');
+
+      const priorResult = await client.query<{
+        acceptanceId: string; deliveryId: string; artifactId: string; artifactVersion: number;
+        artifactSha256: string; acceptedAt: string; requestSha256: string; firebaseUid: string;
+      }>(
+        `SELECT acceptance_id AS "acceptanceId", delivery_id AS "deliveryId",
+                artifact_id AS "artifactId", artifact_version AS "artifactVersion",
+                artifact_sha256 AS "artifactSha256", accepted_at AS "acceptedAt",
+                request_sha256 AS "requestSha256", firebase_uid AS "firebaseUid"
+           FROM jerry_gsc_order_delivery_acceptances
+          WHERE owner_uid=$1 AND order_id=$2 AND customer_id=$3 AND request_key=$4
+          FOR SHARE`,
+        [this.ownerUid, orderId, order.customerId, requestKey]
+      );
+      if (priorResult.rows[0]) {
+        const prior = priorResult.rows[0];
+        if (prior.firebaseUid !== firebaseUid || prior.requestSha256 !== requestSha256) {
+          throw new Error('Acceptance request key was already used for different evidence.');
+        }
+        await client.query('COMMIT');
+        return { id: orderId, status: 'accepted', acceptanceId: prior.acceptanceId,
+          deliveryId: prior.deliveryId, artifactId: prior.artifactId,
+          artifactVersion: prior.artifactVersion, artifactSha256: prior.artifactSha256,
+          acceptedAt: prior.acceptedAt, replayed: true };
+      }
+      if (order.status !== 'delivered') {
+        throw new Error('Only a delivered order can be accepted by its bound customer.');
+      }
+
+      const acceptanceId = randomUUID();
+      const eventId = randomUUID();
+      const updated = await client.query<{ id: string }>(
+        `UPDATE jerry_gsc_commerce_orders SET status='accepted', updated_at=now()
+          WHERE owner_uid=$1 AND order_id=$2 AND customer_id=$3 AND status='delivered'
+          RETURNING order_id AS id`,
+        [this.ownerUid, orderId, order.customerId]
+      );
+      if (!updated.rows[0]) throw new Error('Order acceptance state could not be persisted.');
+      await client.query(
+        `INSERT INTO jerry_gsc_commerce_order_events
+          (event_id,owner_uid,order_id,event_type,actor_uid,details)
+         VALUES ($1,$2,$3,'accepted',$4,$5::jsonb)`,
+        [eventId, this.ownerUid, orderId, firebaseUid, JSON.stringify({
+          acceptanceId, customerId: order.customerId, deliveryId: delivery.deliveryId,
+          artifactId: delivery.artifactId, artifactVersion: delivery.artifactVersion,
+          artifactSha256: delivery.artifactSha256,
+        })]
+      );
+      const inserted = await client.query<{ acceptedAt: string }>(
+        `INSERT INTO jerry_gsc_order_delivery_acceptances
+          (acceptance_id,owner_uid,order_id,customer_id,firebase_uid,delivery_id,
+           artifact_id,artifact_version,artifact_sha256,request_key,request_sha256,accepted_event_id)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
+         RETURNING accepted_at AS "acceptedAt"`,
+        [acceptanceId, this.ownerUid, orderId, order.customerId, firebaseUid,
+          delivery.deliveryId, delivery.artifactId, delivery.artifactVersion,
+          delivery.artifactSha256, requestKey, requestSha256, eventId]
+      );
+      if (!inserted.rows[0]) throw new Error('Immutable customer acceptance evidence could not be persisted.');
+      await client.query('COMMIT');
+      return { id: updated.rows[0].id, status: 'accepted', acceptanceId,
+        deliveryId: delivery.deliveryId, artifactId: delivery.artifactId,
+        artifactVersion: delivery.artifactVersion, artifactSha256: delivery.artifactSha256,
+        acceptedAt: inserted.rows[0].acceptedAt, replayed: false };
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
   async acceptDelivery(_orderIdInput: string, _actorUid: string, _acceptanceReferenceInput: string): Promise<{ id: string; status: 'accepted' }> {
     // Fail closed: a reference supplied by the owner is not proof of customer acceptance.
     // Re-enable only with a verified customer identity, authenticated action and immutable artifact binding.
