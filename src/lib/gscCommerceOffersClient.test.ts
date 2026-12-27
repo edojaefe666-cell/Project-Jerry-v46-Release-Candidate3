@@ -92,7 +92,7 @@ test('income opportunity conversion requires explicit owner action and posts to 
     assert.equal(body.offerTitle, 'Website care package');
   });
 });
-test('income opportunity list and candidate evidence use owner-scoped review endpoints', async () => {
+test('income opportunity list and candidate evidence use owner-scoped read endpoints', async () => {
   await withFetchMock(async calls => {
     await listIncomeCommerceOpportunities();
     assert.equal(calls[0].url, '/api/gsc/income-opportunities');
