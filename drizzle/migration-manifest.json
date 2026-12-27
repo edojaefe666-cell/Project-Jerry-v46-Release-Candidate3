@@ -433,6 +433,11 @@
       "filename": "0092_gsc_customer_identity_bindings.sql",
       "sha256": "feeaa3c07915299cf760dd34c0f64ce7d3e372cc75087d241fe4a8847757ce19",
       "provenance": "repository_snapshot"
+    },
+    {
+      "filename": "0093_gsc_order_delivery_artifacts.sql",
+      "sha256": "0c9674da5b8ab32988b755a6cced8b658ea6e0b0ced081f5d00c4ddc92d3644c",
+      "provenance": "repository_snapshot"
     }
   ]
 }
