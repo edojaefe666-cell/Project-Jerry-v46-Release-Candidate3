@@ -89,6 +89,7 @@ export function IncomeOpportunityCommerceBridgePanel() {
     setOfferTitle(selected.qualification.candidate.title.slice(0, 200));
     setEligibleCountries(selected.qualification.applicantCountryEvidence?.countryCode ?? 'NG');
     setTermsText('');
+    if (selected.qualification.candidate.channel === 'productized_service') setSalesModel('direct_digital');
     setConfirmDraftCreation(false);
   }, [selectedIndex, selected?.qualification.sourceCapture.captureId]);
 
@@ -269,8 +270,10 @@ export function IncomeOpportunityCommerceBridgePanel() {
                     <label className="text-xs text-slate-600">Sales model
                       <select value={salesModel} onChange={event => setSalesModel(event.target.value as typeof salesModel)}
                         className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm">
-                        <option value="direct_digital">Direct sales</option><option value="affiliate">Affiliate</option>
-                        <option value="reseller">Reseller</option><option value="dropshipping">Dropshipping</option>
+                        <option value="direct_digital">Direct sales</option>
+                        {selected.qualification.candidate.channel !== 'productized_service' && <>
+                          <option value="affiliate">Affiliate</option><option value="reseller">Reseller</option><option value="dropshipping">Dropshipping</option>
+                        </>}
                       </select>
                     </label>
                   </div>
