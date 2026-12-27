@@ -41,17 +41,20 @@ export function IncomeOpportunityCommerceBridgePanel() {
     try {
       const result = await listIncomeCommerceOpportunities();
       setOpportunities(result.opportunities);
-      if (selectedId && !result.opportunities.some(item => item.opportunity_id === selectedId)) {
-        setSelectedId('');
-        setItems([]);
-        setSelectedIndex(null);
-      }
+      setSelectedId(current => {
+        if (current && !result.opportunities.some(item => item.opportunity_id === current)) {
+          setItems([]);
+          setSelectedIndex(null);
+          return '';
+        }
+        return current;
+      });
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Unable to load income opportunities.');
     } finally {
       setLoading(false);
     }
-  }, [selectedId]);
+  }, []);
 
   const refreshCandidates = useCallback(async (opportunityId: string) => {
     if (!opportunityId) {
@@ -91,7 +94,7 @@ export function IncomeOpportunityCommerceBridgePanel() {
     setTermsText('');
     if (selected.qualification.candidate.channel === 'productized_service') setSalesModel('direct_digital');
     setConfirmDraftCreation(false);
-  }, [selectedIndex, selected?.qualification.sourceCapture.captureId, selected?.qualification.applicantCountryEvidence.countryCode, selected?.qualification.candidate.title, selected?.qualification.candidate.channel]);
+  }, [selected]);
 
   const recordReview = async (decision: Decision) => {
     if (!selected || !selectedId) return;
