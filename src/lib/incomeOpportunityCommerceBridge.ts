@@ -1,12 +1,11 @@
 import type { IncomeOpportunityCandidate } from './incomeOpportunityChannels.ts';
 
 /**
- * Safe hand-off from income-opportunity review into the existing GSC offer
- * lifecycle. This creates only a draft proposal; it never approves an offer,
- * contacts a buyer, creates an order, starts checkout, or records revenue.
+ * Source-bound hand-off into the existing GSC catalog. The source remains
+ * explicitly unverified; this function only prepares an owner-authorized draft.
  */
-
 export interface ConfirmedIncomeOpportunityReview {
+  reviewEventId: string;
   ownerUid: string;
   opportunityId: string;
   captureId: string;
@@ -27,6 +26,7 @@ export interface IncomeOpportunityOfferDraftAuthorization {
   approvalRef: string;
   approvedByUid: string;
   approvedAt: string;
+  offerTitle: string;
   amountMinorUnits: string;
   currency: 'USD' | 'NGN';
   eligibleCountries: string[];
@@ -52,9 +52,12 @@ export interface IncomeOpportunityCommerceOfferDraft {
   sourceOpportunityId: string;
   sourceCaptureId: string;
   sourceSha256: string;
-  ownerApprovalRef: string;
-  approvedByUid: string;
-  approvedAt: string;
+  sourceCandidateIndex: number;
+  sourceTrust: 'unknown';
+  sourceClaimsVerified: false;
+  draftCreationApprovalRef: string;
+  draftCreatedByUid: string;
+  draftCreatedAt: string;
 }
 
 export interface IncomeOpportunityCommerceHandoff {
@@ -89,10 +92,9 @@ function validIso(value: string, label: string): string {
 }
 
 /**
- * Converts a twice-authorized, source-bound productized-service/digital-product
- * opportunity into a GSC draft offer. A source-confirmation review alone is
- * deliberately insufficient: a second, action-specific owner approval is
- * required and the resulting offer remains unapproved.
+ * A confirmed claim review is not promoted into automated/source verification.
+ * The owner separately authorizes the exact draft-creation action and supplies
+ * the buyer-facing product/service details. No approval or payment is implied.
  */
 export function buildIncomeOpportunityCommerceOfferDraft(input: {
   authenticatedOwnerUid: string;
@@ -120,6 +122,7 @@ export function buildIncomeOpportunityCommerceOfferDraft(input: {
       review.sourceSha256 !== sourceSha256 || review.candidateIndex !== input.candidateIndex) {
     throw new Error('OWNER_SOURCE_REVIEW_REQUIRED');
   }
+  required(review.reviewEventId, 'REVIEW_EVENT_ID');
   validIso(review.reviewedAt, 'OWNER_REVIEWED_AT');
 
   const auth = input.authorization;
@@ -138,10 +141,10 @@ export function buildIncomeOpportunityCommerceOfferDraft(input: {
       candidate.channel !== 'digital_product_and_licensing') {
     throw new Error('INCOME_CHANNEL_NOT_SUPPORTED_BY_COMMERCE_CATALOG');
   }
-  if (candidate.sourceTrust !== 'official' || !candidate.payoutTermsKnown ||
-      candidate.upfrontFeeUsd !== 0 || !candidate.evidence.length ||
-      !candidate.buyerOrProvider?.trim()) {
-    throw new Error('OPPORTUNITY_EVIDENCE_NOT_READY_FOR_COMMERCE');
+  if (candidate.sourceTrust !== 'unknown' || candidate.payoutTermsKnown !== false ||
+      !Array.isArray(candidate.evidence) || candidate.evidence.length < 1 ||
+      candidate.evidence.length > 20) {
+    throw new Error('SOURCE_EVIDENCE_STATE_INVALID');
   }
   if (candidate.channel === 'productized_service' && auth.salesModel !== 'direct_digital') {
     throw new Error('PRODUCTIZED_SERVICE_REQUIRES_DIRECT_SALES_MODEL');
@@ -170,7 +173,7 @@ export function buildIncomeOpportunityCommerceOfferDraft(input: {
       brand: auth.brand,
       offerType: candidate.channel === 'productized_service' ? 'productized_service' : 'digital_product',
       salesModel: auth.salesModel,
-      title: required(candidate.title, 'OFFER_TITLE', 300),
+      title: required(auth.offerTitle, 'OFFER_TITLE', 200),
       status: 'draft',
       amountMinorUnits: auth.amountMinorUnits,
       currency: auth.currency,
@@ -180,9 +183,12 @@ export function buildIncomeOpportunityCommerceOfferDraft(input: {
       sourceOpportunityId: opportunityId,
       sourceCaptureId: captureId,
       sourceSha256,
-      ownerApprovalRef: approvalRef,
-      approvedByUid: ownerUid,
-      approvedAt: auth.approvedAt,
+      sourceCandidateIndex: input.candidateIndex,
+      sourceTrust: 'unknown',
+      sourceClaimsVerified: false,
+      draftCreationApprovalRef: approvalRef,
+      draftCreatedByUid: ownerUid,
+      draftCreatedAt: auth.approvedAt,
     },
     sideEffects: {
       offerApproved: false,
