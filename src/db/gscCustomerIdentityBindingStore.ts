@@ -44,10 +44,10 @@ export class PostgresGscCustomerIdentityBindingStore {
     try {
       await client.query('BEGIN');
       const matches = await client.query<{ customerId: string }>(
-        \`SELECT customer_id AS "customerId"
+        `SELECT customer_id AS "customerId"
            FROM jerry_gsc_customers
           WHERE owner_uid=$1 AND contact_email_hmac_sha256=$2
-          FOR UPDATE\`,
+          FOR UPDATE`,
         [this.ownerUid, emailHmac]
       );
       if (matches.rows.length !== 1) {
@@ -57,11 +57,11 @@ export class PostgresGscCustomerIdentityBindingStore {
       const existing = await client.query<{
         customerId: string; firebaseUid: string; verifiedEmailHmac: string; linkedAt: string;
       }>(
-        \`SELECT customer_id AS "customerId", firebase_uid AS "firebaseUid",
+        `SELECT customer_id AS "customerId", firebase_uid AS "firebaseUid",
                 verified_email_hmac_sha256 AS "verifiedEmailHmac", linked_at AS "linkedAt"
            FROM jerry_gsc_customer_identity_bindings
           WHERE owner_uid=$1 AND (customer_id=$2 OR firebase_uid=$3)
-          FOR UPDATE\`,
+          FOR UPDATE`,
         [this.ownerUid, customerId, firebaseUid]
       );
       if (existing.rows.length) {
@@ -74,10 +74,10 @@ export class PostgresGscCustomerIdentityBindingStore {
         throw new Error('Customer identity is already bound and cannot be silently reassigned.');
       }
       const inserted = await client.query<{ linkedAt: string }>(
-        \`INSERT INTO jerry_gsc_customer_identity_bindings
+        `INSERT INTO jerry_gsc_customer_identity_bindings
           (owner_uid, customer_id, firebase_uid, identity_provider, verified_email_hmac_sha256)
          VALUES ($1,$2,$3,'firebase',$4)
-         RETURNING linked_at AS "linkedAt"\`,
+         RETURNING linked_at AS "linkedAt"`,
         [this.ownerUid, customerId, firebaseUid, emailHmac]
       );
       if (!inserted.rows[0]) throw new Error('Customer identity binding could not be persisted.');
@@ -95,9 +95,9 @@ export class PostgresGscCustomerIdentityBindingStore {
     const firebaseUid = typeof firebaseUidInput === 'string' ? firebaseUidInput.trim() : '';
     if (!firebaseUid || firebaseUid.length > 256) throw new Error('Verified Firebase UID is invalid.');
     const result = await this.pool.query<{ customerId: string }>(
-      \`SELECT customer_id AS "customerId"
+      `SELECT customer_id AS "customerId"
          FROM jerry_gsc_customer_identity_bindings
-        WHERE owner_uid=$1 AND firebase_uid=$2\`,
+        WHERE owner_uid=$1 AND firebase_uid=$2`,
       [this.ownerUid, firebaseUid]
     );
     if (result.rows.length > 1) throw new Error('Customer identity binding integrity check failed.');
