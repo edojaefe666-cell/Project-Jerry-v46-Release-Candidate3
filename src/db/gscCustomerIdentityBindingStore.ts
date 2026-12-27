@@ -36,7 +36,7 @@ export class PostgresGscCustomerIdentityBindingStore {
     const firebaseUid = typeof firebaseUidInput === 'string' ? firebaseUidInput.trim() : '';
     const email = typeof verifiedEmailInput === 'string' ? verifiedEmailInput.trim().toLowerCase() : '';
     if (!firebaseUid || firebaseUid.length > 256) throw new Error('Verified Firebase UID is invalid.');
-    if (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email) || email.length > 254) {
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) {
       throw new Error('Verified customer email is invalid.');
     }
     const emailHmac = createHmac('sha256', this.emailHmacSecret).update(email, 'utf8').digest('hex');
