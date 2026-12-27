@@ -420,12 +420,11 @@ class MainActivitySmokeTest {
             // Launch through ActivityManager's shell entry point so the app task,
             // rather than the instrumentation runner's task, owns foreground focus.
             device.pressHome()
-            val launchResult = device.executeShellCommand(
-                "am start -W -n ${targetContext.packageName}/.ui.MainActivity"
-            )
-            assertTrue(
-                "ActivityManager must complete the foreground MainActivity launch: $launchResult",
-                launchResult.contains("Status: ok")
+            // Do not use am start -W here: API 35 can time out its synchronous
+            // wait even after ActivityManager has accepted the launch. Lifecycle
+            // observation and the strict window-focus gate below are authoritative.
+            device.executeShellCommand(
+                "am start -n ${targetContext.packageName}/.ui.MainActivity"
             )
             val launchDeadline = SystemClock.uptimeMillis() + 15_000L
             while (SystemClock.uptimeMillis() < launchDeadline &&
@@ -448,12 +447,11 @@ class MainActivitySmokeTest {
                 // window has focus. Reassert the app task from Home once, then
                 // wait for real focus; keep the focus assertion strict.
                 device.pressHome()
-                val retryLaunch = device.executeShellCommand(
-                    "am start -W -n ${targetContext.packageName}/.ui.MainActivity"
-                )
-                assertTrue(
-                    "ActivityManager must restore Jerry to the foreground: $retryLaunch",
-                    retryLaunch.contains("Status: ok")
+                // Keep the retry non-blocking for the same API 35 ActivityManager
+                // wait-timeout behavior; awaitForegroundActivity still requires
+                // actual resumed state, package ownership and window focus.
+                device.executeShellCommand(
+                    "am start -n ${targetContext.packageName}/.ui.MainActivity"
                 )
                 awaitForegroundActivity(
                     activityRef,
