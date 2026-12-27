@@ -9,6 +9,7 @@ class FakePool {
   priorOrder: Record<string, unknown>[] = [];
   linkOrderRow?: Record<string, unknown>;
   paymentRow?: Record<string, unknown>;
+  deliveryOrderRow = { status: 'in_fulfillment', customer_id: 'customer-1' };
   async query<Row = Record<string, unknown>>(sql: string, values: unknown[] = []) {
     this.calls.push({ sql, values });
     return { rows: [] as Row[] };
@@ -18,6 +19,9 @@ class FakePool {
       query: async <Row = Record<string, unknown>>(sql: string, values: unknown[] = []) => {
         this.calls.push({ sql, values });
         if (sql.includes('INSERT INTO jerry_gsc_customers')) return { rows: [this.customerRow] as Row[] };
+        if (sql.includes('SELECT status, customer_id FROM jerry_gsc_commerce_orders')) return { rows: [this.deliveryOrderRow] as Row[] };
+        if (sql.includes("UPDATE jerry_gsc_commerce_orders SET status='delivered'")) return { rows: [{ id: 'order-1', status: 'delivered' }] as Row[] };
+        if (sql.includes('INSERT INTO jerry_gsc_order_delivery_artifacts')) return { rows: [{ deliveredAt: '2026-12-27T15:00:00.000Z' }] as Row[] };
         if (sql.includes('FROM jerry_gsc_commerce_orders') && this.linkOrderRow) return { rows: [this.linkOrderRow] as Row[] };
         if (sql.includes('FROM payment_orders p JOIN users') && this.paymentRow) return { rows: [this.paymentRow] as Row[] };
         if (sql.includes('UPDATE jerry_gsc_commerce_orders') && this.linkOrderRow) return { rows: [{
@@ -131,4 +135,30 @@ test('draft order rejects reuse of an idempotency key with different order param
     customerId: 'customer-1', offerId: 'offer-1', idempotencyKey: 'request-key-0001'
   }), /different order request/);
   assert.equal(pool.calls.some(x => x.sql.includes('INSERT INTO jerry_gsc_commerce_orders')), false);
+});
+
+test('delivery records an immutable artifact bound to the exact owner, order and customer in one transaction', async () => {
+  const pool = new FakePool();
+  const repo = new PostgresGscCommerceOrderRepository(pool, 'owner-1', 'test-customer-email-hmac-secret-key');
+  const delivered = await repo.markDeliveredWithArtifact(
+    'order-1', 'owner-1', 'artifact-1', 2, 'a'.repeat(64)
+  );
+  assert.equal(delivered.id, 'order-1');
+  assert.equal(delivered.status, 'delivered');
+  assert.ok(delivered.deliveryId);
+  const artifactInsert = pool.calls.find(x => x.sql.includes('INSERT INTO jerry_gsc_order_delivery_artifacts'));
+  assert.ok(artifactInsert);
+  assert.deepEqual(artifactInsert.values.slice(1, 6), ['owner-1', 'order-1', 'customer-1', 'artifact-1', 2]);
+  assert.equal(artifactInsert.values[6], 'a'.repeat(64));
+  assert.ok(pool.calls.some(x => x.sql.includes("VALUES ($1,$2,$3,'delivered'")));
+  assert.ok(pool.calls.some(x => x.sql === 'COMMIT'));
+});
+
+test('delivery artifact rejects invalid digest, version and non-owner actor before database access', async () => {
+  const pool = new FakePool();
+  const repo = new PostgresGscCommerceOrderRepository(pool, 'owner-1', 'test-customer-email-hmac-secret-key');
+  await assert.rejects(() => repo.markDeliveredWithArtifact('order-1', 'owner-1', 'artifact-1', 0, 'a'.repeat(64)), /version is invalid/);
+  await assert.rejects(() => repo.markDeliveredWithArtifact('order-1', 'owner-1', 'artifact-1', 1, 'bad-digest'), /SHA-256 digest is invalid/);
+  await assert.rejects(() => repo.markDeliveredWithArtifact('order-1', 'other-owner', 'artifact-1', 1, 'a'.repeat(64)), /Only the authenticated configured owner/);
+  assert.equal(pool.calls.length, 0);
 });
