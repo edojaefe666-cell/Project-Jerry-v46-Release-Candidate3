@@ -344,6 +344,7 @@ export class PostgresGscCommerceOrderRepository {
   ): Promise<{ id: string; status: 'delivered'; deliveryId: string; deliveredAt: string }> {
     const orderId = boundedText(orderIdInput, 1, 80, 'Order ID');
     const actorUid = validateOwner(actorUidInput);
+    if (actorUid !== this.ownerUid) throw new Error('Only the authenticated configured owner may change an order.');
     const artifactId = boundedText(artifactIdInput, 1, 200, 'Artifact ID');
     if (!Number.isSafeInteger(artifactVersionInput) || artifactVersionInput < 1) {
       throw new Error('Artifact version is invalid.');
