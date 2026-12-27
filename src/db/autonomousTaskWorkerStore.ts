@@ -316,8 +316,21 @@ const brainAnalysisAdapter = {
     return verifyBrainAnalysis(snapshot, result, context.item.taskId, context.item.executionId);
   },
   async verifyAtCommit(context: BrainAnalysisAdapterContext, result: BrainAnalysisResult, verification: BrainAnalysisVerification) {
-    const independent = verifyBrainAnalysis(context.commitEvidence, result, context.item.taskId, context.item.executionId);
-    return Boolean(independent && independent.evidenceDigest === verification.evidenceDigest &&
+    const state = context.commitEvidence && typeof context.commitEvidence === 'object'
+      ? context.commitEvidence as Record<string, unknown> : null;
+    const task = state && Array.isArray(state.tasks)
+      ? state.tasks.find((candidate): candidate is Record<string, unknown> =>
+          Boolean(candidate) && typeof candidate === 'object' && !Array.isArray(candidate) &&
+          (candidate as Record<string, unknown>).id === context.item.taskId)
+      : undefined;
+    const policyStillValid = Boolean(task && task.status === 'running' &&
+      task.executionKind === 'brain_analysis' && task.category === 'operations' &&
+      task.backgroundEligible === true && task.requiresApproval !== true &&
+      Number(task.financialImpactUsd ?? 0) === 0 &&
+      Number(task.expectedRevenueUsd ?? task.projectedRevenueUsd ?? 0) === 0);
+    const independent = verifyBrainAnalysis(state, result, context.item.taskId, context.item.executionId);
+    return Boolean(policyStillValid && independent &&
+      independent.evidenceDigest === verification.evidenceDigest &&
       JSON.stringify(independent.criteriaResults) === JSON.stringify(verification.criteriaResults));
   },
 };
