@@ -102,7 +102,7 @@ export type TaskExecutionStatus =
 
 export interface AutonomousTask {
   /** Explicit built-in executor; unknown or absent kinds are never auto-dispatched. */
-  executionKind?: 'workspace_audit' | 'income_opportunity_review';
+  executionKind?: 'workspace_audit' | 'income_opportunity_review' | 'brain_analysis';
   /** Required only for an owner-review-only income opportunity assessment task. */
   incomeOpportunityId?: string;
   id: string;
