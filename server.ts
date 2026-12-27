@@ -9,6 +9,8 @@ import { isFlutterwaveModeEnabled, flutterwaveModeLabel } from './src/lib/flutte
 import { resolveGscCheckoutOffer } from './src/lib/gscCommerceOfferPolicy.ts';
 import { PostgresGscCommerceOrderRepository } from './src/db/gscCommerceOrderRepository.ts';
 import { createIncomeOpportunityCommerceDraft } from './src/db/incomeOpportunityCommerceDraftStore.ts';
+import { listIncomeOpportunities, recordIncomeOpportunityOwnerReview } from './src/db/incomeOpportunityStore.ts';
+import { parsePersistedIncomeOpportunityQualificationCandidate } from './src/lib/incomeOpportunityQualificationCandidate.ts';
 import { fetchFlutterwaveVerifiedTransaction, validateFlutterwaveVerifiedTransaction, verifyFlutterwaveWebhookSecretHash, type FlutterwaveVerifiedTransaction } from './src/lib/flutterwaveWebhookSecurity.ts';
 import { createOrGetFlutterwavePaymentOrder, claimFlutterwaveCheckoutInitialization, attachFlutterwaveCheckout, markFlutterwaveCheckoutNeedsReview } from './src/db/flutterwavePaymentOrderStore.ts';
 import { reconcileFlutterwaveSettlementForOrder } from './src/db/flutterwaveSettlementStore.ts';
@@ -444,6 +446,102 @@ async function startServer() {
     }
     return true;
   };
+
+  app.get('/api/gsc/income-opportunities', requireAuth, async (req: AuthRequest, res) => {
+    if (!requireGscOwner(req, res)) return;
+    try {
+      const opportunities = await listIncomeOpportunities(req.user!.uid);
+      res.json({ opportunities });
+    } catch {
+      res.status(503).json({ error: 'Income opportunities are temporarily unavailable.' });
+    }
+  });
+
+  app.get('/api/gsc/income-opportunities/:opportunityId/qualification-candidates', requireAuth, async (req: AuthRequest, res) => {
+    if (!requireGscOwner(req, res)) return;
+    const opportunityId = typeof req.params.opportunityId === 'string' ? req.params.opportunityId.trim() : '';
+    if (!opportunityId) {
+      res.status(400).json({ error: 'An opportunity ID is required.' });
+      return;
+    }
+    try {
+      const result = await pool.query(
+        `SELECT q.candidate_index,q.candidate_json,q.source_sha256,
+                c.capture_id,c.content_sha256,c.captured_at,c.final_url,
+                e.review_event_id,e.decision,e.reviewed_at
+           FROM jerry_income_opportunity_qualification_candidates q
+           JOIN jerry_income_opportunity_source_captures c
+             ON c.owner_uid=q.owner_uid AND c.capture_id=q.capture_id
+           JOIN jerry_income_opportunities o
+             ON o.owner_uid=q.owner_uid AND o.opportunity_id=q.opportunity_id
+           LEFT JOIN jerry_income_opportunity_review_events e
+             ON e.owner_uid=q.owner_uid AND e.opportunity_id=q.opportunity_id
+            AND e.capture_id=q.capture_id AND e.candidate_index=q.candidate_index
+            AND e.source_sha256=q.source_sha256
+          WHERE q.owner_uid=$1 AND q.opportunity_id=$2
+            AND c.capture_id=(
+              SELECT latest.capture_id FROM jerry_income_opportunity_source_captures latest
+               WHERE latest.owner_uid=q.owner_uid AND latest.opportunity_id=q.opportunity_id
+               ORDER BY latest.captured_at DESC,latest.created_at DESC LIMIT 1
+            )
+          ORDER BY q.candidate_index ASC LIMIT 500`,
+        [req.user!.uid, opportunityId],
+      );
+      const candidates = result.rows.map(row => {
+        const qualification = parsePersistedIncomeOpportunityQualificationCandidate(row.candidate_json);
+        if (qualification.applicantCountryEvidence.ownerUid !== req.user!.uid ||
+            qualification.sourceCapture.captureId !== String(row.capture_id) ||
+            qualification.sourceCapture.contentSha256 !== String(row.content_sha256).trim() ||
+            qualification.sourceCapture.contentSha256 !== String(row.source_sha256).trim() ||
+            new Date(qualification.sourceCapture.capturedAt).toISOString() !== new Date(row.captured_at).toISOString() ||
+            qualification.sourceCapture.finalUrl !== String(row.final_url)) {
+          throw new Error('Persisted qualification candidate failed canonical evidence verification.');
+        }
+        return {
+          candidateIndex: Number(row.candidate_index),
+          qualification,
+          review: row.review_event_id ? {
+            reviewEventId: String(row.review_event_id),
+            decision: String(row.decision),
+            reviewedAt: new Date(row.reviewed_at).toISOString(),
+          } : null,
+        };
+      });
+      res.json({ candidates });
+    } catch {
+      res.status(503).json({ error: 'Current qualification evidence could not be verified.' });
+    }
+  });
+
+  app.post('/api/gsc/income-opportunities/:opportunityId/owner-review', requireAuth, async (req: AuthRequest, res) => {
+    if (!requireGscOwner(req, res)) return;
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    if (
+      typeof req.params.opportunityId !== 'string' || !req.params.opportunityId.trim() ||
+      typeof body.captureId !== 'string' || typeof body.sourceSha256 !== 'string' ||
+      typeof body.candidateIndex !== 'number' || !Number.isInteger(body.candidateIndex) ||
+      !['confirmed_by_owner','rejected_by_owner','needs_more_evidence'].includes(String(body.decision))
+    ) {
+      res.status(400).json({ error: 'A current source capture, candidate index and explicit owner decision are required.' });
+      return;
+    }
+    try {
+      const result = await recordIncomeOpportunityOwnerReview({
+        uid: req.user!.uid,
+        opportunityId: req.params.opportunityId,
+        captureId: body.captureId,
+        sourceSha256: body.sourceSha256,
+        candidateIndex: body.candidateIndex,
+        decision: body.decision as 'confirmed_by_owner' | 'rejected_by_owner' | 'needs_more_evidence',
+        note: typeof body.note === 'string' ? body.note : '',
+      });
+      res.status(201).json({ reviewEventId: result.reviewEventId, decision: body.decision, automatedVerification: 'not_verified' });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      const conflict = /missing or stale|already|duplicate/i.test(message);
+      res.status(conflict ? 409 : 400).json({ error: message.slice(0, 240) || 'Owner review could not be recorded.' });
+    }
+  });
 
   app.post('/api/gsc/income-opportunities/:opportunityId/commerce-offer-draft', requireAuth, requireExecutionEnabled, async (req: AuthRequest, res) => {
     if (!requireGscOwner(req, res)) return;
