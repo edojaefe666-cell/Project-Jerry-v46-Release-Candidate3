@@ -9,6 +9,7 @@ import {
   X,
 } from 'lucide-react';
 import { apiFetch } from '../lib/apiClient';
+import { IncomeOpportunityCommerceBridgePanel } from './IncomeOpportunityCommerceBridgePanel';
 import { loadCommerceWorkspace } from '../lib/commerceWorkspace';
 import { gscCommerceWorkspaceApi } from '../lib/gscCommerceWorkspaceAdapter';
 import {
@@ -121,7 +122,7 @@ export function BusinessLab({
   onAddVenture,
   onPromoteToGoal,
 }: BusinessLabProps) {
-  const [activeSubTab, setActiveSubTab] = useState<'overview' | 'radar' | 'research' | 'sales' | 'commerce' | 'sponsorship'>('overview');
+  const [activeSubTab, setActiveSubTab] = useState<'overview' | 'radar' | 'research' | 'sales' | 'income' | 'commerce' | 'sponsorship'>('overview');
   const [newInterest, setNewInterest] = useState('');
   const [scanning, setScanning] = useState(false);
   const [scanMessage, setScanMessage] = useState<string | null>(null);
@@ -862,6 +863,7 @@ export function BusinessLab({
               { id: 'radar', label: `Opportunity Radar (${newAlertsCount})` },
               { id: 'research', label: 'Market Research' },
               { id: 'sales', label: 'Acquisition & Sales' },
+              { id: 'income', label: 'Income Conversion' },
               { id: 'commerce', label: 'Global Sales Offers' },
               { id: 'sponsorship', label: 'Sponsorship Review' },
             ].map((tab) => (
@@ -2132,6 +2134,8 @@ export function BusinessLab({
           )}
         </section>
       )}
+
+      {activeSubTab === 'income' && <IncomeOpportunityCommerceBridgePanel />}
 
       {activeSubTab === 'commerce' && (
         <div className="space-y-6" data-testid="global-sales-offers-panel">
