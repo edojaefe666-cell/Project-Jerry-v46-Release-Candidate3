@@ -428,6 +428,11 @@
       "filename": "0091_income_commerce_offer_provenance.sql",
       "sha256": "232f4a1306d15379296533b2f7bcf420443b9e6b8d66d2c2fb9654b3e38e2efb",
       "provenance": "repository_snapshot"
+    },
+    {
+      "filename": "0092_gsc_customer_identity_bindings.sql",
+      "sha256": "feeaa3c07915299cf760dd34c0f64ce7d3e372cc75087d241fe4a8847757ce19",
+      "provenance": "repository_snapshot"
     }
   ]
 }
