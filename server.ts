@@ -565,6 +565,44 @@ async function startServer() {
     },
   );
 
+  app.post(
+    '/api/gsc/customer/orders/:orderId/accept',
+    requireCustomerAuth,
+    createSharedOwnerRateLimiter('gsc-customer-order-accept', 10, 15 * 60 * 1000),
+    async (req: AuthRequest, res) => {
+      const ownerUid = process.env.JERRY_OWNER_UID?.trim();
+      const emailHmacSecret = process.env.JERRY_GSC_CUSTOMER_EMAIL_HMAC_SECRET ?? '';
+      const firebaseUid = req.user?.uid;
+      const orderId = typeof req.params.orderId === 'string' ? req.params.orderId.trim() : '';
+      const requestKey = typeof req.body?.requestKey === 'string' ? req.body.requestKey.trim() : '';
+      if (!ownerUid || Buffer.byteLength(emailHmacSecret, 'utf8') < 32 || !firebaseUid) {
+        res.status(503).json({ error: 'Customer acceptance is not configured.' });
+        return;
+      }
+      if (!orderId || orderId.length > 80 || requestKey.length < 8 || requestKey.length > 128) {
+        res.status(400).json({ error: 'A valid order ID and acceptance request key are required.' });
+        return;
+      }
+      try {
+        const repository = new PostgresGscCommerceOrderRepository(pool, ownerUid, emailHmacSecret);
+        const acceptance = await repository.acceptCustomerDelivery(orderId, firebaseUid, requestKey);
+        res.status(200).json({ acceptance });
+      } catch (error) {
+        const message = error instanceof Error ? error.message : '';
+        if (/not found/i.test(message)) {
+          res.status(404).json({ error: 'Order was not found.' });
+          return;
+        }
+        if (/delivered order|request key|immutable delivered artifact/i.test(message)) {
+          res.status(409).json({ error: 'The order cannot be accepted with this request.' });
+          return;
+        }
+        console.error('GSC customer delivery acceptance failed:', error);
+        res.status(503).json({ error: 'Customer acceptance is temporarily unavailable.' });
+      }
+    },
+  );
+
   app.get('/api/gsc/income-opportunities', requireAuth, async (req: AuthRequest, res) => {
     if (!requireGscOwner(req, res)) return;
     try {
