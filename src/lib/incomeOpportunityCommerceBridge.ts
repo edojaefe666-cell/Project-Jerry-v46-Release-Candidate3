@@ -4,18 +4,6 @@ import type { IncomeOpportunityCandidate } from './incomeOpportunityChannels.ts'
  * Source-bound hand-off into the existing GSC catalog. The source remains
  * explicitly unverified; this function only prepares an owner-authorized draft.
  */
-export interface ConfirmedIncomeOpportunityReview {
-  reviewEventId: string;
-  ownerUid: string;
-  opportunityId: string;
-  captureId: string;
-  sourceSha256: string;
-  candidateIndex: number;
-  decision: 'confirmed_by_owner';
-  reviewerUid: string;
-  reviewedAt: string;
-}
-
 export interface IncomeOpportunityOfferDraftAuthorization {
   ownerUid: string;
   opportunityId: string;
@@ -92,9 +80,9 @@ function validIso(value: string, label: string): string {
 }
 
 /**
- * A confirmed claim review is not promoted into automated/source verification.
- * The owner separately authorizes the exact draft-creation action and supplies
- * the buyer-facing product/service details. No approval or payment is implied.
+ * The owner explicitly authorizes this exact draft-creation action and supplies
+ * buyer-facing product/service details. Source trust remains unknown; no offer
+ * approval, buyer contact, checkout or payment is implied.
  */
 export function buildIncomeOpportunityCommerceOfferDraft(input: {
   authenticatedOwnerUid: string;
@@ -103,7 +91,6 @@ export function buildIncomeOpportunityCommerceOfferDraft(input: {
   sourceSha256: string;
   candidateIndex: number;
   candidate: IncomeOpportunityCandidate;
-  review: ConfirmedIncomeOpportunityReview;
   authorization: IncomeOpportunityOfferDraftAuthorization;
 }): IncomeOpportunityCommerceHandoff {
   const ownerUid = required(input.authenticatedOwnerUid, 'OWNER_UID');
@@ -114,16 +101,6 @@ export function buildIncomeOpportunityCommerceOfferDraft(input: {
   if (!Number.isInteger(input.candidateIndex) || input.candidateIndex < 0 || input.candidateIndex >= 500) {
     throw new Error('CANDIDATE_INDEX_INVALID');
   }
-
-  const review = input.review;
-  if (review.decision !== 'confirmed_by_owner' ||
-      review.ownerUid !== ownerUid || review.reviewerUid !== ownerUid ||
-      review.opportunityId !== opportunityId || review.captureId !== captureId ||
-      review.sourceSha256 !== sourceSha256 || review.candidateIndex !== input.candidateIndex) {
-    throw new Error('OWNER_SOURCE_REVIEW_REQUIRED');
-  }
-  required(review.reviewEventId, 'REVIEW_EVENT_ID');
-  validIso(review.reviewedAt, 'OWNER_REVIEWED_AT');
 
   const auth = input.authorization;
   if (auth.action !== 'create_commerce_offer_draft' ||
