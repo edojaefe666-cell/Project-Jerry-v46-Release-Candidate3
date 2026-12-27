@@ -5,6 +5,9 @@ import {
   createIncomeOpportunityCommerceOfferDraft,
   decideGscCommerceOffer,
   getGscCommerceOfferHistory,
+  listIncomeCommerceOpportunities,
+  listIncomeCommerceReviewCandidates,
+  recordIncomeCommerceOwnerReview,
   getGscCheckoutReadiness,
   listGscCommerceOffers,
 } from './gscCommerceOffersClient.ts';
@@ -88,5 +91,28 @@ test('income opportunity conversion requires explicit owner action and posts to 
     assert.equal(body.action, 'create_commerce_offer_draft');
     assert.equal(body.confirmDraftCreation, true);
     assert.equal(body.offerTitle, 'Website care package');
+  });
+});
+test('income opportunity list and candidate evidence use owner-scoped review endpoints', async () => {
+  await withFetchMock(async calls => {
+    await listIncomeCommerceOpportunities();
+    assert.equal(calls[0].url, '/api/gsc/income-opportunities');
+    await listIncomeCommerceReviewCandidates('opportunity/one');
+    assert.equal(calls[1].url, '/api/gsc/income-opportunities/opportunity%2Fone/qualification-candidates');
+  });
+});
+
+test('owner review records the exact source capture and explicit decision', async () => {
+  await withFetchMock(async calls => {
+    await recordIncomeCommerceOwnerReview('opportunity-1', {
+      captureId: 'capture-1', sourceSha256: 'b'.repeat(64), candidateIndex: 2,
+      decision: 'confirmed_by_owner', note: 'Reviewed the source page.',
+    });
+    assert.equal(calls[0].url, '/api/gsc/income-opportunities/opportunity-1/owner-review');
+    assert.equal(calls[0].init?.method, 'POST');
+    assert.deepEqual(JSON.parse(String(calls[0].init?.body)), {
+      captureId: 'capture-1', sourceSha256: 'b'.repeat(64), candidateIndex: 2,
+      decision: 'confirmed_by_owner', note: 'Reviewed the source page.',
+    });
   });
 });
