@@ -32,6 +32,9 @@ import { btcToSatoshis } from './src/lib/btcUnits.ts';
 import { validateIncomingBitcoinPayment } from './src/lib/bitcoinSettlement.ts';
 import { resolveSettlementApprovalStatus } from './src/lib/settlementApproval.ts';
 import { requireAuth, type AuthRequest } from './src/middleware/auth.ts';
+import { PostgresGscCustomerIdentityBindingStore } from './src/db/gscCustomerIdentityBindingStore.ts';
+import { createRequireCustomerAuth } from './src/middleware/customerAuthCore.ts';
+import { createSharedOwnerRateLimiter } from './src/db/rateLimitStore.ts';
 import { androidWebViewCors } from './src/middleware/androidWebViewCors.ts';
 import { createNeonStoragePresignedUrl } from './src/lib/neonStorageSigning.ts';
 import { matchesPrivateStorageContentType } from './src/lib/privateFileValidation.ts';
@@ -446,6 +449,53 @@ async function startServer() {
     }
     return true;
   };
+
+  // Customer identity claim is isolated from owner-only auth. It binds only when
+  // Firebase confirms control of the exact registered email address; no invitation
+  // or outbound communication is sent by this endpoint.
+  const requireCustomerAuth = createRequireCustomerAuth(
+    (token, checkRevoked) => adminAuth.verifyIdToken(token, checkRevoked),
+  );
+  app.post(
+    '/api/gsc/customer/identity/claim',
+    requireCustomerAuth,
+    createSharedOwnerRateLimiter('gsc-customer-identity-claim', 5, 15 * 60 * 1000),
+    async (req: AuthRequest, res) => {
+      const ownerUid = process.env.JERRY_OWNER_UID?.trim();
+      const emailHmacSecret = process.env.JERRY_GSC_CUSTOMER_EMAIL_HMAC_SECRET ?? '';
+      if (!ownerUid || Buffer.byteLength(emailHmacSecret, 'utf8') < 32) {
+        res.status(503).json({ error: 'Customer identity linking is not configured.' });
+        return;
+      }
+      const firebaseUid = req.user?.uid;
+      const verifiedEmail = req.user?.email;
+      if (!firebaseUid || !verifiedEmail || req.user?.email_verified !== true) {
+        res.status(403).json({ error: 'A verified customer identity is required.' });
+        return;
+      }
+      try {
+        const store = new PostgresGscCustomerIdentityBindingStore(pool, ownerUid, emailHmacSecret);
+        const binding = await store.bindVerifiedIdentity(firebaseUid, verifiedEmail);
+        res.status(200).json({
+          status: 'identity_linked',
+          customerId: binding.customerId,
+          linkedAt: binding.linkedAt,
+        });
+      } catch (error) {
+        const message = error instanceof Error ? error.message : '';
+        if (/does not match exactly one registered customer/i.test(message)) {
+          res.status(404).json({ error: 'No matching customer account was found.' });
+          return;
+        }
+        if (/already bound and cannot be silently reassigned/i.test(message)) {
+          res.status(409).json({ error: 'This customer identity is already linked and cannot be reassigned.' });
+          return;
+        }
+        console.error('GSC customer identity linking failed:', error);
+        res.status(503).json({ error: 'Customer identity linking is temporarily unavailable.' });
+      }
+    },
+  );
 
   app.get('/api/gsc/income-opportunities', requireAuth, async (req: AuthRequest, res) => {
     if (!requireGscOwner(req, res)) return;
