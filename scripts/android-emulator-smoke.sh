@@ -198,6 +198,16 @@ run_instrumentation_test \
   "native bridge capability fail-closed assertion"
 
 if [[ "$api_level" -ge 35 ]]; then
+  # Several instrumentation suites run before the API 35 lifecycle test.
+  # Keep the virtual display awake and dismiss transient keyguard so
+  # ActivityManager can grant real window focus. The test still requires
+  # hasWindowFocus(); this only stabilizes emulator power state.
+  adb_safe shell settings put system screen_off_timeout 1800000
+  adb_safe shell settings put global stay_on_while_plugged_in 3
+  adb_safe shell input keyevent KEYCODE_WAKEUP
+  adb_safe shell wm dismiss-keyguard || true
+  adb_safe shell input keyevent 82
+  sleep 2
   run_instrumentation_test \
     'com.projectjerry.android.ui.MainActivitySmokeTest#ownerRecoveryDialogIsCancelledOnActivityRecreationAndCanBeReissuedOnce' 300 \
     "owner recovery dialog Activity recreation and one-shot cancellation"
