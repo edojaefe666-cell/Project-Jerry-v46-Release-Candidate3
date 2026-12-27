@@ -19,7 +19,7 @@ interface OfferRow {
   offerType: 'digital_product' | 'productized_service';
   salesModel: 'direct_digital' | 'affiliate' | 'reseller' | 'dropshipping';
   title: string;
-  status: 'draft';
+  status: 'draft' | 'pending_owner_approval' | 'approved' | 'paused';
   amountMinorUnits: string;
   currency: 'USD' | 'NGN';
   eligibleCountries: string[];
