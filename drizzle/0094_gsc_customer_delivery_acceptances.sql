@@ -3,6 +3,9 @@
 CREATE UNIQUE INDEX IF NOT EXISTS jerry_gsc_customer_identity_owner_customer_uid_uq
   ON jerry_gsc_customer_identity_bindings(owner_uid, customer_id, firebase_uid);
 
+CREATE UNIQUE INDEX IF NOT EXISTS jerry_gsc_order_event_acceptance_binding_uq
+  ON jerry_gsc_commerce_order_events(owner_uid, order_id, event_id);
+
 CREATE UNIQUE INDEX IF NOT EXISTS jerry_gsc_delivery_acceptance_binding_uq
   ON jerry_gsc_order_delivery_artifacts
     (owner_uid, order_id, customer_id, delivery_id, artifact_id, artifact_version, artifact_sha256);
@@ -19,10 +22,12 @@ CREATE TABLE IF NOT EXISTS jerry_gsc_order_delivery_acceptances (
   artifact_sha256 char(64) NOT NULL CHECK (artifact_sha256 ~ '^[a-f0-9]{64}$'),
   request_key text NOT NULL CHECK (length(trim(request_key)) BETWEEN 8 AND 128),
   request_sha256 char(64) NOT NULL CHECK (request_sha256 ~ '^[a-f0-9]{64}$'),
-  accepted_event_id text NOT NULL UNIQUE REFERENCES jerry_gsc_commerce_order_events(event_id),
+  accepted_event_id text NOT NULL UNIQUE,
   accepted_at timestamptz NOT NULL DEFAULT now(),
   FOREIGN KEY (owner_uid, order_id, customer_id)
     REFERENCES jerry_gsc_commerce_orders(owner_uid, order_id, customer_id),
+  FOREIGN KEY (owner_uid, order_id, accepted_event_id)
+    REFERENCES jerry_gsc_commerce_order_events(owner_uid, order_id, event_id),
   FOREIGN KEY (owner_uid, customer_id, firebase_uid)
     REFERENCES jerry_gsc_customer_identity_bindings(owner_uid, customer_id, firebase_uid),
   FOREIGN KEY (owner_uid, order_id, customer_id, delivery_id, artifact_id, artifact_version, artifact_sha256)
