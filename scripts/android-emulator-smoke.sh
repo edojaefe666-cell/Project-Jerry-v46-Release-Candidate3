@@ -116,6 +116,37 @@ install_with_retry() {
 
 install_with_retry android-native/app/build/outputs/apk/debug/app-debug.apk
 install_with_retry android-native/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+# Preserve full emulator state before teardown when an instrumentation selector fails.
+capture_instrumentation_diagnostics() {
+  local label="$1"
+  local out_dir="${RUNNER_TEMP:-/tmp}/jerry-android-diagnostics"
+  mkdir -p "$out_dir"
+  {
+    echo "=== selector: $label ==="
+    echo "=== devices ==="
+    adb_safe devices -l || true
+    echo "=== system properties ==="
+    adb_safe shell getprop || true
+    echo "=== activity instrumentation ==="
+    adb_safe shell dumpsys activity instrumentation 2>&1 || true
+    echo "=== activity processes ==="
+    adb_safe shell dumpsys activity processes 2>&1 || true
+    echo "=== package instrumentation ==="
+    adb_safe shell dumpsys package com.projectjerry.android.test 2>&1 || true
+    echo "=== crash and ANR records ==="
+    for tag in data_app_crash data_app_native_crash system_app_crash system_server_crash data_app_anr; do
+      echo "--- $tag ---"
+      adb_safe shell dumpsys dropbox --print "$tag" 2>&1 | tail -n 500 || true
+    done
+    echo "=== tombstones ==="
+    adb_safe shell ls -lt /data/tombstones 2>&1 || true
+    echo "=== complete logcat (all buffers) ==="
+    adb logcat -b all -d -t 6000 2>&1 || true
+  } > "$out_dir/$label.txt"
+  echo "Saved emulator diagnostics: $out_dir/$label.txt"
+  tail -n 240 "$out_dir/$label.txt" || true
+}
+
 # Run each instrumentation test method in its own process. API 29 emulator
 # system_server can become overloaded during the combined crypto suite; method-
 # level isolation identifies a single slow/failing test without losing results
@@ -128,20 +159,7 @@ run_instrumentation_test() {
   if ! run_with_timeout "${timeout_seconds}s" adb shell am instrument -w -e class "$selector" \
     com.projectjerry.android.test/androidx.test.runner.AndroidJUnitRunner 2>&1 | tee "$output_file"; then
     echo "Instrumentation test failed or timed out: $selector"
-    echo "Focused device diagnostics:"
-    adb_safe shell dumpsys activity activities 2>&1 | tail -n 100 || true
-    adb_safe shell dumpsys activity processes 2>&1 | tail -n 80 || true
-    adb_safe shell ps -A 2>&1 | grep -i -E 'jerry|instrument|webview|chromium' | tail -n 80 || true
-    adb logcat -d -t 2400 | grep -i -E 'JerryLifecycle|JerryWebView|chromium|WebView|FATAL EXCEPTION|AndroidRuntime|am_anr|ANR in|Instrumentation|ActivityTaskManager|ActivityManager|keystore|KeyStore|lmkd|lowmemory|SIGKILL|tombstone|crash_dump|process.*killed|Killing' | tail -n 400 || true
-    echo "Full recent device log (including system buffers) for silent instrumentation exits:"
-    adb logcat -b all -d -t 4000 2>&1 | tail -n 1200 || true
-    echo "Application process exit reasons:"
-    adb_safe shell dumpsys activity exit-info com.projectjerry.android 2>&1 | tail -n 120 || true
-    adb_safe shell dumpsys activity exit-info com.projectjerry.android.test 2>&1 | tail -n 120 || true
-    echo "Keystore service state:"
-    adb_safe shell dumpsys keystore2 2>&1 | tail -n 160 || true
-    echo "Recent tombstone inventory:"
-    adb_safe shell ls -lt /data/tombstones 2>&1 | head -n 40 || true
+    capture_instrumentation_diagnostics "$label"
     rm -f "$output_file"
     return 1
   fi
@@ -164,8 +182,7 @@ run_instrumentation_test() {
     adb_safe shell ls -lt /data/tombstones 2>&1 | head -n 60 || true
     echo "Relevant system events:"
     adb logcat -b all -d -t 5000 2>&1 | grep -i -E 'FATAL EXCEPTION|AndroidRuntime|am_crash|am_anr|ANR in|lmkd|lowmemory|SIGKILL|SIGSEGV|SIGABRT|tombstone|crash_dump|process.*died|has died|Killing .*jerry|keystore2|KeyMint|KeyStore|watchdog|instrumentation' | tail -n 600 || true
-    echo "Full recent device log for silent instrumentation exits:"
-    adb logcat -b all -d -t 5000 2>&1 | tail -n 1600 || true
+    capture_instrumentation_diagnostics "$label"
     rm -f "$output_file"
     return 1
   fi
