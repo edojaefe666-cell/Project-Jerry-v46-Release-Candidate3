@@ -8,6 +8,7 @@ import { createFlutterwaveHostedCheckout } from './src/lib/flutterwaveHostedChec
 import { isFlutterwaveModeEnabled, flutterwaveModeLabel } from './src/lib/flutterwaveModePolicy.ts';
 import { resolveGscCheckoutOffer } from './src/lib/gscCommerceOfferPolicy.ts';
 import { PostgresGscCommerceOrderRepository } from './src/db/gscCommerceOrderRepository.ts';
+import { deliverVerifiedStoredArtifact } from './src/lib/gscStoredDeliveryArtifact.ts';
 import { createIncomeOpportunityCommerceDraft } from './src/db/incomeOpportunityCommerceDraftStore.ts';
 import { listIncomeOpportunities } from './src/db/incomeOpportunityStore.ts';
 import { parsePersistedIncomeOpportunityQualificationCandidate } from './src/lib/incomeOpportunityQualificationCandidate.ts';
@@ -448,6 +449,88 @@ async function startServer() {
     }
     return true;
   };
+
+  // Delivery is owner-authorized, but artifact bytes are resolved and verified server-side.
+  app.post(
+    '/api/gsc/commerce/orders/:orderId/deliver',
+    requireAuth,
+    requireExecutionEnabled,
+    createSharedOwnerRateLimiter('gsc-owner-order-delivery', 5, 15 * 60 * 1000),
+    async (req: AuthRequest, res) => {
+      if (!requireGscOwner(req, res)) return;
+      const ownerUid = req.user!.uid;
+      const ownerEmail = req.user!.email ?? 'owner@jerry.local';
+      const orderId = typeof req.params.orderId === 'string' ? req.params.orderId.trim() : '';
+      const body = req.body as { artifactId?: unknown; artifactVersion?: unknown };
+      if (!orderId || orderId.length > 80 || typeof body?.artifactId !== 'string' ||
+          body.artifactId.trim().length < 1 || body.artifactId.trim().length > 200 ||
+          body.artifactVersion !== 1) {
+        res.status(400).json({ error: 'A valid order ID, private artifact ID and supported artifact version are required.' });
+        return;
+      }
+      try {
+        const repository = new PostgresGscCommerceOrderRepository(
+          pool, ownerUid, process.env.JERRY_GSC_CUSTOMER_EMAIL_HMAC_SECRET ?? '',
+        );
+        const result = await deliverVerifiedStoredArtifact(
+          { ownerUid, orderId, artifactId: body.artifactId.trim(), artifactVersion: 1 },
+          {
+            getOwnerObject: async (uid, objectId) => {
+              const metadata = await getStorageObjectByIdForUser(uid, ownerEmail, objectId);
+              return metadata ? {
+                id: metadata.id, objectKey: metadata.objectKey,
+                contentType: metadata.contentType, byteSize: metadata.byteSize,
+              } : null;
+            },
+            downloadPrivateObject: async (objectKey) => {
+              const signed = createNeonStoragePresignedUrl({
+                method: 'GET', bucket: storageBucket, objectKey, expiresInSeconds: 120,
+              });
+              const response = await fetch(signed.url, {
+                method: 'GET', cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(20_000),
+              });
+              if (!response.ok || !response.body) throw new Error('Private artifact download was not confirmed.');
+              const reader = response.body.getReader();
+              const chunks: Uint8Array[] = [];
+              let total = 0;
+              try {
+                while (true) {
+                  const part = await reader.read();
+                  if (part.done) break;
+                  total += part.value.byteLength;
+                  if (total > 8 * 1024 * 1024) {
+                    await reader.cancel();
+                    throw new Error('Private artifact exceeds the delivery size limit.');
+                  }
+                  chunks.push(part.value);
+                }
+              } finally {
+                reader.releaseLock();
+              }
+              const bytes = new Uint8Array(total);
+              let offset = 0;
+              for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+              return bytes;
+            },
+            persistDelivery: (input) => repository.markDeliveredWithArtifact(
+              input.orderId, ownerUid, input.artifactId, input.artifactVersion, input.artifactSha256,
+            ),
+          },
+        );
+        res.status(200).json({ delivery: result });
+      } catch (error) {
+        const message = error instanceof Error ? error.message : '';
+        const notFound = /not found/i.test(message);
+        const conflict = /order delivery|in_fulfillment|transition|artifact|request is invalid/i.test(message);
+        console.error('GSC private artifact delivery failed:', error);
+        res.status(notFound ? 404 : conflict ? 409 : 503).json({
+          error: notFound ? 'Order or private artifact was not found.' :
+            conflict ? 'The order is not eligible for delivery or artifact verification failed.' :
+            'Private artifact delivery is temporarily unavailable; no delivery was confirmed.',
+        });
+      }
+    },
+  );
 
   // Customer identity claim is isolated from owner-only auth. It binds only when
   // Firebase confirms control of the exact registered email address; no invitation
