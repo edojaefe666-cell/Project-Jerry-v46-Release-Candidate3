@@ -438,6 +438,11 @@
       "filename": "0093_gsc_order_delivery_artifacts.sql",
       "sha256": "0c9674da5b8ab32988b755a6cced8b658ea6e0b0ced081f5d00c4ddc92d3644c",
       "provenance": "repository_snapshot"
+    },
+    {
+      "filename": "0094_gsc_customer_delivery_acceptances.sql",
+      "sha256": "ae8e31455c80414bbc7d910e58c63d0db419ff206401d012450fd373d6c898f3",
+      "provenance": "repository_snapshot"
     }
   ]
 }
