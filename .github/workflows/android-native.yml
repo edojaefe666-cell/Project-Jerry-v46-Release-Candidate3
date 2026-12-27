@@ -90,7 +90,18 @@ jobs:
           echo "::add-mask::$JERRY_ANDROID_STORE_PASSWORD"
           echo "::add-mask::$JERRY_ANDROID_KEY_PASSWORD"
           export JERRY_ANDROID_KEYSTORE_FILE="$RUNNER_TEMP/jerry-release.jks"
-          printf '%s' "$JERRY_ANDROID_KEYSTORE_BASE64" | base64 --decode > "$JERRY_ANDROID_KEYSTORE_FILE"
+          # Decode with Node rather than platform-specific GNU/BSD base64 flags.
+          node --input-type=module -e '
+            import fs from "node:fs";
+            const encoded = process.env.JERRY_ANDROID_KEYSTORE_BASE64?.replace(/\\s/g, "");
+            if (!encoded || encoded.length % 4 !== 0 ||
+                !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(encoded)) {
+              throw new Error("JERRY_ANDROID_KEYSTORE_BASE64 must contain valid padded base64.");
+            }
+            const bytes = Buffer.from(encoded, "base64");
+            if (bytes.length === 0) throw new Error("Decoded Android keystore is empty.");
+            fs.writeFileSync(process.env.JERRY_ANDROID_KEYSTORE_FILE, bytes, { flag: "wx", mode: 0o600 });
+          '
           test -s "$JERRY_ANDROID_KEYSTORE_FILE"
           echo "JERRY_ANDROID_KEYSTORE_FILE=$JERRY_ANDROID_KEYSTORE_FILE" >> "$GITHUB_ENV"
           node scripts/verify-android-connected-release.mjs
