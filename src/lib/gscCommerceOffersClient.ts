@@ -60,6 +60,7 @@ export interface IncomeOpportunityCommerceReviewItem {
       applicationOrContactRequired: boolean;
     };
     sourceCapture: { captureId: string; contentSha256: string; capturedAt: string; finalUrl: string };
+    applicantCountryEvidence: { countryCode: string; source: 'owner_declared'; ownerUid: string; declaredAt: string };
     verification: { sourceTrust: 'unknown'; claims: 'not_verified'; status: 'pending_owner_review' };
   };
   review: { reviewEventId: string; decision: 'confirmed_by_owner' | 'rejected_by_owner' | 'needs_more_evidence'; reviewedAt: string } | null;
