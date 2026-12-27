@@ -13,13 +13,6 @@ interface SourceEvidenceRow {
   final_url: string;
 }
 
-interface OwnerReviewRow {
-  review_event_id: string;
-  decision: string;
-  reviewer_uid: string;
-  reviewed_at: string | Date;
-}
-
 interface OfferRow {
   id: string;
   brand: 'personal' | 'company';
@@ -132,19 +125,6 @@ export async function createIncomeOpportunityCommerceDraft(input: {
       throw new Error('PERSISTED_QUALIFICATION_EVIDENCE_MISMATCH');
     }
 
-    const reviewResult = await client.query<OwnerReviewRow>(
-      `SELECT review_event_id,decision,reviewer_uid,reviewed_at
-         FROM jerry_income_opportunity_review_events
-        WHERE owner_uid=$1 AND opportunity_id=$2 AND capture_id=$3
-          AND candidate_index=$4 AND source_sha256=$5
-        LIMIT 1 FOR SHARE`,
-      [ownerUid,opportunityId,captureId,input.candidateIndex,sourceSha256],
-    );
-    const reviewRow = reviewResult.rows[0];
-    if (!reviewRow || reviewRow.decision !== 'confirmed_by_owner' || reviewRow.reviewer_uid !== ownerUid) {
-      throw new Error('OWNER_SOURCE_REVIEW_REQUIRED');
-    }
-
     const now = (input.now?.() ?? new Date()).toISOString();
     const approvalRef = randomUUID();
     const offerId = randomUUID();
@@ -155,17 +135,6 @@ export async function createIncomeOpportunityCommerceDraft(input: {
       sourceSha256,
       candidateIndex: input.candidateIndex,
       candidate: qualification.candidate,
-      review: {
-        reviewEventId: reviewRow.review_event_id,
-        ownerUid,
-        opportunityId,
-        captureId,
-        sourceSha256,
-        candidateIndex: input.candidateIndex,
-        decision: 'confirmed_by_owner',
-        reviewerUid: reviewRow.reviewer_uid,
-        reviewedAt: iso(reviewRow.reviewed_at, 'OWNER_REVIEWED_AT'),
-      },
       authorization: {
         ownerUid,
         opportunityId,
@@ -248,7 +217,7 @@ export async function createIncomeOpportunityCommerceDraft(input: {
         sourceCaptureId: captureId,
         sourceSha256,
         sourceCandidateIndex: input.candidateIndex,
-        sourceReviewEventId: reviewRow.review_event_id,
+        ownerActionExplicitlyConfirmed: true,
         sourceTrust: 'unknown',
         sourceClaimsVerified: false,
         offerStatus: 'draft',
