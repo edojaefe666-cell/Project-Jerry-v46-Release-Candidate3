@@ -1,4 +1,5 @@
 import type { PoolClient } from 'pg';
+import { executeBrainAnalysis, verifyBrainAnalysis, type BrainAnalysisResult, type BrainAnalysisVerification, type BrainAnalysisGenerator } from '../lib/brainAnalysisExecutor.ts';
 import { createPool } from './index.ts';
 import { withSharedExecutionLease } from './executionControl.ts';
 import { DURABLE_TASK_WORKER_LEASE_MS } from './durableTaskWorkerPolicy.ts';
@@ -163,7 +164,7 @@ async function updateTaskWorkspace(
 }
 
 export async function claimNextWorkspaceAuditTask(
-  workerIdInput: string, executionKind: 'workspace_audit' | 'income_opportunity_review' = 'workspace_audit',
+  workerIdInput: string, executionKind: 'workspace_audit' | 'income_opportunity_review' | 'brain_analysis' = 'workspace_audit',
 ): Promise<ClaimedWorkspaceAuditTask | null> {
   durableTaskKindRegistry.resolve(executionKind);
   const workerId = requiredText(workerIdInput,'worker identity',160);
@@ -283,9 +284,61 @@ const incomeOpportunityReviewAdapter = createIncomeOpportunityReviewAdapter(asyn
   });
 });
 
+
+interface BrainAnalysisAdapterContext {
+  item: ClaimedWorkspaceAuditTask;
+  generateBrainAnalysis?: BrainAnalysisGenerator;
+  commitEvidence?: unknown;
+}
+const brainAnalysisAdapter = {
+  kind: 'brain_analysis',
+  async readSnapshot(context: BrainAnalysisAdapterContext): Promise<Record<string, unknown>> {
+    return readWorkspaceForClaimedTask(context.item);
+  },
+  async execute(context: BrainAnalysisAdapterContext, snapshot: Record<string, unknown>): Promise<BrainAnalysisResult> {
+    const task = stringArray(snapshot.tasks).find(candidate => candidate.id === context.item.taskId);
+    if (!task || task.status !== 'running' || task.executionKind !== 'brain_analysis' ||
+        task.category !== 'operations' || task.backgroundEligible !== true ||
+        task.requiresApproval === true || Number(task.financialImpactUsd ?? 0) !== 0 ||
+        Number(task.expectedRevenueUsd ?? task.projectedRevenueUsd ?? 0) !== 0 ||
+        typeof task.title !== 'string' || !/^plan:\s+\S/i.test(task.title)) {
+      throw new Error('BRAIN_ANALYSIS_TASK_POLICY_INVALID: only zero-spend Plan: operations tasks are supported.');
+    }
+    return executeBrainAnalysis({
+      ownerUid: context.item.ownerUid,
+      taskId: context.item.taskId,
+      executionId: context.item.executionId,
+      title: task.title,
+      description: requiredText(task.description, 'objective description', 4000),
+    }, { generate: context.generateBrainAnalysis });
+  },
+  async verify(context: BrainAnalysisAdapterContext, snapshot: Record<string, unknown>, result: BrainAnalysisResult) {
+    return verifyBrainAnalysis(snapshot, result, context.item.taskId, context.item.executionId);
+  },
+  async verifyAtCommit(context: BrainAnalysisAdapterContext, result: BrainAnalysisResult, verification: BrainAnalysisVerification) {
+    const state = context.commitEvidence && typeof context.commitEvidence === 'object'
+      ? context.commitEvidence as Record<string, unknown> : null;
+    const task = state && Array.isArray(state.tasks)
+      ? state.tasks.find((candidate): candidate is Record<string, unknown> =>
+          Boolean(candidate) && typeof candidate === 'object' && !Array.isArray(candidate) &&
+          (candidate as Record<string, unknown>).id === context.item.taskId)
+      : undefined;
+    const policyStillValid = Boolean(task && task.status === 'running' &&
+      task.executionKind === 'brain_analysis' && task.category === 'operations' &&
+      task.backgroundEligible === true && task.requiresApproval !== true &&
+      Number(task.financialImpactUsd ?? 0) === 0 &&
+      Number(task.expectedRevenueUsd ?? task.projectedRevenueUsd ?? 0) === 0);
+    const independent = verifyBrainAnalysis(state, result, context.item.taskId, context.item.executionId);
+    return Boolean(policyStillValid && independent &&
+      independent.evidenceDigest === verification.evidenceDigest &&
+      JSON.stringify(independent.criteriaResults) === JSON.stringify(verification.criteriaResults));
+  },
+};
+
 const durableTaskKindRegistry = createDurableTaskKindRegistry<any>([
   workspaceAuditAdapter,
   incomeOpportunityReviewAdapter,
+  brainAnalysisAdapter,
 ]);
 
 export async function readWorkspaceForClaimedTask(item: ClaimedWorkspaceAuditTask): Promise<Record<string, unknown>> {
@@ -587,6 +640,72 @@ export async function runNextIncomeOpportunityReviewTask(workerId: string): Prom
       throw new Error('WORKER_LEASE_LOST: income review worker could not renew its lease before completion.');
     }
     await completeClaimedIncomeOpportunityReviewTask(item, context, result, verification);
+  } catch (error) {
+    await failClaimedWorkspaceAuditTask(item, error, true);
+  }
+  return true;
+}
+
+/** Commit only a fresh planning deliverable for the exact locked owner task. */
+export async function completeClaimedBrainAnalysisTask(
+  item: ClaimedWorkspaceAuditTask,
+  result: BrainAnalysisResult,
+  verification: BrainAnalysisVerification,
+): Promise<void> {
+  if (verification.status !== 'passed' || result.taskId !== item.taskId || result.executionId !== item.executionId) {
+    throw new Error('BRAIN_ANALYSIS_VERIFICATION_REQUIRED: result identity or verification is invalid.');
+  }
+  await withSharedExecutionLease(async lease => transaction(async client => {
+    if (lease.epoch !== item.stopEpoch) throw new Error('WORKER_STOP_EPOCH_STALE: STOP epoch changed before brain analysis completion.');
+    await lockDurableTaskQueueLease(client, item, lease.epoch);
+    const execution = await client.query(
+      'SELECT status FROM task_executions WHERE user_id=$1 AND execution_id=$2 FOR UPDATE',
+      [item.ownerId, item.executionId],
+    );
+    if (execution.rows[0]?.status !== 'running') throw new Error('WORKER_EXECUTION_NOT_RUNNING: brain analysis execution cannot be completed.');
+    const workspace = await client.query('SELECT state_json FROM workspaces WHERE user_id=$1 FOR UPDATE', [item.ownerId]);
+    if (workspace.rows.length !== 1) throw new Error('WORKER_WORKSPACE_MISSING: canonical owner workspace is unavailable.');
+    const adapter = durableTaskKindRegistry.resolve('brain_analysis') as typeof brainAnalysisAdapter;
+    if (!await adapter.verifyAtCommit({ item, commitEvidence: workspace.rows[0].state_json }, result, verification)) {
+      throw new Error('BRAIN_ANALYSIS_EVIDENCE_STALE_OR_FORGED: exact owner task must be independently reverified at commit.');
+    }
+    const checkpoint = `Brain analysis ${item.executionId} independently verified; plan only, no external work performed.`;
+    const output = result.deliverableOutput;
+    await updateTaskWorkspace(client, item.ownerId, item.taskId, 'completed', checkpoint, output);
+    await client.query(
+      `UPDATE task_executions SET status='completed',checkpoint=$1,result_json=$2::jsonb,
+          completed_at=now(),updated_at=now()
+        WHERE user_id=$3 AND execution_id=$4 AND status='running'`,
+      [checkpoint, JSON.stringify({ deliverableOutput: output, projectedRevenueUsd: 0, brainAnalysis: result, verification }), item.ownerId, item.executionId],
+    );
+    await client.query(
+      `INSERT INTO task_execution_events
+        (user_id,execution_id,task_id,actor_uid,event_type,from_status,to_status,details_json,created_at)
+       VALUES($1,$2,$3,$4,'completed','running','completed',$5::jsonb,now())`,
+      [item.ownerId, item.executionId, item.taskId, item.ownerUid,
+       JSON.stringify({ workerId: item.leaseOwner, verificationId: verification.verifierId, evidenceDigest: verification.evidenceDigest, outcome: 'plan_only' })],
+    );
+    await completeDurableTaskQueueItem(client, item, result, verification);
+  }));
+}
+
+/** Runs a local-only planning adapter; it never implements, contacts or pays. */
+export async function runNextBrainAnalysisTask(
+  workerId: string,
+  options: { generateBrainAnalysis?: BrainAnalysisGenerator } = {},
+): Promise<boolean> {
+  const item = await claimNextWorkspaceAuditTask(workerId, 'brain_analysis');
+  if (!item) return false;
+  try {
+    if (!await heartbeatClaimedWorkspaceAuditTask(item)) throw new Error('WORKER_LEASE_LOST: brain analysis lease was lost before reading.');
+    const context: BrainAnalysisAdapterContext = { item, generateBrainAnalysis: options.generateBrainAnalysis };
+    const adapter = durableTaskKindRegistry.resolve('brain_analysis') as typeof brainAnalysisAdapter;
+    const snapshot = await adapter.readSnapshot(context);
+    const result = await adapter.execute(context, snapshot);
+    const verification = await adapter.verify(context, snapshot, result);
+    if (!verification) throw new Error('BRAIN_ANALYSIS_VERIFICATION_FAILED: independent contract verification failed.');
+    if (!await heartbeatClaimedWorkspaceAuditTask(item)) throw new Error('WORKER_LEASE_LOST: brain analysis lease was lost before commit.');
+    await completeClaimedBrainAnalysisTask(item, result, verification);
   } catch (error) {
     await failClaimedWorkspaceAuditTask(item, error, true);
   }

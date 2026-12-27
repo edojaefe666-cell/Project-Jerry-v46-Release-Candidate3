@@ -464,9 +464,11 @@ export async function startTaskExecution(
         typeof task.incomeOpportunityId === 'string' &&
         task.incomeOpportunityId.trim().length > 0 &&
         task.incomeOpportunityId.trim().length <= 200 &&
-        !/[\u0000-\u001f\u007f]/.test(task.incomeOpportunityId));
+        !/[\\u0000-\\u001f\\u007f]/.test(task.incomeOpportunityId)) ||
+      (task.executionKind === 'brain_analysis' &&
+        typeof task.title === 'string' && /^plan:\\s+\\S/i.test(task.title.trim()));
     if (!zeroSpendOperationsTask || !supportedExecutor) {
-      throw new Error('AUTONOMOUS_EXECUTOR_UNAVAILABLE: only explicitly typed, zero-spend operations tasks with a trusted read-only executor may enter the current worker.');
+      throw new Error('AUTONOMOUS_EXECUTOR_UNAVAILABLE: only explicitly typed, zero-spend operations tasks with a trusted worker adapter may enter the current worker.');
     }
 
     const executionId = `exec-${crypto.randomUUID()}`;

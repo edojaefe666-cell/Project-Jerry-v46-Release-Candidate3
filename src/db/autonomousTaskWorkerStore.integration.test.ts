@@ -15,6 +15,7 @@ import {
   readWorkspaceForClaimedTask,
   runNextWorkspaceAuditTask,
   runNextIncomeOpportunityReviewTask,
+  runNextBrainAnalysisTask,
   readOwnerGscCommercialPipelineSnapshot,
   verifyWorkspaceAudit,
 } from './autonomousTaskWorkerStore.ts';
@@ -374,6 +375,51 @@ test('income opportunity review worker claims only zero-spend tasks and complete
     assert.equal(task?.projectedRevenueUsd, 0);
     assert.equal(JSON.parse(String(task?.deliverableOutput)).status, 'pending_owner_review');
     assert.equal(JSON.parse(String(task?.deliverableOutput)).opportunityId, opportunity.opportunityId);
+  } finally {
+    await pool.end();
+  }
+});
+
+test('brain analysis worker completes only a zero-spend Plan: task with independent commit verification', {
+  skip: !enabled ? 'Set JERRY_TASK_EXECUTION_TEST_DATABASE=1 for disposable PostgreSQL only.' : false,
+}, async () => {
+  assert.notEqual(process.env.NODE_ENV, 'production');
+  assert.ok(process.env.SQL_HOST && process.env.SQL_USER && /test|tenant/i.test(databaseName),
+    'A disposable PostgreSQL database is required.');
+  const pool = createPool();
+  const suffix = randomUUID();
+  const ownerUid = `brain-analysis-owner-${suffix}`;
+  const email = `${suffix}@brain-analysis.invalid`;
+  const taskId = `brain-analysis-task-${suffix}`;
+  const title = 'Plan: Prepare a safe execution plan';
+  const description = 'Create a structured plan for the next owner-authorized engineering milestone.';
+  const output = `## Objective\n${title}\n\n## Recommended plan\nBreak the objective into small, reversible steps. Confirm required access and dependencies before work begins.\n\n## Dependencies and risks\nIdentify missing inputs, authorization gates, operational risks and rollback requirements before any action.\n\n## Acceptance criteria\nDefine observable outcomes, measurable checks and explicit evidence required for each criterion.\n\n## Verification plan\nRun independent checks, preserve their outputs, compare results with the acceptance criteria and report unresolved failures honestly.`;
+  try {
+    await pool.query('INSERT INTO users(uid,email) VALUES($1,$2)', [ownerUid, email]);
+    await pool.query(
+      'INSERT INTO workspaces(user_id,state_json) SELECT id,$2::jsonb FROM users WHERE uid=$1',
+      [ownerUid, JSON.stringify({ goals: [], approvals: [], tasks: [{
+        id: taskId, goalId: 'brain-analysis-goal', title, description, category: 'operations',
+        executionKind: 'brain_analysis', status: 'queued', idempotencyKey: `brain-analysis-${suffix}`,
+        attempts: 0, lastCheckpoint: 'created', requiresApproval: false, financialImpactUsd: 0,
+        expectedRevenueUsd: 0, backgroundEligible: true, updatedAt: new Date().toISOString(),
+      }] })],
+    );
+    const started = await startTaskExecution(ownerUid, email, taskId, `brain-analysis-key-${suffix}`);
+    assert.equal(started.status, 'running');
+    assert.equal(await runNextBrainAnalysisTask(`brain-analysis-worker-${suffix}`, {
+      generateBrainAnalysis: async () => ({ text: output, provider: 'local', model: 'integration-test' }),
+    }), true);
+    const status = await getOwnerTaskExecutionStatus(ownerUid, started.executionId);
+    assert.equal(status?.queue_status, 'completed');
+    assert.equal(status?.execution_status, 'completed');
+    const workspace = await pool.query(
+      'SELECT state_json FROM workspaces WHERE user_id=(SELECT id FROM users WHERE uid=$1)', [ownerUid],
+    );
+    const task = (workspace.rows[0]?.state_json as { tasks: Array<Record<string, unknown>> }).tasks.find(x => x.id === taskId);
+    assert.equal(task?.status, 'completed');
+    assert.equal(task?.projectedRevenueUsd, 0);
+    assert.equal(task?.deliverableOutput, output);
   } finally {
     await pool.end();
   }
