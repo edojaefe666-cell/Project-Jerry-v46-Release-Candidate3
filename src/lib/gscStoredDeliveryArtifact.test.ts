@@ -67,3 +67,14 @@ test('does not persist delivery when stored bytes fail verification', async () =
   ));
   assert.equal(persisted, false);
 });
+
+test('rejects unsupported artifact versions before resolving or downloading storage', async () => {
+  let resolved = false;
+  const deps = dependencies({
+    getOwnerObject: async () => { resolved = true; return null; },
+  });
+  await assert.rejects(deliverVerifiedStoredArtifact(
+    { ownerUid: 'owner-1', orderId: 'order-1', artifactId: 'file-1', artifactVersion: 2 }, deps,
+  ), /request is invalid/);
+  assert.equal(resolved, false);
+});
