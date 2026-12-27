@@ -591,8 +591,8 @@ async function startServer() {
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
-      const current = await client.query<{ status: string }>(
-        'SELECT status FROM jerry_gsc_commerce_offers WHERE owner_uid=$1 AND offer_id=$2 FOR UPDATE',
+      const current = await client.query<{ status: string; termsText: string | null }>(
+        'SELECT status,terms_text AS "termsText" FROM jerry_gsc_commerce_offers WHERE owner_uid=$1 AND offer_id=$2 FOR UPDATE',
         [req.user!.uid, offerId],
       );
       if (!current.rows[0]) {
@@ -601,6 +601,11 @@ async function startServer() {
         return;
       }
       const prior = current.rows[0].status;
+      if (action === 'approve' && (typeof current.rows[0].termsText !== 'string' || current.rows[0].termsText.trim().length < 20)) {
+        await client.query('ROLLBACK');
+        res.status(409).json({ error: 'Complete buyer-facing terms are required before an offer can be approved.' });
+        return;
+      }
       let next: string;
       let event: string;
       let approvalRef: string | null = null;
