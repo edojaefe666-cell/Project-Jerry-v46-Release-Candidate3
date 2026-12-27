@@ -393,7 +393,7 @@ test('brain analysis worker completes only a zero-spend Plan: task with independ
   const taskId = `brain-analysis-task-${suffix}`;
   const title = 'Plan: Prepare a safe execution plan';
   const description = 'Create a structured plan for the next owner-authorized engineering milestone.';
-  const output = `## Objective\\n${title}\\n\\n## Recommended plan\\nBreak the objective into small, reversible steps. Confirm required access and dependencies before work begins.\\n\\n## Dependencies and risks\\nIdentify missing inputs, authorization gates, operational risks and rollback requirements before any action.\\n\\n## Acceptance criteria\\nDefine observable outcomes, measurable checks and explicit evidence required for each criterion.\\n\\n## Verification plan\\nRun independent checks, preserve their outputs, compare results with the acceptance criteria and report unresolved failures honestly.`;
+  const output = `## Objective\n${title}\n\n## Recommended plan\nBreak the objective into small, reversible steps. Confirm required access and dependencies before work begins.\n\n## Dependencies and risks\nIdentify missing inputs, authorization gates, operational risks and rollback requirements before any action.\n\n## Acceptance criteria\nDefine observable outcomes, measurable checks and explicit evidence required for each criterion.\n\n## Verification plan\nRun independent checks, preserve their outputs, compare results with the acceptance criteria and report unresolved failures honestly.`;
   try {
     await pool.query('INSERT INTO users(uid,email) VALUES($1,$2)', [ownerUid, email]);
     await pool.query(
