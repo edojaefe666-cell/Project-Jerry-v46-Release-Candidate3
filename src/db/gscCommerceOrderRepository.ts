@@ -487,6 +487,36 @@ export class PostgresGscCommerceOrderRepository {
     return result.rows;
   }
 
+  /** Customer reads are scoped to the owner and customer resolved from the authenticated identity binding. */
+  async listCustomerOrders(customerIdInput: string, limit = 100): Promise<GscOrderRecord[]> {
+    const customerId = boundedText(customerIdInput, 1, 80, 'Bound customer ID');
+    if (!Number.isInteger(limit) || limit < 1 || limit > 200) throw new Error('Limit must be between 1 and 200.');
+    const result = await this.pool.query<GscOrderRecord>(
+      `SELECT order_id AS id, status, amount_minor_units::text AS "amountMinorUnits",
+              currency, terms_version AS "termsVersion", created_at AS "createdAt"
+         FROM jerry_gsc_commerce_orders
+        WHERE owner_uid=$1 AND customer_id=$2
+        ORDER BY created_at DESC, order_id LIMIT $3`,
+      [this.ownerUid, customerId, limit]
+    );
+    return result.rows;
+  }
+
+  /** Returns null for orders outside this authenticated customer's owner-scoped account. */
+  async getCustomerOrder(customerIdInput: string, orderIdInput: string): Promise<GscOrderRecord | null> {
+    const customerId = boundedText(customerIdInput, 1, 80, 'Bound customer ID');
+    const orderId = boundedText(orderIdInput, 1, 80, 'Order ID');
+    const result = await this.pool.query<GscOrderRecord>(
+      `SELECT order_id AS id, status, amount_minor_units::text AS "amountMinorUnits",
+              currency, terms_version AS "termsVersion", created_at AS "createdAt"
+         FROM jerry_gsc_commerce_orders
+        WHERE owner_uid=$1 AND customer_id=$2 AND order_id=$3
+        LIMIT 1`,
+      [this.ownerUid, customerId, orderId]
+    );
+    return result.rows[0] ?? null;
+  }
+
   async listOrders(limit = 100): Promise<GscOrderRecord[]> {
     if (!Number.isInteger(limit) || limit < 1 || limit > 200) throw new Error('Limit must be between 1 and 200.');
     const result = await this.pool.query<GscOrderRecord>(
