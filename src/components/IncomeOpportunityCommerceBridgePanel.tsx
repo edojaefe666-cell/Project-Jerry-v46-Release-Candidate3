@@ -39,20 +39,17 @@ export function IncomeOpportunityCommerceBridgePanel() {
     try {
       const result = await listIncomeCommerceOpportunities();
       setOpportunities(result.opportunities);
-      setSelectedId(current => {
-        if (current && !result.opportunities.some(item => item.opportunity_id === current)) {
-          setItems([]);
-          setSelectedIndex(null);
-          return '';
-        }
-        return current;
-      });
+      if (selectedId && !result.opportunities.some(item => item.opportunity_id === selectedId)) {
+        setSelectedId('');
+        setItems([]);
+        setSelectedIndex(null);
+      }
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Unable to load income opportunities.');
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [selectedId]);
 
   const refreshCandidates = useCallback(async (opportunityId: string) => {
     if (!opportunityId) {
