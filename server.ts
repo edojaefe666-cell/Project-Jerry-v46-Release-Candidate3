@@ -496,6 +496,75 @@ async function startServer() {
     },
   );
 
+  // Read-only customer order access. The customer ID is derived exclusively
+  // from the verified Firebase UID and immutable owner-scoped identity binding.
+  app.get(
+    '/api/gsc/customer/orders',
+    requireCustomerAuth,
+    createSharedOwnerRateLimiter('gsc-customer-orders-read', 60, 15 * 60 * 1000),
+    async (req: AuthRequest, res) => {
+      const ownerUid = process.env.JERRY_OWNER_UID?.trim();
+      const emailHmacSecret = process.env.JERRY_GSC_CUSTOMER_EMAIL_HMAC_SECRET ?? '';
+      const firebaseUid = req.user?.uid;
+      if (!ownerUid || Buffer.byteLength(emailHmacSecret, 'utf8') < 32 || !firebaseUid) {
+        res.status(503).json({ error: 'Customer order access is not configured.' });
+        return;
+      }
+      try {
+        const identityStore = new PostgresGscCustomerIdentityBindingStore(pool, ownerUid, emailHmacSecret);
+        const customerId = await identityStore.resolveCustomerId(firebaseUid);
+        if (!customerId) {
+          res.status(404).json({ error: 'No linked customer account was found.' });
+          return;
+        }
+        const repository = new PostgresGscCommerceOrderRepository(pool, ownerUid, emailHmacSecret);
+        const orders = await repository.listCustomerOrders(customerId);
+        res.status(200).json({ orders });
+      } catch (error) {
+        console.error('GSC customer order list failed:', error);
+        res.status(503).json({ error: 'Customer orders are temporarily unavailable.' });
+      }
+    },
+  );
+
+  app.get(
+    '/api/gsc/customer/orders/:orderId',
+    requireCustomerAuth,
+    createSharedOwnerRateLimiter('gsc-customer-order-read', 60, 15 * 60 * 1000),
+    async (req: AuthRequest, res) => {
+      const ownerUid = process.env.JERRY_OWNER_UID?.trim();
+      const emailHmacSecret = process.env.JERRY_GSC_CUSTOMER_EMAIL_HMAC_SECRET ?? '';
+      const firebaseUid = req.user?.uid;
+      const orderId = typeof req.params.orderId === 'string' ? req.params.orderId.trim() : '';
+      if (!ownerUid || Buffer.byteLength(emailHmacSecret, 'utf8') < 32 || !firebaseUid) {
+        res.status(503).json({ error: 'Customer order access is not configured.' });
+        return;
+      }
+      if (!orderId || orderId.length > 80) {
+        res.status(400).json({ error: 'A valid order ID is required.' });
+        return;
+      }
+      try {
+        const identityStore = new PostgresGscCustomerIdentityBindingStore(pool, ownerUid, emailHmacSecret);
+        const customerId = await identityStore.resolveCustomerId(firebaseUid);
+        if (!customerId) {
+          res.status(404).json({ error: 'Order was not found.' });
+          return;
+        }
+        const repository = new PostgresGscCommerceOrderRepository(pool, ownerUid, emailHmacSecret);
+        const order = await repository.getCustomerOrder(customerId, orderId);
+        if (!order) {
+          res.status(404).json({ error: 'Order was not found.' });
+          return;
+        }
+        res.status(200).json({ order });
+      } catch (error) {
+        console.error('GSC customer order read failed:', error);
+        res.status(503).json({ error: 'Customer order is temporarily unavailable.' });
+      }
+    },
+  );
+
   app.get('/api/gsc/income-opportunities', requireAuth, async (req: AuthRequest, res) => {
     if (!requireGscOwner(req, res)) return;
     try {
