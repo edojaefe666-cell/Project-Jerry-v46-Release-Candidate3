@@ -162,3 +162,14 @@ test('delivery artifact rejects invalid digest, version and non-owner actor befo
   await assert.rejects(() => repo.markDeliveredWithArtifact('order-1', 'other-owner', 'artifact-1', 1, 'a'.repeat(64)), /Only the authenticated configured owner/);
   assert.equal(pool.calls.length, 0);
 });
+
+
+test('customer acceptance remains fail-closed until customer-scoped transactional evidence is implemented', async () => {
+  const pool = new FakePool();
+  const repo = new PostgresGscCommerceOrderRepository(pool, 'owner-1', 'test-customer-email-hmac-secret-key');
+  await assert.rejects(
+    () => repo.acceptDelivery('order-1', 'customer-firebase-uid', 'owner-supplied-reference'),
+    /Customer-authenticated delivery acceptance is not available/
+  );
+  assert.equal(pool.calls.length, 0, 'the disabled acceptance path must not mutate or query order state');
+});
