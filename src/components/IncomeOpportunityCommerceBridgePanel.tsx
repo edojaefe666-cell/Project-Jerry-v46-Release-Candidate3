@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
   createIncomeOpportunityCommerceOfferDraft,
   listIncomeCommerceOpportunities,
@@ -35,7 +35,7 @@ export function IncomeOpportunityCommerceBridgePanel() {
     [items, selectedIndex],
   );
 
-  const refreshOpportunities = async () => {
+  const refreshOpportunities = useCallback(async () => {
     setLoading(true);
     setError('');
     try {
@@ -51,9 +51,9 @@ export function IncomeOpportunityCommerceBridgePanel() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [selectedId]);
 
-  const refreshCandidates = async (opportunityId: string) => {
+  const refreshCandidates = useCallback(async (opportunityId: string) => {
     if (!opportunityId) {
       setItems([]);
       setSelectedIndex(null);
@@ -72,9 +72,9 @@ export function IncomeOpportunityCommerceBridgePanel() {
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
-  useEffect(() => { void refreshOpportunities(); }, []);
+  useEffect(() => { void refreshOpportunities(); }, [refreshOpportunities]);
 
   useEffect(() => {
     if (selectedId) void refreshCandidates(selectedId);
@@ -82,16 +82,16 @@ export function IncomeOpportunityCommerceBridgePanel() {
       setItems([]);
       setSelectedIndex(null);
     }
-  }, [selectedId]);
+  }, [selectedId, refreshCandidates]);
 
   useEffect(() => {
     if (!selected) return;
     setOfferTitle(selected.qualification.candidate.title.slice(0, 200));
-    setEligibleCountries(selected.qualification.applicantCountryEvidence?.countryCode ?? 'NG');
+    setEligibleCountries(selected.qualification.applicantCountryEvidence.countryCode);
     setTermsText('');
     if (selected.qualification.candidate.channel === 'productized_service') setSalesModel('direct_digital');
     setConfirmDraftCreation(false);
-  }, [selectedIndex, selected?.qualification.sourceCapture.captureId]);
+  }, [selectedIndex, selected?.qualification.sourceCapture.captureId, selected?.qualification.applicantCountryEvidence.countryCode, selected?.qualification.candidate.title, selected?.qualification.candidate.channel]);
 
   const recordReview = async (decision: Decision) => {
     if (!selected || !selectedId) return;
@@ -236,7 +236,11 @@ export function IncomeOpportunityCommerceBridgePanel() {
                 )}
               </div>
 
-              {selected.review?.decision === 'confirmed_by_owner' && (
+              {selected.review?.decision === 'confirmed_by_owner' && !['productized_service','digital_product_and_licensing'].includes(selected.qualification.candidate.channel) && (
+                <p className="rounded-md border border-slate-200 p-3 text-xs text-slate-600">This income channel is not supported by the current commerce offer catalog. No draft can be created from it.</p>
+              )}
+
+              {selected.review?.decision === 'confirmed_by_owner' && ['productized_service','digital_product_and_licensing'].includes(selected.qualification.candidate.channel) && (
                 <form onSubmit={createDraft} className="rounded-lg border border-slate-200 p-3 space-y-3">
                   <h3 className="text-sm font-semibold text-slate-900">Create an internal commerce offer draft</h3>
                   <p className="text-[11px] text-slate-500">This action does not approve the offer, contact a buyer, start checkout, or request payment.</p>
