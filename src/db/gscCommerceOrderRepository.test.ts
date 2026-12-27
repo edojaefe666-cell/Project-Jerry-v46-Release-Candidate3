@@ -164,6 +164,36 @@ test('delivery artifact rejects invalid digest, version and non-owner actor befo
 });
 
 
+test('customer order list is scoped by authenticated owner and bound customer', async () => {
+  const pool = new FakePool();
+  const repo = new PostgresGscCommerceOrderRepository(pool, 'owner-1', 'test-customer-email-hmac-secret-key');
+  const orders = await repo.listCustomerOrders('customer-1', 25);
+  assert.deepEqual(orders, []);
+  const read = pool.calls.find(x => x.sql.includes('FROM jerry_gsc_commerce_orders') && x.sql.includes('customer_id=$2'));
+  assert.ok(read);
+  assert.deepEqual(read.values, ['owner-1', 'customer-1', 25]);
+  assert.ok(read.sql.includes('owner_uid=$1 AND customer_id=$2'));
+});
+
+test('customer order detail cannot read another customer order or another owner account', async () => {
+  const pool = new FakePool();
+  const repo = new PostgresGscCommerceOrderRepository(pool, 'owner-1', 'test-customer-email-hmac-secret-key');
+  assert.equal(await repo.getCustomerOrder('customer-1', 'order-foreign'), null);
+  const read = pool.calls.find(x => x.sql.includes('order_id=$3'));
+  assert.ok(read);
+  assert.deepEqual(read.values, ['owner-1', 'customer-1', 'order-foreign']);
+  assert.ok(read.sql.includes('owner_uid=$1 AND customer_id=$2 AND order_id=$3'));
+});
+
+test('customer order reads reject invalid customer IDs and limits before database access', async () => {
+  const pool = new FakePool();
+  const repo = new PostgresGscCommerceOrderRepository(pool, 'owner-1', 'test-customer-email-hmac-secret-key');
+  await assert.rejects(() => repo.listCustomerOrders(' ', 25), /Bound customer ID is invalid/);
+  await assert.rejects(() => repo.listCustomerOrders('customer-1', 201), /Limit must be between/);
+  await assert.rejects(() => repo.getCustomerOrder('customer-1', ' '), /Order ID is invalid/);
+  assert.equal(pool.calls.length, 0);
+});
+
 test('customer acceptance remains fail-closed until customer-scoped transactional evidence is implemented', async () => {
   const pool = new FakePool();
   const repo = new PostgresGscCommerceOrderRepository(pool, 'owner-1', 'test-customer-email-hmac-secret-key');
