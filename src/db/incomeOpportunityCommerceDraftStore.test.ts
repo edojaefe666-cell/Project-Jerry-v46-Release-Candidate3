@@ -8,7 +8,6 @@ const opportunityId = 'opportunity-1';
 const captureId = 'capture-1';
 const sourceSha256 = 'a'.repeat(64);
 const capturedAt = '2026-12-27T11:00:00.000Z';
-const reviewedAt = '2026-12-27T11:30:00.000Z';
 const qualification = {
   schemaVersion: 1,
   candidate: {
@@ -32,10 +31,6 @@ const sourceRow = {
   capture_id: captureId, content_sha256: sourceSha256, captured_at: capturedAt,
   final_url: 'https://example.com/services',
 };
-const reviewRow = {
-  review_event_id: 'review-1', decision: 'confirmed_by_owner',
-  reviewer_uid: ownerUid, reviewed_at: reviewedAt,
-};
 const offerRow = {
   id: 'offer-1', brand: 'personal', offerType: 'productized_service',
   salesModel: 'direct_digital', title: 'Website care package', status: 'draft',
@@ -47,7 +42,6 @@ const offerRow = {
 
 class FakePool {
   sourceRows: unknown[] = [sourceRow];
-  reviewRows: unknown[] = [reviewRow];
   priorRows: unknown[] = [];
   insertedRows: unknown[] = [offerRow];
   statements: string[] = [];
@@ -56,7 +50,6 @@ class FakePool {
       query: async <Row = Record<string, unknown>>(sql: string, _values: unknown[] = []): Promise<{ rows: Row[] }> => {
         this.statements.push(sql);
         if (sql.includes('FROM jerry_income_opportunities o')) return { rows: this.sourceRows as Row[] };
-        if (sql.includes('FROM jerry_income_opportunity_review_events')) return { rows: this.reviewRows as Row[] };
         if (sql.includes('FROM jerry_gsc_commerce_offers')) return { rows: this.priorRows as Row[] };
         if (sql.includes('INSERT INTO jerry_gsc_commerce_offers')) return { rows: this.insertedRows as Row[] };
         return { rows: [] };
@@ -88,7 +81,7 @@ function request(pool: FakePool) {
   });
 }
 
-test('persists one owner-reviewed source-bound draft in the existing GSC offer catalog', async () => {
+test('persists one explicitly owner-authorized source-bound draft in the existing GSC offer catalog', async () => {
   const pool = new FakePool();
   const result = await request(pool);
   assert.equal(result.created, true);
@@ -98,28 +91,14 @@ test('persists one owner-reviewed source-bound draft in the existing GSC offer c
   assert.equal(result.sourceClaimsVerified, false);
   assert.ok(pool.statements.some(sql => sql.includes('INSERT INTO jerry_gsc_commerce_offers')));
   assert.ok(pool.statements.some(sql => sql.includes('INSERT INTO jerry_gsc_commerce_offer_events')));
+  assert.equal(pool.statements.some(sql => sql.includes('jerry_income_opportunity_review_events')), false);
   assert.ok(pool.statements.includes('COMMIT'));
-});
-
-test('rejects missing owner review without inserting a commerce offer', async () => {
-  const pool = new FakePool();
-  pool.reviewRows = [];
-  await assert.rejects(request(pool), /OWNER_SOURCE_REVIEW_REQUIRED/);
-  assert.equal(pool.statements.some(sql => sql.includes('INSERT INTO jerry_gsc_commerce_offers')), false);
-  assert.ok(pool.statements.includes('ROLLBACK'));
 });
 
 test('rejects stale or detached source captures', async () => {
   const pool = new FakePool();
   pool.sourceRows = [];
   await assert.rejects(request(pool), /CURRENT_OWNER_SOURCE_CANDIDATE_NOT_FOUND/);
-  assert.equal(pool.statements.some(sql => sql.includes('INSERT INTO jerry_gsc_commerce_offers')), false);
-});
-
-test('rejects a review made by a different UID', async () => {
-  const pool = new FakePool();
-  pool.reviewRows = [{ ...reviewRow, reviewer_uid: 'other-owner' }];
-  await assert.rejects(request(pool), /OWNER_SOURCE_REVIEW_REQUIRED/);
   assert.equal(pool.statements.some(sql => sql.includes('INSERT INTO jerry_gsc_commerce_offers')), false);
 });
 
