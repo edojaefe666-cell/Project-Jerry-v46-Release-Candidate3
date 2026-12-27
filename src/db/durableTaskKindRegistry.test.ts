@@ -20,6 +20,17 @@ test('durable task-kind registry resolves only explicitly registered server adap
   assert.throws(() => registry.resolve('arbitrary_client_kind'), /TASK_KIND_UNSUPPORTED/);
 });
 
+
+test('income opportunity review is an explicitly supported durable task kind', () => {
+  const workspace = adapter('workspace_audit');
+  const incomeReview = adapter('income_opportunity_review');
+  const registry = createDurableTaskKindRegistry([workspace, incomeReview]);
+  assert.deepEqual(registry.kinds(), ['income_opportunity_review', 'workspace_audit']);
+  assert.equal(registry.resolve('workspace_audit').kind, 'workspace_audit');
+  assert.equal(registry.resolve('income_opportunity_review').kind, 'income_opportunity_review');
+  assert.throws(() => registry.resolve('income_opportunity_apply'), /TASK_KIND_UNSUPPORTED/);
+});
+
 test('registered adapters are immutable snapshots of trusted methods', async () => {
   const original = adapter('workspace_audit');
   const registry = createDurableTaskKindRegistry([original]);
