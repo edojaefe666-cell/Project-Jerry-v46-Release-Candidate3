@@ -331,6 +331,76 @@ export class PostgresGscCommerceOrderRepository {
     return this.transitionWithEvidence(orderIdInput, actorUid, 'delivered', { deliveryReference }, 'delivered');
   }
 
+  /**
+   * Persist a customer-bound immutable artifact record and the delivered state
+   * in one transaction. This does not enable customer acceptance.
+   */
+  async markDeliveredWithArtifact(
+    orderIdInput: string,
+    actorUidInput: string,
+    artifactIdInput: string,
+    artifactVersionInput: number,
+    artifactSha256Input: string
+  ): Promise<{ id: string; status: 'delivered'; deliveryId: string; deliveredAt: string }> {
+    const orderId = boundedText(orderIdInput, 1, 80, 'Order ID');
+    const actorUid = validateOwner(actorUidInput);
+    const artifactId = boundedText(artifactIdInput, 1, 200, 'Artifact ID');
+    if (!Number.isSafeInteger(artifactVersionInput) || artifactVersionInput < 1) {
+      throw new Error('Artifact version is invalid.');
+    }
+    const artifactSha256 = typeof artifactSha256Input === 'string' ? artifactSha256Input.trim().toLowerCase() : '';
+    if (!/^[a-f0-9]{64}$/.test(artifactSha256)) throw new Error('Artifact SHA-256 digest is invalid.');
+
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      const current = await client.query<{ status: GscOrderStatus; customer_id: string }>(
+        `SELECT status, customer_id FROM jerry_gsc_commerce_orders
+          WHERE owner_uid=$1 AND order_id=$2 FOR UPDATE`,
+        [this.ownerUid, orderId]
+      );
+      const row = current.rows[0];
+      if (!row) throw new Error('Order was not found in this owner account.');
+      validateGscOrderTransition(row.status, 'delivered', {
+        ownerUid: this.ownerUid, actorUid, deliveryReference: artifactId
+      });
+
+      const deliveryId = randomUUID();
+      const deliveryEventId = randomUUID();
+      const updated = await client.query<{ id: string; status: 'delivered' }>(
+        `UPDATE jerry_gsc_commerce_orders SET status='delivered',updated_at=now()
+          WHERE owner_uid=$1 AND order_id=$2 AND status='in_fulfillment'
+          RETURNING order_id AS id,status`,
+        [this.ownerUid, orderId]
+      );
+      if (!updated.rows[0]) throw new Error('Order delivery state could not be persisted.');
+      await client.query(
+        `INSERT INTO jerry_gsc_commerce_order_events
+          (event_id,owner_uid,order_id,event_type,actor_uid,details)
+         VALUES ($1,$2,$3,'delivered',$4,$5::jsonb)`,
+        [deliveryEventId, this.ownerUid, orderId, actorUid,
+          JSON.stringify({ deliveryId, artifactId, artifactVersion: artifactVersionInput, artifactSha256 })]
+      );
+      const artifact = await client.query<{ deliveredAt: string }>(
+        `INSERT INTO jerry_gsc_order_delivery_artifacts
+          (delivery_id,owner_uid,order_id,customer_id,artifact_id,artifact_version,
+           artifact_sha256,delivery_event_id,delivered_by_uid)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
+         RETURNING delivered_at AS "deliveredAt"`,
+        [deliveryId, this.ownerUid, orderId, row.customer_id, artifactId,
+          artifactVersionInput, artifactSha256, deliveryEventId, actorUid]
+      );
+      if (!artifact.rows[0]) throw new Error('Immutable delivery artifact evidence could not be persisted.');
+      await client.query('COMMIT');
+      return { id: updated.rows[0].id, status: 'delivered', deliveryId, deliveredAt: artifact.rows[0].deliveredAt };
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
   async acceptDelivery(_orderIdInput: string, _actorUid: string, _acceptanceReferenceInput: string): Promise<{ id: string; status: 'accepted' }> {
     // Fail closed: a reference supplied by the owner is not proof of customer acceptance.
     // Re-enable only with a verified customer identity, authenticated action and immutable artifact binding.
