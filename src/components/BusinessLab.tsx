@@ -2381,6 +2381,20 @@ export function BusinessLab({
                     <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-700">{offer.status.replaceAll('_', ' ')}</span>
                   </div>
                   <p className="text-sm font-mono text-slate-800">{offer.currency} {(Number(offer.amountMinorUnits) / 100).toFixed(2)}</p>
+                  {offer.sourceOpportunityId && (
+                    <div className="rounded-md bg-slate-50 p-3 space-y-1">
+                      <p className="text-[11px] font-semibold text-slate-700">Income opportunity provenance</p>
+                      <p className="break-all text-[10px] text-slate-600">Opportunity {offer.sourceOpportunityId} · capture {offer.sourceCaptureId} · candidate #{(offer.sourceCandidateIndex ?? 0) + 1}</p>
+                      {offer.sourceSha256 && <p className="break-all text-[10px] text-slate-500">Source SHA-256 {offer.sourceSha256}</p>}
+                      <p className="text-[10px] text-amber-700">Source trust unknown; source claims remain unverified.</p>
+                    </div>
+                  )}
+                  {offer.termsText && (
+                    <details className="rounded-md border border-slate-200 p-3">
+                      <summary className="cursor-pointer text-xs font-medium text-slate-700">Buyer-facing terms · {offer.termsVersion}</summary>
+                      <p className="mt-2 whitespace-pre-wrap text-xs text-slate-600">{offer.termsText}</p>
+                    </details>
+                  )}
                   <div className="flex flex-wrap gap-2">
                     {(offer.status === 'draft' || offer.status === 'pending_owner_approval') && (
                       <button type="button" disabled={commerceSaving} onClick={() => void handleOfferDecision(offer, 'approve')} className="px-3 py-1.5 text-xs border border-slate-300 rounded-md disabled:opacity-50">Approve</button>
