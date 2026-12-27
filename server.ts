@@ -467,7 +467,7 @@ async function startServer() {
     try {
       const result = await pool.query(
         `SELECT q.candidate_index,q.candidate_json,q.source_sha256,
-                c.capture_id,c.content_sha256,c.captured_at,c.final_url,
+                c.capture_id,c.content_sha256,c.captured_at,c.final_url
            FROM jerry_income_opportunity_qualification_candidates q
            JOIN jerry_income_opportunity_source_captures c
              ON c.owner_uid=q.owner_uid AND c.capture_id=q.capture_id
