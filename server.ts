@@ -8,6 +8,7 @@ import { createFlutterwaveHostedCheckout } from './src/lib/flutterwaveHostedChec
 import { isFlutterwaveModeEnabled, flutterwaveModeLabel } from './src/lib/flutterwaveModePolicy.ts';
 import { resolveGscCheckoutOffer } from './src/lib/gscCommerceOfferPolicy.ts';
 import { PostgresGscCommerceOrderRepository } from './src/db/gscCommerceOrderRepository.ts';
+import { createIncomeOpportunityCommerceDraft } from './src/db/incomeOpportunityCommerceDraftStore.ts';
 import { fetchFlutterwaveVerifiedTransaction, validateFlutterwaveVerifiedTransaction, verifyFlutterwaveWebhookSecretHash, type FlutterwaveVerifiedTransaction } from './src/lib/flutterwaveWebhookSecurity.ts';
 import { createOrGetFlutterwavePaymentOrder, claimFlutterwaveCheckoutInitialization, attachFlutterwaveCheckout, markFlutterwaveCheckoutNeedsReview } from './src/db/flutterwavePaymentOrderStore.ts';
 import { reconcileFlutterwaveSettlementForOrder } from './src/db/flutterwaveSettlementStore.ts';
@@ -444,6 +445,65 @@ async function startServer() {
     return true;
   };
 
+  app.post('/api/gsc/income-opportunities/:opportunityId/commerce-offer-draft', requireAuth, requireExecutionEnabled, async (req: AuthRequest, res) => {
+    if (!requireGscOwner(req, res)) return;
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    if (
+      typeof req.params.opportunityId !== 'string' || !req.params.opportunityId.trim() ||
+      typeof body.captureId !== 'string' || typeof body.sourceSha256 !== 'string' ||
+      typeof body.candidateIndex !== 'number' || !Number.isInteger(body.candidateIndex) ||
+      body.action !== 'create_commerce_offer_draft' || body.confirmDraftCreation !== true ||
+      typeof body.offerTitle !== 'string' || typeof body.amountMinorUnits !== 'string' ||
+      (body.currency !== 'USD' && body.currency !== 'NGN') ||
+      !Array.isArray(body.eligibleCountries) ||
+      typeof body.termsVersion !== 'string' || typeof body.termsText !== 'string' ||
+      (body.brand !== 'personal' && body.brand !== 'company') ||
+      !['direct_digital','affiliate','reseller','dropshipping'].includes(String(body.salesModel))
+    ) {
+      res.status(400).json({ error: 'An explicit owner-approved draft action and complete offer details are required.' });
+      return;
+    }
+    try {
+      const result = await createIncomeOpportunityCommerceDraft({
+        pool,
+        authenticatedOwnerUid: req.user!.uid,
+        opportunityId: req.params.opportunityId,
+        captureId: body.captureId,
+        sourceSha256: body.sourceSha256,
+        candidateIndex: body.candidateIndex,
+        action: 'create_commerce_offer_draft',
+        confirmDraftCreation: true,
+        offerTitle: body.offerTitle,
+        amountMinorUnits: body.amountMinorUnits,
+        currency: body.currency,
+        eligibleCountries: body.eligibleCountries as string[],
+        termsVersion: body.termsVersion,
+        termsText: body.termsText,
+        brand: body.brand,
+        salesModel: body.salesModel as 'direct_digital' | 'affiliate' | 'reseller' | 'dropshipping',
+      });
+      res.status(result.created ? 201 : 200).json({
+        offer: result.offer,
+        created: result.created,
+        sourceTrust: result.sourceTrust,
+        sourceClaimsVerified: result.sourceClaimsVerified,
+        offerApproved: false,
+        buyerContacted: false,
+        orderCreated: false,
+        checkoutStarted: false,
+        paymentRequested: false,
+        revenueRecognized: false,
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      const conflict = /ALREADY_HAS_DIFFERENT|OWNER_SOURCE_REVIEW_REQUIRED|CURRENT_OWNER_SOURCE_CANDIDATE_NOT_FOUND/.test(message);
+      const invalid = /_INVALID|REQUIRED|NOT_SUPPORTED|MISMATCH|NOT_FOUND/.test(message);
+      res.status(conflict ? 409 : invalid ? 400 : 503).json({
+        error: message.slice(0, 240) || 'Income opportunity could not be converted into a commerce draft.',
+      });
+    }
+  });
+
   app.get('/api/gsc/commerce/offers', requireAuth, async (req: AuthRequest, res) => {
     if (!requireGscOwner(req, res)) return;
     try {
@@ -452,6 +512,11 @@ async function startServer() {
                 sales_model AS "salesModel", title, status,
                 amount_minor_units::text AS "amountMinorUnits", currency,
                 eligible_countries AS "eligibleCountries", terms_version AS "termsVersion",
+                terms_text AS "termsText",
+                source_opportunity_id AS "sourceOpportunityId",
+                source_capture_id AS "sourceCaptureId",
+                source_sha256 AS "sourceSha256",
+                source_candidate_index AS "sourceCandidateIndex",
                 owner_approval_ref AS "ownerApprovalRef", approved_at AS "approvedAt",
                 created_at AS "createdAt", updated_at AS "updatedAt"
            FROM jerry_gsc_commerce_offers
@@ -470,7 +535,7 @@ async function startServer() {
     const countries = body.eligibleCountries;
     if (
       typeof body.brand !== 'string' || !['personal', 'company'].includes(body.brand) ||
-      typeof body.offerType !== 'string' || !['digital_product', 'software'].includes(body.offerType) ||
+      typeof body.offerType !== 'string' || !['digital_product', 'software', 'productized_service'].includes(body.offerType) ||
       typeof body.salesModel !== 'string' || !['direct_digital', 'affiliate', 'reseller', 'dropshipping'].includes(body.salesModel) ||
       typeof body.title !== 'string' || !body.title.trim() || body.title.trim().length > 200 ||
       typeof body.amountMinorUnits !== 'string' || !/^[1-9][0-9]*$/.test(body.amountMinorUnits) ||
@@ -479,7 +544,8 @@ async function startServer() {
       !Array.isArray(countries) || countries.length < 1 || countries.length > 100 ||
       countries.some((country) => typeof country !== 'string' || !/^[A-Z]{2}$/.test(country)) ||
       new Set(countries).size !== countries.length ||
-      typeof body.termsVersion !== 'string' || !body.termsVersion.trim() || body.termsVersion.trim().length > 80
+      typeof body.termsVersion !== 'string' || !body.termsVersion.trim() || body.termsVersion.trim().length > 80 ||
+      typeof body.termsText !== 'string' || body.termsText.trim().length < 20 || body.termsText.trim().length > 20000
     ) {
       res.status(400).json({ error: 'A valid draft offer with explicit price, currency, country allowlist and terms version is required.' });
       return;
@@ -491,11 +557,11 @@ async function startServer() {
       const inserted = await client.query(
         `INSERT INTO jerry_gsc_commerce_offers
           (owner_uid, offer_id, brand, offer_type, sales_model, title, status,
-           amount_minor_units, currency, eligible_countries, terms_version)
-         VALUES ($1,$2,$3,$4,$5,$6,'draft',$7::bigint,$8,$9::text[],$10)
+           amount_minor_units, currency, eligible_countries, terms_version, terms_text)
+         VALUES ($1,$2,$3,$4,$5,$6,'draft',$7::bigint,$8,$9::text[],$10,$11)
          RETURNING offer_id AS id, status, title, amount_minor_units::text AS "amountMinorUnits", currency`,
         [req.user!.uid, offerId, body.brand, body.offerType, body.salesModel,
-         body.title.trim(), body.amountMinorUnits, body.currency, countries, body.termsVersion.trim()],
+         body.title.trim(), body.amountMinorUnits, body.currency, countries, body.termsVersion.trim(), body.termsText.trim()],
       );
       await client.query(
         `INSERT INTO jerry_gsc_commerce_offer_events
