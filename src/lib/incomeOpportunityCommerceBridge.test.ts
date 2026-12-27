@@ -20,11 +20,6 @@ const candidate: IncomeOpportunityCandidate = {
   payoutTermsKnown: false,
   applicationOrContactRequired: true,
 };
-const review = {
-  reviewEventId: 'review-event-1',
-  ownerUid, opportunityId, captureId, sourceSha256, candidateIndex: 0,
-  decision: 'confirmed_by_owner' as const, reviewerUid: ownerUid, reviewedAt,
-};
 const authorization = {
   ownerUid, opportunityId, captureId, sourceSha256, candidateIndex: 0,
   action: 'create_commerce_offer_draft' as const,
@@ -37,7 +32,7 @@ const authorization = {
 };
 const base = {
   authenticatedOwnerUid: ownerUid, opportunityId, captureId, sourceSha256,
-  candidateIndex: 0, candidate, review, authorization,
+  candidateIndex: 0, candidate, authorization,
 };
 
 test('creates only a draft and preserves the source as unverified', () => {
@@ -62,10 +57,10 @@ test('rejects source confirmation without separate offer-draft authorization', (
   }), /ACTION_SPECIFIC_OWNER_APPROVAL_REQUIRED/);
 });
 
-test('rejects review evidence from another owner or capture', () => {
+test('rejects draft authorization detached from the exact source candidate', () => {
   assert.throws(() => buildIncomeOpportunityCommerceOfferDraft({
-    ...base, review: { ...review, captureId: 'different-capture' },
-  }), /OWNER_SOURCE_REVIEW_REQUIRED/);
+    ...base, authorization: { ...authorization, sourceSha256: 'b'.repeat(64) },
+  }), /ACTION_SPECIFIC_OWNER_APPROVAL_REQUIRED/);
 });
 
 test('rejects non-commercial channels rather than inventing an offer mapping', () => {
