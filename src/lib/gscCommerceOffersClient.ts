@@ -63,7 +63,6 @@ export interface IncomeOpportunityCommerceReviewItem {
     applicantCountryEvidence: { countryCode: string; source: 'owner_declared'; ownerUid: string; declaredAt: string };
     verification: { sourceTrust: 'unknown'; claims: 'not_verified'; status: 'pending_owner_review' };
   };
-  review: { reviewEventId: string; decision: 'confirmed_by_owner' | 'rejected_by_owner' | 'needs_more_evidence'; reviewedAt: string } | null;
 }
 
 export interface IncomeOpportunitySummary {
@@ -82,14 +81,6 @@ export const listIncomeCommerceReviewCandidates = (opportunityId: string) =>
   apiJson<{ candidates: IncomeOpportunityCommerceReviewItem[] }>(
     `/api/gsc/income-opportunities/${encodeURIComponent(opportunityId)}/qualification-candidates`,
   );
-
-export const recordIncomeCommerceOwnerReview = (
-  opportunityId: string,
-  input: { captureId: string; sourceSha256: string; candidateIndex: number; decision: 'confirmed_by_owner' | 'rejected_by_owner' | 'needs_more_evidence'; note?: string },
-) => apiJson<{ reviewEventId: string; decision: string; automatedVerification: 'not_verified' }>(
-  `/api/gsc/income-opportunities/${encodeURIComponent(opportunityId)}/owner-review`,
-  { method: 'POST', body: JSON.stringify(input) },
-);
 
 export interface CreateIncomeOpportunityCommerceDraftInput {
   captureId: string;
