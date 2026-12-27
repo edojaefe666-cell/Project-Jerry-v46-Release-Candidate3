@@ -115,7 +115,7 @@ export function IncomeOpportunityCommerceBridgePanel() {
       });
       setNotice(result.created
         ? 'Commerce offer draft created. It is not approved, published, or payable.'
-        : 'The matching commerce offer draft already exists; no duplicate was created.');
+        : `The linked commerce offer already exists (status: ${result.offer.status}); no duplicate was created.`);
       setConfirmDraftCreation(false);
       setAmountMinorUnits('');
     } catch (cause) {
