@@ -42,6 +42,54 @@ export interface CreateGscOfferInput {
   termsText: string;
 }
 
+export interface IncomeOpportunityCommerceReviewItem {
+  candidateIndex: number;
+  qualification: {
+    candidate: {
+      title: string;
+      channel: string;
+      sourceUrl: string;
+      sourceTitle: string;
+      sourceTrust: 'unknown';
+      evidence: string[];
+      eligibleCountries: string[];
+      estimatedGrossUsd?: number | null;
+      estimatedDirectCostUsd?: number | null;
+      estimatedHours?: number | null;
+      payoutTermsKnown: false;
+      applicationOrContactRequired: boolean;
+    };
+    sourceCapture: { captureId: string; contentSha256: string; capturedAt: string; finalUrl: string };
+    verification: { sourceTrust: 'unknown'; claims: 'not_verified'; status: 'pending_owner_review' };
+  };
+  review: { reviewEventId: string; decision: 'confirmed_by_owner' | 'rejected_by_owner' | 'needs_more_evidence'; reviewedAt: string } | null;
+}
+
+export interface IncomeOpportunitySummary {
+  opportunity_id: string;
+  channel: string;
+  canonical_url: string;
+  operator_name: string;
+  listing_title: string;
+  updated_at: string;
+}
+
+export const listIncomeCommerceOpportunities = () =>
+  apiJson<{ opportunities: IncomeOpportunitySummary[] }>('/api/gsc/income-opportunities');
+
+export const listIncomeCommerceReviewCandidates = (opportunityId: string) =>
+  apiJson<{ candidates: IncomeOpportunityCommerceReviewItem[] }>(
+    `/api/gsc/income-opportunities/${encodeURIComponent(opportunityId)}/qualification-candidates`,
+  );
+
+export const recordIncomeCommerceOwnerReview = (
+  opportunityId: string,
+  input: { captureId: string; sourceSha256: string; candidateIndex: number; decision: 'confirmed_by_owner' | 'rejected_by_owner' | 'needs_more_evidence'; note?: string },
+) => apiJson<{ reviewEventId: string; decision: string; automatedVerification: 'not_verified' }>(
+  `/api/gsc/income-opportunities/${encodeURIComponent(opportunityId)}/owner-review`,
+  { method: 'POST', body: JSON.stringify(input) },
+);
+
 export interface CreateIncomeOpportunityCommerceDraftInput {
   captureId: string;
   sourceSha256: string;
