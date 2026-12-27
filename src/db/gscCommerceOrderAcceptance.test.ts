@@ -8,6 +8,7 @@ class AcceptancePool {
   boundUid = 'firebase-customer-1';
   prior: Record<string, unknown> | null = null;
   failOnAcceptanceInsert = false;
+  noDelivery = false;
   async query<Row = Record<string, unknown>>(sql: string, values: unknown[] = []) {
     this.calls.push({ sql, values });
     return { rows: [] as Row[] };
@@ -20,7 +21,7 @@ class AcceptancePool {
           return { rows: values[2] === this.boundUid ? [{ status: this.status, customerId: 'customer-1' }] as Row[] : [] as Row[] };
         }
         if (sql.includes('FROM jerry_gsc_order_delivery_artifacts')) {
-          return { rows: [{ deliveryId: 'delivery-1', artifactId: 'artifact-1', artifactVersion: 1,
+          return { rows: this.noDelivery ? [] as Row[] : [{ deliveryId: 'delivery-1', artifactId: 'artifact-1', artifactVersion: 1,
             artifactSha256: 'a'.repeat(64), deliveredAt: '2026-12-28T10:00:00.000Z' }] as Row[] };
         }
         if (sql.includes('FROM jerry_gsc_order_delivery_acceptances')) {
@@ -80,6 +81,27 @@ test('same-customer acceptance replay returns the original immutable evidence wi
   assert.equal(replayPool.calls.some(x => x.sql.includes("VALUES ($1,$2,$3,'accepted'")), false);
   assert.equal(replayPool.calls.some(x => x.sql.includes('INSERT INTO jerry_gsc_order_delivery_acceptances')), false);
   assert.ok(replayPool.calls.some(x => x.sql === 'COMMIT'));
+});
+
+test('a reused request key with different evidence is rejected without a second acceptance', async () => {
+  const pool = new AcceptancePool();
+  pool.status = 'accepted';
+  pool.prior = { acceptanceId: 'prior-acceptance', deliveryId: 'delivery-1', artifactId: 'artifact-1',
+    artifactVersion: 1, artifactSha256: 'a'.repeat(64), acceptedAt: '2026-12-28T10:01:00.000Z',
+    requestSha256: 'b'.repeat(64), firebaseUid: 'firebase-customer-1' };
+  await assert.rejects(() => makeRepository(pool).acceptCustomerDelivery('order-1', 'firebase-customer-1', 'accept-key-reused-01'), /different evidence/);
+  assert.equal(pool.calls.some(x => x.sql.startsWith('UPDATE jerry_gsc_commerce_orders')), false);
+  assert.equal(pool.calls.some(x => x.sql.includes('INSERT INTO jerry_gsc_order_delivery_acceptances')), false);
+  assert.ok(pool.calls.some(x => x.sql === 'ROLLBACK'));
+});
+
+test('a delivered order without immutable artifact evidence cannot be accepted', async () => {
+  const pool = new AcceptancePool();
+  pool.noDelivery = true;
+  await assert.rejects(() => makeRepository(pool).acceptCustomerDelivery('order-1', 'firebase-customer-1', 'accept-key-no-delivery-01'), /No immutable delivered artifact/);
+  assert.equal(pool.calls.some(x => x.sql.startsWith('UPDATE jerry_gsc_commerce_orders')), false);
+  assert.equal(pool.calls.some(x => x.sql.includes('INSERT INTO jerry_gsc_order_delivery_acceptances')), false);
+  assert.ok(pool.calls.some(x => x.sql === 'ROLLBACK'));
 });
 
 test('a different Firebase customer cannot accept the order', async () => {
