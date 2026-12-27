@@ -61,6 +61,25 @@ test('customer acceptance locks the bound order and atomically records accepted 
   assert.ok(pool.calls.some(x => x.sql === 'COMMIT'));
 });
 
+test('same-customer acceptance replay returns the original immutable evidence without a second event', async () => {
+  const firstPool = new AcceptancePool();
+  const first = await makeRepository(firstPool).acceptCustomerDelivery('order-1', 'firebase-customer-1', 'accept-key-replay-01');
+  const insert = firstPool.calls.find(x => x.sql.includes('INSERT INTO jerry_gsc_order_delivery_acceptances'))!;
+  const replayPool = new AcceptancePool();
+  replayPool.status = 'accepted';
+  replayPool.prior = {
+    acceptanceId: first.acceptanceId, deliveryId: first.deliveryId, artifactId: first.artifactId,
+    artifactVersion: first.artifactVersion, artifactSha256: first.artifactSha256,
+    acceptedAt: first.acceptedAt, requestSha256: insert.values[10], firebaseUid: 'firebase-customer-1',
+  };
+  const replay = await makeRepository(replayPool).acceptCustomerDelivery('order-1', 'firebase-customer-1', 'accept-key-replay-01');
+  assert.equal(replay.replayed, true);
+  assert.equal(replay.acceptanceId, first.acceptanceId);
+  assert.equal(replayPool.calls.some(x => x.sql.includes("VALUES ($1,$2,$3,'accepted'")), false);
+  assert.equal(replayPool.calls.some(x => x.sql.includes('INSERT INTO jerry_gsc_order_delivery_acceptances')), false);
+  assert.ok(replayPool.calls.some(x => x.sql === 'COMMIT'));
+});
+
 test('a different Firebase customer cannot accept the order', async () => {
   const pool = new AcceptancePool();
   await assert.rejects(() => makeRepository(pool).acceptCustomerDelivery('order-1', 'firebase-customer-2', 'accept-key-0002'), /not found/);
