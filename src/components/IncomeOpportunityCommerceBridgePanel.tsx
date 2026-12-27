@@ -3,7 +3,6 @@ import {
   createIncomeOpportunityCommerceOfferDraft,
   listIncomeCommerceOpportunities,
   listIncomeCommerceReviewCandidates,
-  recordIncomeCommerceOwnerReview,
   type IncomeOpportunityCommerceReviewItem,
   type IncomeOpportunitySummary,
 } from '../lib/gscCommerceOffersClient';
