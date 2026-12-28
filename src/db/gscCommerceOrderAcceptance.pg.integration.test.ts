@@ -78,6 +78,18 @@ test('customer delivery acceptance is atomic under concurrent PostgreSQL request
     return order.id;
   }
 
+  const lookupOrderId = await createDeliveredOrder('artifact-lookup');
+  const customerArtifact = await repository.getCustomerDeliveryArtifact(customer.id, lookupOrderId);
+  assert.deepEqual(customerArtifact, {
+    artifactId: `artifact-artifact-lookup-${suffix}`,
+    artifactVersion: 1,
+    artifactSha256: 'a'.repeat(64),
+  });
+  const foreignCustomerArtifact = await repository.getCustomerDeliveryArtifact(
+    `foreign-customer-${suffix}`, lookupOrderId,
+  );
+  assert.equal(foreignCustomerArtifact, null);
+
   const distinctKeyOrderId = await createDeliveredOrder('distinct-keys');
   const distinctKeyResults = await Promise.allSettled([
     repository.acceptCustomerDelivery(distinctKeyOrderId, firebaseUid, `request-a-${suffix}`),
