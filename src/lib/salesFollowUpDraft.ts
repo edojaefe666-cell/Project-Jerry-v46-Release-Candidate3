@@ -20,6 +20,14 @@ export interface SalesFollowUpDraft {
   reasons: string[];
 }
 
+export interface GscProspectSalesDraftSource {
+  id: string;
+  buyerProblem: string;
+  evidenceSummary: string;
+  contactPermissionStatus: SalesFollowUpPermission;
+  suppressed: boolean;
+}
+
 function clean(value: unknown, label: string, maxLength: number, optional = false): string {
   if (optional && (value === undefined || value === null || value === '')) return '';
   if (typeof value !== 'string') throw new Error(`A valid ${label} is required.`);
@@ -83,4 +91,23 @@ export function createSalesFollowUpDraft(input: SalesFollowUpDraftInput): SalesF
           : 'Contact permission is unknown; sending is blocked until permission is verified.',
     ],
   };
+}
+
+/** Build from a persisted GSC prospect snapshot; company name remains explicit input because the prospect schema stores segment, not a verified business name. */
+export function createSalesFollowUpDraftFromProspect(
+  prospect: GscProspectSalesDraftSource,
+  businessName: string,
+  recipientName?: string,
+): SalesFollowUpDraft {
+  if (!prospect || typeof prospect !== 'object' || !clean(prospect.id, 'prospect ID', 80)) {
+    throw new Error('A persisted prospect record is required.');
+  }
+  return createSalesFollowUpDraft({
+    businessName,
+    recipientName,
+    buyerProblem: prospect.buyerProblem,
+    evidenceSummary: prospect.evidenceSummary,
+    contactPermissionStatus: prospect.contactPermissionStatus,
+    suppressed: prospect.suppressed,
+  });
 }
