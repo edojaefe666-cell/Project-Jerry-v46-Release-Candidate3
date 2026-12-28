@@ -637,6 +637,32 @@ export class PostgresGscCommerceOrderRepository {
     return result.rows[0] ?? null;
   }
 
+  /** Resolve only the immutable artifact attached to this exact owner/customer/order tuple. */
+  async getCustomerDeliveryArtifact(
+    customerIdInput: string,
+    orderIdInput: string,
+  ): Promise<{ artifactId: string; artifactVersion: number; artifactSha256: string } | null> {
+    const customerId = boundedText(customerIdInput, 1, 80, 'Bound customer ID');
+    const orderId = boundedText(orderIdInput, 1, 80, 'Order ID');
+    const result = await this.pool.query<{
+      artifactId: string; artifactVersion: number; artifactSha256: string;
+    }>(
+      `SELECT d.artifact_id AS "artifactId",
+              d.artifact_version AS "artifactVersion",
+              d.artifact_sha256 AS "artifactSha256"
+         FROM jerry_gsc_order_delivery_artifacts d
+         JOIN jerry_gsc_commerce_orders o
+           ON o.owner_uid=d.owner_uid AND o.order_id=d.order_id
+          AND o.customer_id=d.customer_id
+        WHERE d.owner_uid=$1 AND d.customer_id=$2 AND d.order_id=$3
+          AND o.status IN ('delivered','accepted')
+        ORDER BY d.delivered_at DESC, d.delivery_id DESC
+        LIMIT 1`,
+      [this.ownerUid, customerId, orderId]
+    );
+    return result.rows[0] ?? null;
+  }
+
   async listOrders(limit = 100): Promise<GscOrderRecord[]> {
     if (!Number.isInteger(limit) || limit < 1 || limit > 200) throw new Error('Limit must be between 1 and 200.');
     const result = await this.pool.query<GscOrderRecord>(
