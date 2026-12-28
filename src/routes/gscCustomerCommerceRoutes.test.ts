@@ -1,0 +1,204 @@
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import test from 'node:test';
+import express, { type Request, type RequestHandler } from 'express';
+import type { AuthRequest } from '../middleware/auth.ts';
+import {
+  registerGscCustomerCommerceRoutes,
+  type GscCustomerCommerceRouteDependencies,
+} from './gscCustomerCommerceRoutes.ts';
+
+const validSecret = 's'.repeat(32);
+
+function harness(overrides: {
+  authenticated?: boolean;
+  verified?: boolean;
+  uid?: string;
+  email?: string;
+  ownerUid?: string;
+  secret?: string;
+  customerId?: string | null;
+  order?: unknown | null;
+  accept?: (orderId: string, uid: string, requestKey: string) => Promise<unknown>;
+} = {}) {
+  const calls: Array<{ method: string; args: unknown[] }> = [];
+  const limits: Array<{ key: string; count: number; windowMs: number }> = [];
+  const app = express();
+  app.use(express.json());
+  const authenticate: RequestHandler = (request, response, next) => {
+    if (overrides.authenticated === false) {
+      response.status(401).json({ error: 'unauthorized' });
+      return;
+    }
+    (request as AuthRequest).user = {
+      uid: overrides.uid ?? 'firebase-customer-a',
+      email: overrides.email ?? 'buyer@example.test',
+      email_verified: overrides.verified ?? true,
+    } as NonNullable<AuthRequest['user']>;
+    next();
+  };
+  const dependencies: GscCustomerCommerceRouteDependencies = {
+    app,
+    authenticate,
+    rateLimit: (key, count, windowMs) => {
+      limits.push({ key, count, windowMs });
+      return (_req, _res, next) => next();
+    },
+    getConfiguration: () => ({
+      ownerUid: overrides.ownerUid === undefined ? 'jerry-owner' : overrides.ownerUid,
+      emailHmacSecret: overrides.secret ?? validSecret,
+    }),
+    createIdentityStore: () => ({
+      bindVerifiedIdentity: async (uid, email) => {
+        calls.push({ method: 'bind', args: [uid, email] });
+        return { customerId: 'customer-a', linkedAt: '2026-12-28T00:00:00.000Z' };
+      },
+      resolveCustomerId: async uid => {
+        calls.push({ method: 'resolve', args: [uid] });
+        return overrides.customerId === undefined ? 'customer-a' : overrides.customerId;
+      },
+    }),
+    createOrdersRepository: () => ({
+      listCustomerOrders: async customerId => {
+        calls.push({ method: 'list', args: [customerId] });
+        return [{ id: 'order-a' }];
+      },
+      getCustomerOrder: async (customerId, orderId) => {
+        calls.push({ method: 'get', args: [customerId, orderId] });
+        return overrides.order === undefined ? { id: orderId, customerId } : overrides.order;
+      },
+      acceptCustomerDelivery: async (orderId, uid, requestKey) => {
+        calls.push({ method: 'accept', args: [orderId, uid, requestKey] });
+        return overrides.accept ? overrides.accept(orderId, uid, requestKey) : { accepted: true };
+      },
+    }),
+  };
+  registerGscCustomerCommerceRoutes(dependencies);
+  return { app, calls, limits };
+}
+
+async function withApi(app: express.Express, run: (baseUrl: string) => Promise<void>) {
+  const server = createServer(app);
+  await new Promise<void>((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', resolve);
+  });
+  const address = server.address() as AddressInfo;
+  try {
+    await run(`http://127.0.0.1:${address.port}`);
+  } finally {
+    await new Promise<void>((resolve, reject) =>
+      server.close(error => error ? reject(error) : resolve()));
+  }
+}
+
+test('customer routes reject unauthenticated requests before identity or order storage access', async () => {
+  const h = harness({ authenticated: false });
+  await withApi(h.app, async url => {
+    const response = await fetch(`${url}/api/gsc/customer/orders`);
+    assert.equal(response.status, 401);
+  });
+  assert.deepEqual(h.calls, []);
+});
+
+test('identity claim requires a verified Firebase email before binding', async () => {
+  const h = harness({ verified: false });
+  await withApi(h.app, async url => {
+    const response = await fetch(`${url}/api/gsc/customer/identity/claim`, { method: 'POST' });
+    assert.equal(response.status, 403);
+    assert.match((await response.json()).error, /verified customer identity/i);
+  });
+  assert.deepEqual(h.calls, []);
+});
+
+test('identity claim binds the authenticated UID and verified email only', async () => {
+  const h = harness();
+  await withApi(h.app, async url => {
+    const response = await fetch(`${url}/api/gsc/customer/identity/claim`, { method: 'POST' });
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), {
+      status: 'identity_linked',
+      customerId: 'customer-a',
+      linkedAt: '2026-12-28T00:00:00.000Z',
+    });
+  });
+  assert.deepEqual(h.calls, [{ method: 'bind', args: ['firebase-customer-a', 'buyer@example.test'] }]);
+  assert.deepEqual(h.limits[0], { key: 'gsc-customer-identity-claim', count: 5, windowMs: 900000 });
+});
+
+test('order list derives customer scope from the authenticated Firebase UID', async () => {
+  const h = harness();
+  await withApi(h.app, async url => {
+    const response = await fetch(`${url}/api/gsc/customer/orders`);
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { orders: [{ id: 'order-a' }] });
+  });
+  assert.deepEqual(h.calls, [
+    { method: 'resolve', args: ['firebase-customer-a'] },
+    { method: 'list', args: ['customer-a'] },
+  ]);
+});
+
+test('order detail returns 404 for an order outside the authenticated customer scope', async () => {
+  const h = harness({ order: null });
+  await withApi(h.app, async url => {
+    const response = await fetch(`${url}/api/gsc/customer/orders/order-owned-by-someone-else`);
+    assert.equal(response.status, 404);
+    assert.deepEqual(await response.json(), { error: 'Order was not found.' });
+  });
+  assert.deepEqual(h.calls, [
+    { method: 'resolve', args: ['firebase-customer-a'] },
+    { method: 'get', args: ['customer-a', 'order-owned-by-someone-else'] },
+  ]);
+});
+
+test('delivery acceptance passes the authenticated Firebase UID, not a body-supplied identity', async () => {
+  const h = harness();
+  await withApi(h.app, async url => {
+    const response = await fetch(`${url}/api/gsc/customer/orders/order-a/accept`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ requestKey: 'request-key-123', firebaseUid: 'attacker-controlled-uid' }),
+    });
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { acceptance: { accepted: true } });
+  });
+  assert.deepEqual(h.calls, [
+    { method: 'accept', args: ['order-a', 'firebase-customer-a', 'request-key-123'] },
+  ]);
+});
+
+test('delivery acceptance rejects malformed order IDs and idempotency keys before repository access', async () => {
+  const h = harness();
+  await withApi(h.app, async url => {
+    const response = await fetch(`${url}/api/gsc/customer/orders/order-a/accept`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ requestKey: 'short' }),
+    });
+    assert.equal(response.status, 400);
+  });
+  assert.deepEqual(h.calls, []);
+});
+
+test('delivery acceptance maps ineligible or replay-conflicting requests to HTTP 409', async () => {
+  const h = harness({ accept: async () => { throw new Error('Delivered order request key conflict'); } });
+  await withApi(h.app, async url => {
+    const response = await fetch(`${url}/api/gsc/customer/orders/order-a/accept`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ requestKey: 'request-key-123' }),
+    });
+    assert.equal(response.status, 409);
+  });
+});
+
+test('unconfigured customer identity secret fails closed without accessing storage', async () => {
+  const h = harness({ secret: 'too-short' });
+  await withApi(h.app, async url => {
+    const response = await fetch(`${url}/api/gsc/customer/orders`);
+    assert.equal(response.status, 503);
+  });
+  assert.deepEqual(h.calls, []);
+});
