@@ -20,7 +20,7 @@ export interface GscCustomerCommerceRouteDependencies {
   getConfiguration: () => { ownerUid?: string; emailHmacSecret: string };
   createIdentityStore: (ownerUid: string, emailHmacSecret: string) => GscCustomerIdentityStore;
   createOrdersRepository: (ownerUid: string, emailHmacSecret: string) => GscCustomerOrdersRepository;
-  retrieveDeliveryArtifact: (ownerUid: string, customerId: string, orderId: string) => Promise<{ fileName: string; contentType: string; bytes: Uint8Array } | null>;
+  retrieveDeliveryArtifact: (ownerUid: string, evidence: { artifactId: string; artifactVersion: number; artifactSha256: string }) => Promise<{ fileName: string; contentType: string; bytes: Uint8Array } | null>;
 }
 
 /** Register customer identity and order endpoints with production dependencies injected. */
@@ -153,7 +153,11 @@ export function registerGscCustomerCommerceRoutes(deps: GscCustomerCommerceRoute
           res.status(404).json({ error: 'Artifact was not found.' });
           return;
         }
-        const artifact = await deps.retrieveDeliveryArtifact(ownerUid, customerId, orderId);
+        if (evidence.artifactVersion !== 1 || !/^[a-f0-9]{64}$/i.test(evidence.artifactSha256)) {
+          res.status(404).json({ error: 'Artifact was not found.' });
+          return;
+        }
+        const artifact = await deps.retrieveDeliveryArtifact(ownerUid, evidence);
         if (!artifact) {
           res.status(404).json({ error: 'Artifact was not found.' });
           return;
