@@ -39,3 +39,27 @@ These results verify CI behavior on the tested revision. They do not prove real 
 ## Release gates
 
 No customer invitations or communications, production enablement, payment activity, deployment, merge, or release are authorized by this document. Customer acceptance records only the bound customer's acceptance of the exact delivered artifact; it is not proof of payment, settlement, profitability, or broader customer satisfaction.
+
+
+## Customer artifact-access review (2026-12-29)
+
+**Result: not complete; a customer retrieval path is not present in the reviewed code.**
+
+Evidence reviewed at commit `1b9aa66799effe03f460bed2a35f7311f735d2c2`:
+
+- `src/routes/gscCustomerCommerceRoutes.ts` registers only identity claim, customer order list, customer order detail, and customer acceptance. It has no artifact download or content retrieval route.
+- `src/db/gscCommerceOrderRepository.ts` customer order detail selects order status, amount, currency, terms version, and creation time; it does not return an authenticated artifact retrieval reference or artifact content.
+- `src/lib/gscStoredDeliveryArtifact.ts` resolves private object metadata under the owner, downloads the object server-side, verifies bytes and content type, and persists the digest. It is an owner delivery-verification helper, not a customer retrieval handler.
+- `server.ts` registers owner delivery at `POST /api/gsc/commerce/orders/:orderId/deliver`. The existing storage download URL route is owner-authenticated and requires the requesting owner's storage prefix; it is not a customer-access path.
+
+Therefore, the implementation proves that the owner can verify and record a private artifact as delivered, but the reviewed customer API does not prove that the authenticated customer can retrieve that artifact. Customer acceptance must not be represented as informed acceptance of artifact contents until a customer-scoped retrieval mechanism is implemented and tested, or an independently controlled delivery channel is documented and verified.
+
+Required remediation before this gate can pass:
+
+1. Add a customer-authenticated artifact retrieval path that derives the customer from the verified Firebase UID binding and checks the exact owner/order/customer/delivery-artifact relationship server-side.
+2. Resolve storage metadata only under the configured owner; never accept a storage key, object key, owner UID, or arbitrary URL from the customer request.
+3. Proxy private bytes server-side (or use an equivalently scoped, short-lived capability) with strict size/content-type validation, digest verification against immutable delivery evidence, safe download headers, and no leakage of storage keys or provider URLs.
+4. Add route and repository tests for unauthenticated access, cross-customer and cross-order denial, missing/changed artifact, digest mismatch, oversized content, and successful authorized retrieval.
+5. Re-run the relevant CI workflows on the resulting code head before closing this gate.
+
+This review is a code-level finding only. It does not establish whether any customer has received an artifact through an external channel, and it does not authorize customer contact or production changes.
