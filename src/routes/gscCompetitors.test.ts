@@ -13,10 +13,13 @@ class FakePool {
   readonly transactionQueries: QueryRecord[] = [];
   nextRows: Record<string, unknown>[] = [];
   approvalRows: Record<string, unknown>[] = [];
+  prospectRows: Record<string, unknown>[] = [];
+  draftRows: Record<string, unknown>[] = [];
 
   async query<Row = Record<string, unknown>>(sql: string, values: unknown[] = []): Promise<{ rows: Row[] }> {
     this.queries.push({ sql, values });
     if (sql.includes('FROM jerry_gsc_seo_crawl_approvals')) return { rows: this.approvalRows as Row[] };
+    if (sql.includes('FROM jerry_gsc_sales_follow_up_drafts')) return { rows: this.draftRows as Row[] };
     return { rows: this.nextRows as Row[] };
   }
 
@@ -25,6 +28,8 @@ class FakePool {
       query: async <Row = Record<string, unknown>>(sql: string, values: unknown[] = []): Promise<{ rows: Row[] }> => {
         this.transactionQueries.push({ sql, values });
         if (sql.includes('INSERT INTO jerry_gsc_seo_prospect_refresh_jobs')) return { rows: [{ job_id: values[0], status: 'queued' }] as Row[] };
+        if (sql.includes('FROM jerry_gsc_prospects')) return { rows: pool.prospectRows as Row[] };
+        if (sql.startsWith('INSERT INTO jerry_gsc_sales_follow_up_drafts')) return { rows: [{ id: 'draft-1', prospectId: 'prospect-1', subject: 'A thought about Northstar', body: 'Evidence-based follow-up', permissionStatus: 'unknown', reviewStatus: 'pending', evidenceFingerprint: 'a'.repeat(64), createdAt: '2026-12-29T00:00:00.000Z', reviewedAt: null, reviewNote: null }] as Row[] };
         if (sql.startsWith('SELECT status FROM jerry_gsc_commerce_offers')) return { rows: this.nextRows as Row[] };
         if (sql.startsWith('UPDATE jerry_gsc_commerce_offers')) {
           return { rows: [{ offerId: values[1], status: 'approved', ownerApprovalRef: values[2], approvedAt: '2026-12-01T12:00:00.000Z' }] as Row[] };
@@ -724,4 +729,48 @@ test('GSC prospect acquisition routes deny non-owner access before persistence',
   });
   assert.equal(pool.queries.length, 0);
   assert.equal(pool.transactionQueries.length, 0);
+});
+
+test('sales follow-up draft creation is owner-only, persisted for review and never sends', async () => {
+  const pool = new FakePool();
+  pool.prospectRows = [{
+    prospectId: 'prospect-1',
+    buyerProblem: 'Manual client intake delays customer onboarding.',
+    evidenceSummary: 'The company website describes a manual enquiry and booking process.',
+    contactPermissionStatus: 'unknown',
+    suppressed: false
+  }];
+  await withApi(pool, verifiedOwnerAuth, async baseUrl => {
+    const response = await fetch(`${baseUrl}/api/gsc/commerce/prospects/prospect-1/follow-up-drafts`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'Idempotency-Key': 'sales-draft-0001' },
+      body: JSON.stringify({ businessName: 'Northstar Bookkeeping', recipientName: 'Alex' })
+    });
+    assert.equal(response.status, 201);
+    const payload = await response.json() as { draft: { reviewStatus: string }; sendAllowed: boolean; contactAttempted: boolean };
+    assert.equal(payload.draft.reviewStatus, 'pending');
+    assert.equal(payload.sendAllowed, false);
+    assert.equal(payload.contactAttempted, false);
+  });
+  assert.ok(pool.transactionQueries.some(query => query.sql.includes('INSERT INTO jerry_gsc_sales_follow_up_drafts')));
+  assert.ok(pool.transactionQueries.some(query => query.sql.includes('INSERT INTO jerry_gsc_sales_follow_up_draft_events')));
+  assert.ok(!pool.transactionQueries.some(query => /UPDATE jerry_gsc_prospects|sendMail|sendMessage/i.test(query.sql)));
+});
+
+test('sales follow-up draft API rejects a non-owner before touching the database', async () => {
+  const pool = new FakePool();
+  const otherOwner: RequestHandler = (request, _response, next) => {
+    (request as AuthRequest).user = { uid: 'firebase-other-user' } as NonNullable<AuthRequest['user']>;
+    next();
+  };
+  await withApi(pool, otherOwner, async baseUrl => {
+    const response = await fetch(`${baseUrl}/api/gsc/commerce/prospects/prospect-1/follow-up-drafts`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'Idempotency-Key': 'sales-draft-0002' },
+      body: JSON.stringify({ businessName: 'Northstar Bookkeeping' })
+    });
+    assert.equal(response.status, 403);
+  });
+  assert.equal(pool.transactionQueries.length, 0);
+  assert.equal(pool.queries.length, 0);
 });
