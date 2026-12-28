@@ -26,12 +26,13 @@ The acceptance `requestKey` is an idempotency key supplied by the authenticated 
 - Customer acceptance of a delivered order with immutable artifact evidence.
 - Rejection of a different Firebase customer, non-delivered order, missing artifact, and mismatched request-key replay.
 - Same-customer idempotent replay and transaction rollback when acceptance evidence cannot be inserted.
+- A real PostgreSQL concurrency test is now wired into the disposable PostgreSQL 16/17 workflow; its first execution is pending.
 - Private artifact owner lookup, byte verification, unsupported version rejection, and no persistence on verification failure.
 - PR CI previously passed main Jerry CI, PostgreSQL 16/17 migration verification, and Android API 29/API 35 verification. Those CI results do not prove real customer use or production readiness.
 
 ## Outstanding security and operational checks
 
-- Add a real PostgreSQL concurrency/integration test proving simultaneous acceptance requests create exactly one accepted event and one immutable acceptance record. Existing unit tests assert locking SQL and replay behavior but do not simulate concurrent database transactions.
+- Run the new real PostgreSQL concurrency/integration test on disposable PostgreSQL 16 and 17 CI databases. The test now races distinct request keys and identical idempotency keys, then checks persisted order status, accepted-event count, and immutable acceptance count. The first run is pending; do not treat concurrency as verified until both database jobs pass.
 - Complete route-level tests for customer/owner token separation, cross-customer read/accept attempts, malformed request bodies, and route error mapping.
 - Verify database triggers reject mutation/deletion of both delivery and acceptance evidence on supported PostgreSQL versions.
 - Review the identity-claim and acceptance routes as an end-to-end customer journey before any real customer is invited.
