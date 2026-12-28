@@ -1,0 +1,160 @@
+import type { Application, RequestHandler } from 'express';
+import type { AuthRequest } from '../middleware/auth.ts';
+
+export interface GscCustomerIdentityStore {
+  bindVerifiedIdentity(firebaseUid: string, verifiedEmail: string): Promise<{ customerId: string; linkedAt: string }>;
+  resolveCustomerId(firebaseUid: string): Promise<string | null>;
+}
+
+export interface GscCustomerOrdersRepository {
+  listCustomerOrders(customerId: string): Promise<unknown[]>;
+  getCustomerOrder(customerId: string, orderId: string): Promise<unknown | null>;
+  acceptCustomerDelivery(orderId: string, firebaseUid: string, requestKey: string): Promise<unknown>;
+}
+
+export interface GscCustomerCommerceRouteDependencies {
+  app: Pick<Application, 'get' | 'post'>;
+  authenticate: RequestHandler;
+  rateLimit: (key: string, limit: number, windowMs: number) => RequestHandler;
+  getConfiguration: () => { ownerUid?: string; emailHmacSecret: string };
+  createIdentityStore: (ownerUid: string, emailHmacSecret: string) => GscCustomerIdentityStore;
+  createOrdersRepository: (ownerUid: string, emailHmacSecret: string) => GscCustomerOrdersRepository;
+}
+
+/** Register customer identity and order endpoints with production dependencies injected. */
+export function registerGscCustomerCommerceRoutes(deps: GscCustomerCommerceRouteDependencies): void {
+  const { app, authenticate, rateLimit, getConfiguration, createIdentityStore, createOrdersRepository } = deps;
+
+  app.post(
+    '/api/gsc/customer/identity/claim',
+    authenticate,
+    rateLimit('gsc-customer-identity-claim', 5, 15 * 60 * 1000),
+    async (req: AuthRequest, res) => {
+      const { ownerUid, emailHmacSecret } = getConfiguration();
+      if (!ownerUid || Buffer.byteLength(emailHmacSecret, 'utf8') < 32) {
+        res.status(503).json({ error: 'Customer identity linking is not configured.' });
+        return;
+      }
+      const firebaseUid = req.user?.uid;
+      const verifiedEmail = req.user?.email;
+      if (!firebaseUid || !verifiedEmail || req.user?.email_verified !== true) {
+        res.status(403).json({ error: 'A verified customer identity is required.' });
+        return;
+      }
+      try {
+        const binding = await createIdentityStore(ownerUid, emailHmacSecret).bindVerifiedIdentity(firebaseUid, verifiedEmail);
+        res.status(200).json({ status: 'identity_linked', customerId: binding.customerId, linkedAt: binding.linkedAt });
+      } catch (error) {
+        const message = error instanceof Error ? error.message : '';
+        if (/does not match exactly one registered customer/i.test(message)) {
+          res.status(404).json({ error: 'No matching customer account was found.' });
+          return;
+        }
+        if (/already bound and cannot be silently reassigned/i.test(message)) {
+          res.status(409).json({ error: 'This customer identity is already linked and cannot be reassigned.' });
+          return;
+        }
+        console.error('GSC customer identity linking failed:', error);
+        res.status(503).json({ error: 'Customer identity linking is temporarily unavailable.' });
+      }
+    },
+  );
+
+  app.get(
+    '/api/gsc/customer/orders',
+    authenticate,
+    rateLimit('gsc-customer-orders-read', 60, 15 * 60 * 1000),
+    async (req: AuthRequest, res) => {
+      const { ownerUid, emailHmacSecret } = getConfiguration();
+      const firebaseUid = req.user?.uid;
+      if (!ownerUid || Buffer.byteLength(emailHmacSecret, 'utf8') < 32 || !firebaseUid) {
+        res.status(503).json({ error: 'Customer order access is not configured.' });
+        return;
+      }
+      try {
+        const customerId = await createIdentityStore(ownerUid, emailHmacSecret).resolveCustomerId(firebaseUid);
+        if (!customerId) {
+          res.status(404).json({ error: 'No linked customer account was found.' });
+          return;
+        }
+        const orders = await createOrdersRepository(ownerUid, emailHmacSecret).listCustomerOrders(customerId);
+        res.status(200).json({ orders });
+      } catch (error) {
+        console.error('GSC customer order list failed:', error);
+        res.status(503).json({ error: 'Customer orders are temporarily unavailable.' });
+      }
+    },
+  );
+
+  app.get(
+    '/api/gsc/customer/orders/:orderId',
+    authenticate,
+    rateLimit('gsc-customer-order-read', 60, 15 * 60 * 1000),
+    async (req: AuthRequest, res) => {
+      const { ownerUid, emailHmacSecret } = getConfiguration();
+      const firebaseUid = req.user?.uid;
+      const orderId = typeof req.params.orderId === 'string' ? req.params.orderId.trim() : '';
+      if (!ownerUid || Buffer.byteLength(emailHmacSecret, 'utf8') < 32 || !firebaseUid) {
+        res.status(503).json({ error: 'Customer order access is not configured.' });
+        return;
+      }
+      if (!orderId || orderId.length > 80) {
+        res.status(400).json({ error: 'A valid order ID is required.' });
+        return;
+      }
+      try {
+        const identityStore = createIdentityStore(ownerUid, emailHmacSecret);
+        const customerId = await identityStore.resolveCustomerId(firebaseUid);
+        if (!customerId) {
+          res.status(404).json({ error: 'Order was not found.' });
+          return;
+        }
+        const order = await createOrdersRepository(ownerUid, emailHmacSecret).getCustomerOrder(customerId, orderId);
+        if (!order) {
+          res.status(404).json({ error: 'Order was not found.' });
+          return;
+        }
+        res.status(200).json({ order });
+      } catch (error) {
+        console.error('GSC customer order read failed:', error);
+        res.status(503).json({ error: 'Customer order is temporarily unavailable.' });
+      }
+    },
+  );
+
+  app.post(
+    '/api/gsc/customer/orders/:orderId/accept',
+    authenticate,
+    rateLimit('gsc-customer-order-accept', 10, 15 * 60 * 1000),
+    async (req: AuthRequest, res) => {
+      const { ownerUid, emailHmacSecret } = getConfiguration();
+      const firebaseUid = req.user?.uid;
+      const orderId = typeof req.params.orderId === 'string' ? req.params.orderId.trim() : '';
+      const requestKey = typeof req.body?.requestKey === 'string' ? req.body.requestKey.trim() : '';
+      if (!ownerUid || Buffer.byteLength(emailHmacSecret, 'utf8') < 32 || !firebaseUid) {
+        res.status(503).json({ error: 'Customer acceptance is not configured.' });
+        return;
+      }
+      if (!orderId || orderId.length > 80 || requestKey.length < 8 || requestKey.length > 128) {
+        res.status(400).json({ error: 'A valid order ID and acceptance request key are required.' });
+        return;
+      }
+      try {
+        const acceptance = await createOrdersRepository(ownerUid, emailHmacSecret).acceptCustomerDelivery(orderId, firebaseUid, requestKey);
+        res.status(200).json({ acceptance });
+      } catch (error) {
+        const message = error instanceof Error ? error.message : '';
+        if (/not found/i.test(message)) {
+          res.status(404).json({ error: 'Order was not found.' });
+          return;
+        }
+        if (/delivered order|request key|immutable delivered artifact/i.test(message)) {
+          res.status(409).json({ error: 'The order cannot be accepted with this request.' });
+          return;
+        }
+        console.error('GSC customer delivery acceptance failed:', error);
+        res.status(503).json({ error: 'Customer acceptance is temporarily unavailable.' });
+      }
+    },
+  );
+}
