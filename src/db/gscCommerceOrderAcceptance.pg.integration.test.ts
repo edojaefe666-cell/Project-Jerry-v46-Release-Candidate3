@@ -120,4 +120,53 @@ test('customer delivery acceptance is atomic under concurrent PostgreSQL request
   );
   assert.equal(replayPersisted.rows[0]?.acceptanceCount, '1');
   assert.equal(replayPersisted.rows[0]?.acceptedEventCount, '1');
+
+  // Evidence rows must remain immutable after successful delivery and acceptance.
+  // Exercise the actual PostgreSQL triggers, not only repository-level guards.
+  const immutableChecks = [
+    {
+      label: 'delivered artifact update',
+      sql: `UPDATE jerry_gsc_order_delivery_artifacts
+               SET artifact_sha256=repeat('b',64)
+             WHERE owner_uid=$1 AND order_id=$2`,
+    },
+    {
+      label: 'delivered artifact delete',
+      sql: `DELETE FROM jerry_gsc_order_delivery_artifacts
+             WHERE owner_uid=$1 AND order_id=$2`,
+    },
+    {
+      label: 'customer acceptance update',
+      sql: `UPDATE jerry_gsc_order_delivery_acceptances
+               SET request_sha256=repeat('b',64)
+             WHERE owner_uid=$1 AND order_id=$2`,
+    },
+    {
+      label: 'customer acceptance delete',
+      sql: `DELETE FROM jerry_gsc_order_delivery_acceptances
+             WHERE owner_uid=$1 AND order_id=$2`,
+    },
+  ];
+  for (const check of immutableChecks) {
+    await assert.rejects(
+      pool.query(check.sql, [ownerUid, replayOrderId]),
+      /immutable/i,
+      `PostgreSQL must reject ${check.label}`,
+    );
+  }
+
+  const immutableEvidence = await pool.query<{
+    deliveryCount: string;
+    acceptanceCount: string;
+  }>(
+    `SELECT
+       (SELECT count(*)::text FROM jerry_gsc_order_delivery_artifacts
+         WHERE owner_uid=$1 AND order_id=$2) AS "deliveryCount",
+       (SELECT count(*)::text FROM jerry_gsc_order_delivery_acceptances
+         WHERE owner_uid=$1 AND order_id=$2) AS "acceptanceCount"`,
+    [ownerUid, replayOrderId],
+  );
+  assert.equal(immutableEvidence.rows[0]?.deliveryCount, '1');
+  assert.equal(immutableEvidence.rows[0]?.acceptanceCount, '1');
+
 });
