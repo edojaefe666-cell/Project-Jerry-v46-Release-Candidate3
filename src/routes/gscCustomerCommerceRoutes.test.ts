@@ -21,6 +21,8 @@ function harness(overrides: {
   customerId?: string | null;
   order?: unknown | null;
   accept?: (orderId: string, uid: string, requestKey: string) => Promise<unknown>;
+  artifact?: { fileName: string; contentType: string; bytes: Uint8Array } | null;
+  artifactEvidence?: { artifactId: string; artifactVersion: number; artifactSha256: string } | null;
 } = {}) {
   const calls: Array<{ method: string; args: unknown[] }> = [];
   const limits: Array<{ key: string; count: number; windowMs: number }> = [];
@@ -59,6 +61,10 @@ function harness(overrides: {
         return overrides.customerId === undefined ? 'customer-a' : overrides.customerId;
       },
     }),
+    retrieveDeliveryArtifact: async (ownerUid, customerId, orderId) => {
+      calls.push({ method: 'retrieve', args: [ownerUid, customerId, orderId] });
+      return overrides.artifact === undefined ? { fileName: 'result.pdf', contentType: 'application/pdf', bytes: new Uint8Array([37,80,68,70,45,49]) } : overrides.artifact;
+    },
     createOrdersRepository: () => ({
       listCustomerOrders: async customerId => {
         calls.push({ method: 'list', args: [customerId] });
@@ -71,6 +77,10 @@ function harness(overrides: {
       acceptCustomerDelivery: async (orderId, uid, requestKey) => {
         calls.push({ method: 'accept', args: [orderId, uid, requestKey] });
         return overrides.accept ? overrides.accept(orderId, uid, requestKey) : { accepted: true };
+      },
+      getCustomerDeliveryArtifact: async (customerId, orderId) => {
+        calls.push({ method: 'artifact-evidence', args: [customerId, orderId] });
+        return overrides.artifactEvidence === undefined ? { artifactId: 'artifact-a', artifactVersion: 1, artifactSha256: 'a'.repeat(64) } : overrides.artifactEvidence;
       },
     }),
   };
@@ -159,6 +169,45 @@ test('order detail returns 404 for an order outside the authenticated customer s
   assert.deepEqual(h.calls, [
     { method: 'resolve', args: ['firebase-customer-a'] },
     { method: 'get', args: ['customer-a', 'order-owned-by-someone-else'] },
+  ]);
+});
+
+
+test('customer artifact retrieval rejects unauthenticated requests before identity or storage access', async () => {
+  const h = harness({ authenticated: false });
+  await withApi(h.app, async url => {
+    const response = await fetch(`${url}/api/gsc/customer/orders/order-a/artifact`);
+    assert.equal(response.status, 401);
+  });
+  assert.deepEqual(h.calls, []);
+});
+
+test('customer artifact retrieval hides orders without immutable customer-bound delivery evidence', async () => {
+  const h = harness({ artifactEvidence: null });
+  await withApi(h.app, async url => {
+    const response = await fetch(`${url}/api/gsc/customer/orders/order-a/artifact`);
+    assert.equal(response.status, 404);
+  });
+  assert.deepEqual(h.calls, [
+    { method: 'resolve', args: ['firebase-customer-a'] },
+    { method: 'artifact-evidence', args: ['customer-a', 'order-a'] },
+  ]);
+});
+
+test('customer artifact retrieval returns attachment bytes only after authenticated customer scoping', async () => {
+  const h = harness();
+  await withApi(h.app, async url => {
+    const response = await fetch(`${url}/api/gsc/customer/orders/order-a/artifact`);
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('content-type'), 'application/pdf');
+    assert.match(response.headers.get('content-disposition') ?? '', /attachment; filename="result.pdf"/);
+    assert.equal(response.headers.get('cache-control'), 'private, no-store, max-age=0');
+    assert.deepEqual([...new Uint8Array(await response.arrayBuffer())], [37,80,68,70,45,49]);
+  });
+  assert.deepEqual(h.calls, [
+    { method: 'resolve', args: ['firebase-customer-a'] },
+    { method: 'artifact-evidence', args: ['customer-a', 'order-a'] },
+    { method: 'retrieve', args: ['jerry-owner', 'customer-a', 'order-a'] },
   ]);
 });
 
