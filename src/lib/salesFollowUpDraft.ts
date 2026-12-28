@@ -68,7 +68,7 @@ export function createSalesFollowUpDraft(input: SalesFollowUpDraftInput): SalesF
     '',
     'Best,',
     '[Your name]',
-  ].join('\\n');
+  ].join('\n');
 
   return {
     status: 'draft_ready', subject, body,
