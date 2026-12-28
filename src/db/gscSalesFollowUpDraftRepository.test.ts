@@ -28,6 +28,10 @@ class FakePool {
       async query<T = Row>(sql:string, values:unknown[] = []):Promise<{rows:T[]}> {
         pool.calls.push({sql,values});
         if (sql.includes('FROM jerry_gsc_prospects')) return {rows:[pool.prospect] as T[]};
+        if (sql.includes('FROM jerry_gsc_sales_follow_up_drafts') && sql.includes('FOR UPDATE')) {
+          const row=[...pool.drafts.values()].find(item=>item.id===values[1]);
+          return {rows:(row?[row]:[]) as T[]};
+        }
         if (sql.includes('INSERT INTO jerry_gsc_sales_follow_up_drafts')) {
           const key=String(values[3]);
           if (pool.drafts.has(key)) return {rows:[]};
