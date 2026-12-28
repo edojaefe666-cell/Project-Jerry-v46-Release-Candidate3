@@ -9,6 +9,7 @@ import {
   X,
 } from 'lucide-react';
 import { apiFetch } from '../lib/apiClient';
+import { IncomeOpportunityCommerceBridgePanel } from './IncomeOpportunityCommerceBridgePanel';
 import { loadCommerceWorkspace } from '../lib/commerceWorkspace';
 import { gscCommerceWorkspaceApi } from '../lib/gscCommerceWorkspaceAdapter';
 import {
@@ -121,7 +122,7 @@ export function BusinessLab({
   onAddVenture,
   onPromoteToGoal,
 }: BusinessLabProps) {
-  const [activeSubTab, setActiveSubTab] = useState<'overview' | 'radar' | 'research' | 'sales' | 'commerce' | 'sponsorship'>('overview');
+  const [activeSubTab, setActiveSubTab] = useState<'overview' | 'radar' | 'research' | 'sales' | 'income' | 'commerce' | 'sponsorship'>('overview');
   const [newInterest, setNewInterest] = useState('');
   const [scanning, setScanning] = useState(false);
   const [scanMessage, setScanMessage] = useState<string | null>(null);
@@ -220,6 +221,7 @@ export function BusinessLab({
     currency: 'USD',
     eligibleCountries: ['US'],
     termsVersion: 'v1',
+    termsText: '',
   });
 
   const refreshCommerceOffers = async () => {
@@ -483,7 +485,8 @@ export function BusinessLab({
     if (commerceSaving) return;
     const countries = offerDraft.eligibleCountries;
     if (!offerDraft.title.trim() || !/^[1-9][0-9]*$/.test(offerDraft.amountMinorUnits) ||
-        countries.length === 0 || countries.some(country => !/^[A-Z]{2}$/.test(country))) {
+        countries.length === 0 || countries.some(country => !/^[A-Z]{2}$/.test(country)) ||
+        offerDraft.termsText.trim().length < 20 || offerDraft.termsText.trim().length > 20000) {
       setCommerceError('Enter a title, positive minor-unit amount and valid ISO country codes.');
       return;
     }
@@ -492,7 +495,7 @@ export function BusinessLab({
     setCommerceNotice(null);
     try {
       await createGscCommerceOffer({ ...offerDraft, title: offerDraft.title.trim() });
-      setOfferDraft(current => ({ ...current, title: '', amountMinorUnits: '' }));
+      setOfferDraft(current => ({ ...current, title: '', amountMinorUnits: '', termsText: '' }));
       setCommerceNotice('Draft saved. It is not published and cannot be purchased until separately approved and checkout eligibility is verified.');
       await refreshCommerceOffers();
     } catch (error) {
@@ -860,6 +863,7 @@ export function BusinessLab({
               { id: 'radar', label: `Opportunity Radar (${newAlertsCount})` },
               { id: 'research', label: 'Market Research' },
               { id: 'sales', label: 'Acquisition & Sales' },
+              { id: 'income', label: 'Income Conversion' },
               { id: 'commerce', label: 'Global Sales Offers' },
               { id: 'sponsorship', label: 'Sponsorship Review' },
             ].map((tab) => (
@@ -2131,6 +2135,8 @@ export function BusinessLab({
         </section>
       )}
 
+      {activeSubTab === 'income' && <IncomeOpportunityCommerceBridgePanel />}
+
       {activeSubTab === 'commerce' && (
         <div className="space-y-6" data-testid="global-sales-offers-panel">
           {commerceWorkspaceState && (
@@ -2295,6 +2301,12 @@ export function BusinessLab({
                 <input required maxLength={80} value={offerDraft.termsVersion} onChange={e => setOfferDraft(v => ({ ...v, termsVersion: e.target.value }))}
                   className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm" />
               </label>
+              <label className="text-xs text-slate-600 md:col-span-2 xl:col-span-4">Buyer-facing terms
+                <textarea required minLength={20} maxLength={20000} rows={5} value={offerDraft.termsText}
+                  onChange={e => setOfferDraft(v => ({ ...v, termsText: e.target.value }))}
+                  className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+                  placeholder="Describe scope, delivery, timing, revisions, refunds and support." />
+              </label>
               <div className="md:col-span-2 xl:col-span-4">
                 <button type="submit" disabled={commerceSaving} className="px-4 py-2 text-xs font-medium text-white bg-slate-900 rounded-lg disabled:opacity-50">
                   {commerceSaving ? 'Saving…' : 'Save draft offer'}
@@ -2369,6 +2381,20 @@ export function BusinessLab({
                     <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-700">{offer.status.replaceAll('_', ' ')}</span>
                   </div>
                   <p className="text-sm font-mono text-slate-800">{offer.currency} {(Number(offer.amountMinorUnits) / 100).toFixed(2)}</p>
+                  {offer.sourceOpportunityId && (
+                    <div className="rounded-md bg-slate-50 p-3 space-y-1">
+                      <p className="text-[11px] font-semibold text-slate-700">Income opportunity provenance</p>
+                      <p className="break-all text-[10px] text-slate-600">Opportunity {offer.sourceOpportunityId} · capture {offer.sourceCaptureId} · candidate #{(offer.sourceCandidateIndex ?? 0) + 1}</p>
+                      {offer.sourceSha256 && <p className="break-all text-[10px] text-slate-500">Source SHA-256 {offer.sourceSha256}</p>}
+                      <p className="text-[10px] text-amber-700">Source trust unknown; source claims remain unverified.</p>
+                    </div>
+                  )}
+                  {offer.termsText && (
+                    <details className="rounded-md border border-slate-200 p-3">
+                      <summary className="cursor-pointer text-xs font-medium text-slate-700">Buyer-facing terms · {offer.termsVersion}</summary>
+                      <p className="mt-2 whitespace-pre-wrap text-xs text-slate-600">{offer.termsText}</p>
+                    </details>
+                  )}
                   <div className="flex flex-wrap gap-2">
                     {(offer.status === 'draft' || offer.status === 'pending_owner_approval') && (
                       <button type="button" disabled={commerceSaving} onClick={() => void handleOfferDecision(offer, 'approve')} className="px-3 py-1.5 text-xs border border-slate-300 rounded-md disabled:opacity-50">Approve</button>

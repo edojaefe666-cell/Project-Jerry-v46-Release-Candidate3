@@ -149,3 +149,37 @@ The product must target customers and legitimate revenue channels across platfor
 
 **Implementation status remains incomplete:** the audited candidate contains Android-native shell evidence, but no verified iOS, Windows or macOS client/build/release evidence. Do not describe Jerry as cross-platform ready until each client passes build, installation, authentication, shared-state, commerce, financial-reporting and security tests. Android-only verification is insufficient.
 
+
+
+## Follow-up verification against Stage 2 PR #259 (2026-12-29)
+
+**Reviewed source head:** `867aff2a030cb82865aec5b180ec0660769edbf9`. This addendum supersedes older statements where later code/CI evidence is explicitly recorded; it does not convert implementation into real-world proof.
+
+### Customer delivery access
+
+- Customer-authenticated Firebase identity claim, owner/customer-scoped order list/detail, and acceptance routes are implemented in `src/routes/gscCustomerCommerceRoutes.ts`.
+- Owner delivery in `server.ts` resolves a private object under the configured owner, fetches it server-side, applies an 8 MiB cap and timeout, validates content type/bytes, and records immutable delivery digest evidence.
+- The customer route module does not register an artifact-content retrieval route. The customer order repository's detail query returns order metadata only. The existing `POST /api/storage/download-url` route requires owner authentication and an owner storage prefix; it is not a customer retrieval route.
+- Consequently, customer authentication and acceptance persistence are implemented, but customer access to the delivered artifact is **not demonstrated by this code**. This is a blocking customer-delivery security/product gap unless a separate delivery channel is documented and independently verified. The required remediation is recorded in `docs/GSC_CUSTOMER_ACCEPTANCE_AUTHENTICATION_DESIGN.md`.
+
+### Durable worker execution boundary
+
+- `src/db/autonomousTaskWorkerStore.ts` registers two durable task kinds: `workspace_audit` and `income_opportunity_review`. Both have worker entry points and commit-time verification.
+- The workspace-audit adapter reads and verifies workspace/commercial-pipeline snapshots; it is not a general executor for requested external work.
+- The income-opportunity-review adapter evaluates owner-scoped qualification evidence and commits a result marked `pending_owner_review`. Its task policy requires zero financial impact, no approval bypass, and zero expected/projected revenue. It does not contact prospects, submit applications, publish offers, fulfil orders, or collect revenue.
+- Therefore, the worker foundation is more than a narrative-only completion mechanism for these two supported task kinds, but the broader autonomous operating brain acceptance criterion remains **not met**: no verified general operational adapter set was found in this worker registry.
+
+### Latest CI evidence carried forward
+
+At code commit `a2b1770d2750f840b9d5fdafe1e5de78f8a2662b`, Jerry CI run 14053, PostgreSQL verification run 1301, and Android Native Verification run 6422 passed as recorded in the customer acceptance design document. Documentation-only commits `1b9aa66799effe03f460bed2a35f7311f735d2c2` and `867aff2a030cb82865aec5b180ec0660769edbf9` triggered no new workflow runs. Thus these CI results remain evidence for the tested code head, not a fresh run on the documentation head.
+
+### Stage 2 gate disposition
+
+- Customer artifact retrieval and its security tests: **open; implementation gap found**.
+- Real customer authentication, actual artifact receipt, and acceptance: **not evidenced; requires a real consenting customer and verified delivery path**.
+- Actual provider settlement and realized revenue: **not evidenced by code review; requires provider records and matching ledger entries**.
+- Complete costs and profitability: **not evidenced; requires reconciled direct and allocated costs, refunds/fees, and currency-separated contribution calculations**.
+- General autonomous task execution: **partial foundation only; real-world adapters and verified operational outcomes remain open**.
+- Final Stage 2 acceptance and owner release approval: **blocked by the above gates**.
+
+No customer communication, payment, payout, application submission, production enablement, deployment, merge, or release is authorized by this audit. Do not label Stage 2 complete until each gate has independently reviewable evidence and the owner has approved release.

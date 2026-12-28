@@ -2,8 +2,11 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   createGscCommerceOffer,
+  createIncomeOpportunityCommerceOfferDraft,
   decideGscCommerceOffer,
   getGscCommerceOfferHistory,
+  listIncomeCommerceOpportunities,
+  listIncomeCommerceReviewCandidates,
   getGscCheckoutReadiness,
   listGscCommerceOffers,
 } from './gscCommerceOffersClient.ts';
@@ -34,6 +37,7 @@ test('draft creation sends explicit currency, minor units and country allowlist'
       brand: 'company', offerType: 'software', salesModel: 'direct_digital',
       title: 'Jerry SaaS', amountMinorUnits: '1250', currency: 'USD',
       eligibleCountries: ['US'], termsVersion: 'v1',
+      termsText: 'The buyer receives the software service under the stated subscription terms.',
     });
     assert.equal(calls[0].url, '/api/gsc/commerce/offers');
     assert.equal(calls[0].init?.method, 'POST');
@@ -41,6 +45,7 @@ test('draft creation sends explicit currency, minor units and country allowlist'
       brand: 'company', offerType: 'software', salesModel: 'direct_digital',
       title: 'Jerry SaaS', amountMinorUnits: '1250', currency: 'USD',
       eligibleCountries: ['US'], termsVersion: 'v1',
+      termsText: 'The buyer receives the software service under the stated subscription terms.',
     });
   });
 });
@@ -67,5 +72,31 @@ test('checkout readiness contract keeps checkout disabled and requires customer 
     await getGscCheckoutReadiness();
     assert.equal(calls[0].url, '/api/gsc/commerce/checkout-readiness');
     assert.equal(calls[0].init?.method, undefined);
+  });
+});
+test('income opportunity conversion requires explicit owner action and posts to the integrated endpoint', async () => {
+  await withFetchMock(async calls => {
+    await createIncomeOpportunityCommerceOfferDraft('opportunity/1', {
+      captureId: 'capture-1', sourceSha256: 'a'.repeat(64), candidateIndex: 0,
+      action: 'create_commerce_offer_draft', confirmDraftCreation: true,
+      offerTitle: 'Website care package', amountMinorUnits: '50000', currency: 'NGN',
+      eligibleCountries: ['NG'], termsVersion: 'v1',
+      termsText: 'Deliver the agreed maintenance service within the stated service period.',
+      brand: 'personal', salesModel: 'direct_digital',
+    });
+    assert.equal(calls[0].url, '/api/gsc/income-opportunities/opportunity%2F1/commerce-offer-draft');
+    assert.equal(calls[0].init?.method, 'POST');
+    const body = JSON.parse(String(calls[0].init?.body));
+    assert.equal(body.action, 'create_commerce_offer_draft');
+    assert.equal(body.confirmDraftCreation, true);
+    assert.equal(body.offerTitle, 'Website care package');
+  });
+});
+test('income opportunity list and candidate evidence use owner-scoped read endpoints', async () => {
+  await withFetchMock(async calls => {
+    await listIncomeCommerceOpportunities();
+    assert.equal(calls[0].url, '/api/gsc/income-opportunities');
+    await listIncomeCommerceReviewCandidates('opportunity/one');
+    assert.equal(calls[1].url, '/api/gsc/income-opportunities/opportunity%2Fone/qualification-candidates');
   });
 });
