@@ -9,6 +9,9 @@ on:
       - 'src/db/schema.ts'
       - 'src/db/migrationPool.ts'
       - 'src/db/drizzle.config.ts'
+      - 'src/db/gscCommerceOrderAcceptance.pg.integration.test.ts'
+      - 'src/db/gscCommerceOrderRepository.ts'
+      - 'src/db/gscCustomerIdentityBindingStore.ts'
       - 'package.json'
       - 'bun.lock'
       - '.github/workflows/foundational-postgres-verification.yml'
@@ -65,5 +68,14 @@ jobs:
           SQL_ADMIN_USER: jerry_test
           SQL_ADMIN_PASSWORD: jerry_test_only
         run: bun run db:test:push
+      - name: Verify concurrent customer delivery acceptance against disposable PostgreSQL
+        env:
+          NODE_ENV: test
+          JERRY_GSC_ACCEPTANCE_TEST_DATABASE: "1"
+          SQL_HOST: 127.0.0.1
+          SQL_USER: jerry_test
+          SQL_PASSWORD: jerry_test_only
+          SQL_DB_NAME: jerry_test
+        run: node --import tsx --test src/db/gscCommerceOrderAcceptance.pg.integration.test.ts
       - name: Verify restricted runtime and audit privilege boundaries
         run: node --import tsx scripts/test-migration-runtime-privileges.ts
