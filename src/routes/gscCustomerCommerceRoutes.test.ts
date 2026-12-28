@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import test from 'node:test';
-import express, { type Request, type RequestHandler } from 'express';
+import express, { type RequestHandler } from 'express';
 import type { AuthRequest } from '../middleware/auth.ts';
 import {
   registerGscCustomerCommerceRoutes,
@@ -140,6 +140,15 @@ test('order list derives customer scope from the authenticated Firebase UID', as
   ]);
 });
 
+test('unlinked Firebase identities cannot list customer orders', async () => {
+  const h = harness({ customerId: null });
+  await withApi(h.app, async url => {
+    const response = await fetch(`${url}/api/gsc/customer/orders`);
+    assert.equal(response.status, 404);
+  });
+  assert.deepEqual(h.calls, [{ method: 'resolve', args: ['firebase-customer-a'] }]);
+});
+
 test('order detail returns 404 for an order outside the authenticated customer scope', async () => {
   const h = harness({ order: null });
   await withApi(h.app, async url => {
@@ -169,7 +178,7 @@ test('delivery acceptance passes the authenticated Firebase UID, not a body-supp
   ]);
 });
 
-test('delivery acceptance rejects malformed order IDs and idempotency keys before repository access', async () => {
+test('delivery acceptance rejects malformed idempotency keys before repository access', async () => {
   const h = harness();
   await withApi(h.app, async url => {
     const response = await fetch(`${url}/api/gsc/customer/orders/order-a/accept`, {
@@ -180,6 +189,23 @@ test('delivery acceptance rejects malformed order IDs and idempotency keys befor
     assert.equal(response.status, 400);
   });
   assert.deepEqual(h.calls, []);
+});
+
+test('delivery acceptance hides orders that are not bound to the authenticated customer', async () => {
+  const h = harness({
+    accept: async () => { throw new Error('Order not found for customer identity.'); },
+  });
+  await withApi(h.app, async url => {
+    const response = await fetch(`${url}/api/gsc/customer/orders/foreign-order/accept`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ requestKey: 'request-key-123' }),
+    });
+    assert.equal(response.status, 404);
+  });
+  assert.deepEqual(h.calls, [
+    { method: 'accept', args: ['foreign-order', 'firebase-customer-a', 'request-key-123'] },
+  ]);
 });
 
 test('delivery acceptance maps ineligible or replay-conflicting requests to HTTP 409', async () => {
