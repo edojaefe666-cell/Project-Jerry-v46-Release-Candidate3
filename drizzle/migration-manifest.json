@@ -443,6 +443,11 @@
       "filename": "0094_gsc_customer_delivery_acceptances.sql",
       "sha256": "6ba61343967705d6d4ecea7de76a17bc4b74258ae66555dbb32324352a407793",
       "provenance": "repository_snapshot"
+    },
+    {
+      "filename": "0095_gsc_sales_follow_up_drafts.sql",
+      "sha256": "a3f7f99798fdd67736824ffca3a19f8ecacc238478082c4b0aef1e0ba0b3e39d",
+      "provenance": "repository_snapshot"
     }
   ]
 }
