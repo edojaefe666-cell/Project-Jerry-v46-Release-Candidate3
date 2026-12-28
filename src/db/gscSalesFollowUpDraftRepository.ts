@@ -128,6 +128,61 @@ export class PostgresGscSalesFollowUpDraftRepository {
     }
   }
 
+  async decideReview(input: {
+    draftId: string;
+    decision: 'approved' | 'rejected';
+    reviewNote?: string;
+  }): Promise<PersistedSalesFollowUpDraft> {
+    const draftId = bounded(input.draftId, 1, 80, 'Draft ID');
+    if (input.decision !== 'approved' && input.decision !== 'rejected') {
+      throw new Error('Review decision must be approved or rejected.');
+    }
+    const reviewNote = input.reviewNote === undefined ? null : bounded(input.reviewNote, 1, 1000, 'Review note');
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      const current = await client.query<PersistedSalesFollowUpDraft>(
+        `SELECT draft_id AS id,prospect_id AS "prospectId",subject,body,
+          permission_status AS "permissionStatus",review_status AS "reviewStatus",
+          evidence_fingerprint AS "evidenceFingerprint",created_at AS "createdAt",
+          reviewed_at AS "reviewedAt",review_note AS "reviewNote"
+         FROM jerry_gsc_sales_follow_up_drafts
+         WHERE owner_uid=$1 AND draft_id=$2 FOR UPDATE`,
+        [this.ownerUid,draftId],
+      );
+      const existing = current.rows[0];
+      if (!existing) throw new Error('Sales follow-up draft was not found in this owner account.');
+      if (existing.reviewStatus !== 'pending') {
+        throw new Error(`Sales follow-up draft was already reviewed as ${existing.reviewStatus}.`);
+      }
+      const updated = await client.query<PersistedSalesFollowUpDraft>(
+        `UPDATE jerry_gsc_sales_follow_up_drafts
+         SET review_status=$3,reviewed_at=now(),reviewed_by_uid=$1,review_note=$4
+         WHERE owner_uid=$1 AND draft_id=$2 AND review_status='pending'
+         RETURNING draft_id AS id,prospect_id AS "prospectId",subject,body,
+           permission_status AS "permissionStatus",review_status AS "reviewStatus",
+           evidence_fingerprint AS "evidenceFingerprint",created_at AS "createdAt",
+           reviewed_at AS "reviewedAt",review_note AS "reviewNote"`,
+        [this.ownerUid,draftId,input.decision,reviewNote],
+      );
+      const record = updated.rows[0];
+      if (!record) throw new Error('Sales follow-up draft review lost its pending-state race.');
+      await client.query(
+        `INSERT INTO jerry_gsc_sales_follow_up_draft_events
+          (event_id,owner_uid,draft_id,event_type,actor_uid,details)
+         VALUES ($1,$2,$3,$4,$2,$5::jsonb)`,
+        [randomUUID(),this.ownerUid,draftId,input.decision,JSON.stringify({reviewNote})],
+      );
+      await client.query('COMMIT');
+      return record;
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
   async listPending(limit = 100): Promise<PersistedSalesFollowUpDraft[]> {
     if (!Number.isInteger(limit) || limit < 1 || limit > 200) throw new Error('Limit must be between 1 and 200.');
     const result = await this.pool.query<PersistedSalesFollowUpDraft>(
