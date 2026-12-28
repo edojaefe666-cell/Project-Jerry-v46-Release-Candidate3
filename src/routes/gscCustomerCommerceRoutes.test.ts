@@ -61,8 +61,8 @@ function harness(overrides: {
         return overrides.customerId === undefined ? 'customer-a' : overrides.customerId;
       },
     }),
-    retrieveDeliveryArtifact: async (ownerUid, customerId, orderId) => {
-      calls.push({ method: 'retrieve', args: [ownerUid, customerId, orderId] });
+    retrieveDeliveryArtifact: async (ownerUid, evidence) => {
+      calls.push({ method: 'retrieve', args: [ownerUid, evidence.artifactId, evidence.artifactVersion, evidence.artifactSha256] });
       return overrides.artifact === undefined ? { fileName: 'result.pdf', contentType: 'application/pdf', bytes: new Uint8Array([37,80,68,70,45,49]) } : overrides.artifact;
     },
     createOrdersRepository: () => ({
@@ -194,6 +194,20 @@ test('customer artifact retrieval hides orders without immutable customer-bound 
   ]);
 });
 
+test('customer artifact retrieval rejects unsupported artifact versions and malformed digests', async () => {
+  const h = harness({
+    artifactEvidence: { artifactId: 'artifact-a', artifactVersion: 2, artifactSha256: 'a'.repeat(64) },
+  });
+  await withApi(h.app, async url => {
+    const response = await fetch(`${url}/api/gsc/customer/orders/order-a/artifact`);
+    assert.equal(response.status, 404);
+  });
+  assert.deepEqual(h.calls, [
+    { method: 'resolve', args: ['firebase-customer-a'] },
+    { method: 'artifact-evidence', args: ['customer-a', 'order-a'] },
+  ]);
+});
+
 test('customer artifact retrieval returns attachment bytes only after authenticated customer scoping', async () => {
   const h = harness();
   await withApi(h.app, async url => {
@@ -207,7 +221,7 @@ test('customer artifact retrieval returns attachment bytes only after authentica
   assert.deepEqual(h.calls, [
     { method: 'resolve', args: ['firebase-customer-a'] },
     { method: 'artifact-evidence', args: ['customer-a', 'order-a'] },
-    { method: 'retrieve', args: ['jerry-owner', 'customer-a', 'order-a'] },
+    { method: 'retrieve', args: ['jerry-owner', 'artifact-a', 1, 'a'.repeat(64)] },
   ]);
 });
 
