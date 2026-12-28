@@ -24,7 +24,7 @@ function clean(value: unknown, label: string, maxLength: number, optional = fals
   if (optional && (value === undefined || value === null || value === '')) return '';
   if (typeof value !== 'string') throw new Error(`A valid ${label} is required.`);
   const result = value.trim();
-  if (!result || result.length > maxLength || /[\\u0000-\\u001f\\u007f]/.test(result)) {
+  if (!result || result.length > maxLength || /[\u0000-\u001f\u007f]/.test(result)) {
     throw new Error(`A valid ${label} is required.`);
   }
   return result;
