@@ -87,5 +87,3 @@ test('a persisted GSC opt-out or suppression blocks the mapped draft', () => {
     assert.equal(result.body, null);
   }
 });
-
-import './salesFollowUpDraftRepositoryTestRegistration.ts';
