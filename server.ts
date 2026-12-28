@@ -550,12 +550,8 @@ async function startServer() {
       new PostgresGscCustomerIdentityBindingStore(pool, ownerUid, emailHmacSecret),
     createOrdersRepository: (ownerUid, emailHmacSecret) =>
       new PostgresGscCommerceOrderRepository(pool, ownerUid, emailHmacSecret),
-    retrieveDeliveryArtifact: async (ownerUid, customerId, orderId) => {
-      const repository = new PostgresGscCommerceOrderRepository(
-        pool, ownerUid, process.env.JERRY_GSC_CUSTOMER_EMAIL_HMAC_SECRET ?? '',
-      );
-      const evidence = await repository.getCustomerDeliveryArtifact(customerId, orderId);
-      if (!evidence) return null;
+    retrieveDeliveryArtifact: async (ownerUid, evidence) => {
+      if (evidence.artifactVersion !== 1 || !/^[a-f0-9]{64}$/i.test(evidence.artifactSha256)) return null;
       const ownerEmail = ownerUid === process.env.JERRY_OWNER_UID?.trim()
         ? (await pool.query<{ email: string }>('SELECT email FROM users WHERE uid=$1 LIMIT 1', [ownerUid])).rows[0]?.email
         : undefined;
@@ -596,7 +592,7 @@ async function startServer() {
         throw new Error('Stored customer artifact digest does not match immutable delivery evidence.');
       }
       return { fileName: metadata.fileName, contentType: verified.contentType, bytes };
-    },
+    }
   });
 
   app.get('/api/gsc/income-opportunities', requireAuth, async (req: AuthRequest, res) => {
