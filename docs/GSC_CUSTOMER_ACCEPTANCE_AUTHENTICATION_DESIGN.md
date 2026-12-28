@@ -1,61 +1,44 @@
-# GSC customer-authenticated delivery acceptance design
+# GSC customer-authenticated delivery acceptance
 
-Status: design gate only. This document does not enable customer acceptance, send invitations, create customer accounts, or authorize production use.
+Status: implementation present in PR #259; security and operational release gates remain open. This document records the implemented boundary and outstanding verification. It does not authorize customer contact, production use, payment activity, or release.
 
-## Current verified boundary
+## Implemented boundary (source review)
 
-The existing GSC customer table has owner-scoped customer IDs and a keyed email identifier, but no authenticated customer identity. The existing Firebase middleware is configured for the single owner. The commerce order repository deliberately rejects owner-supplied acceptance references. That fail-closed behavior must remain until the complete design below is implemented and tested.
+- Customer authentication is separate from owner authentication. Firebase ID tokens are verified with revocation checking and a verified email claim is required.
+- The identity-claim route HMACs the verified email and binds it to exactly one registered customer within the configured owner scope. Existing customer/UID bindings cannot be silently reassigned.
+- Customer order reads resolve the customer from the authenticated Firebase UID and constrain order queries by owner and customer.
+- Owner delivery resolves private storage metadata under the authenticated owner, downloads the private object server-side with a 20-second timeout and an 8 MiB streaming cap, verifies actual bytes/content type, then persists the digest and immutable delivery evidence.
+- Customer acceptance requires the bound Firebase UID, an order in delivered state, and immutable delivered artifact evidence. It locks the order row and commits the order transition, accepted event, and immutable acceptance record in one transaction.
+- Replays using the same request key and identical evidence return the original acceptance. A request-key reuse for different evidence is rejected.
+- Acceptance does not invoke payment capture, settlement, payout, or other external effects. The legacy owner-supplied acceptance method remains fail-closed.
 
-The existing order event table is append-only. The order currently has a delivery reference only in the event evidence; the order row does not provide a canonical immutable artifact digest suitable for customer acceptance. A free-form reference is not sufficient.
+Relevant implementation: `src/middleware/customerAuthCore.ts`, `src/db/gscCustomerIdentityBindingStore.ts`, `src/db/gscCommerceOrderRepository.ts`, `src/lib/gscStoredDeliveryArtifact.ts`, and migrations 0092–0094.
 
-## Security model
+## Important distinction: request key versus authentication challenge
 
-1. Keep the existing owner authentication middleware and all owner routes unchanged.
-2. Add a separate customer-authentication middleware for customer-facing routes. It must verify Firebase ID tokens with revocation checking and require a verified email claim. It must not grant owner privileges or accept owner UIDs, customer IDs, or actor roles from request bodies.
-3. Link a customer identity only after proof of control of the registered customer email. A verified Firebase email claim must be normalized and HMACed with the same server-side customer-email secret, then matched to exactly one customer record within the owner scope. Do not link on display name, unverified email, caller-supplied customer ID, or owner-supplied reference alone.
-4. Persist the Firebase UID as a unique identity binding for that owner/customer. A UID already bound to another customer must fail closed. Email changes require a separate verified relinking workflow and immutable audit event; never silently rebind.
-5. Customer-facing reads and writes must derive the customer record from the verified token identity and server-side mapping. Every order query must constrain owner UID and customer ID together.
-6. Acceptance is allowed only for an order in `delivered` state and only for the customer bound to that exact order.
-7. The delivered artifact must be represented by a canonical immutable artifact ID, version, SHA-256 digest, and delivery timestamp. Acceptance records must bind all of these fields. Replacing or revising a deliverable requires a new version and a new delivery event; it must not rewrite the artifact already delivered.
-8. Persist acceptance and the append-only order event in one database transaction while locking the order row. The transaction must verify the current state, customer binding, artifact version/digest, and one-time acceptance nonce before changing status to `accepted`.
-9. Replays by the same authenticated customer for the same artifact may return the already-recorded acceptance result idempotently. A different customer, artifact, digest, or nonce must never be treated as a successful replay.
-10. Do not let acceptance itself trigger payment capture, payout, contract expansion, or any external side effect.
+The acceptance `requestKey` is an idempotency key supplied by the authenticated customer. It is not a cryptographic authentication challenge and must never be treated as proof of identity. Identity proof comes from the verified Firebase token and the immutable owner-scoped UID/customer binding. If the product requires an additional challenge, it must be separately designed, delivered over a customer-verified channel, and implemented with secure randomness, hashed storage, expiry, one-time consumption, attempt limits, and revocation before that feature is enabled.
 
-## One-time challenge requirements
+## Verification already represented in tests and CI
 
-If an additional challenge is required beyond verified Firebase authentication, generate at least 256 bits of cryptographically secure randomness. Store only a keyed hash/digest, bind it to owner, customer, order, artifact version and digest, and enforce expiry, one-time consumption, attempt limits and revocation. Never log or return the raw secret after initial issuance. Challenge delivery must use a customer-verified channel and remain disabled until the owner explicitly authorizes the communication workflow. A challenge sent to an unverified or owner-controlled address is not customer authentication.
+- Verified-email authentication and rejection of invalid customer identity claims.
+- Exact-one customer email-HMAC match; rejection of missing or ambiguous matches.
+- Prevention of silent customer/UID reassignment and owner-scoped UID resolution.
+- Customer acceptance of a delivered order with immutable artifact evidence.
+- Rejection of a different Firebase customer, non-delivered order, missing artifact, and mismatched request-key replay.
+- Same-customer idempotent replay and transaction rollback when acceptance evidence cannot be inserted.
+- Private artifact owner lookup, byte verification, unsupported version rejection, and no persistence on verification failure.
+- PR CI previously passed main Jerry CI, PostgreSQL 16/17 migration verification, and Android API 29/API 35 verification. Those CI results do not prove real customer use or production readiness.
 
-## Data and migration requirements
+## Outstanding security and operational checks
 
-A future migration should add, at minimum:
-
-- A nullable customer Firebase UID with an appropriate uniqueness constraint scoped to the owner.
-- A verified-identity binding timestamp and identity-provider marker.
-- Canonical delivered artifact ID, version, digest and delivery timestamp on a durable delivery record (prefer a separate delivery table if multiple deliveries/revisions are supported).
-- An acceptance record containing owner, order, customer, authenticated Firebase UID, artifact ID/version/digest, accepted timestamp, and immutable event ID.
-- If challenges are used: hashed challenge, bound identifiers/digest, expiry, consumed timestamp, attempt count and revocation state.
-
-Use foreign keys and uniqueness constraints to prevent cross-owner and cross-customer binding. Append-only evidence must be protected against update/delete by database triggers or equivalent controls. Do not store raw email addresses, raw challenge secrets, or unnecessary personal data.
-
-## Required tests before enabling any route
-
-- Missing, malformed, expired and revoked Firebase token.
-- Unverified email claim and email-HMAC mismatch.
-- Unknown customer identity and identity already bound elsewhere.
-- Owner token presented to customer route and customer token presented to owner-only route.
-- Customer A attempting to read or accept Customer B's order.
-- Customer accepting an order belonging to another owner.
-- Acceptance attempted before delivery or after cancellation/refund.
-- Wrong artifact ID, version or digest.
-- Expired, revoked, guessed, over-attempted and replayed challenge.
-- Duplicate concurrent acceptance requests (only one durable event).
-- Same-customer idempotent replay returns the original evidence without creating a second event.
-- Database rollback leaves neither status change nor partial acceptance event.
-- Append-only event and acceptance record reject mutation/deletion.
-- No payment, settlement, payout, or other external side effect is invoked by acceptance.
+- Add a real PostgreSQL concurrency/integration test proving simultaneous acceptance requests create exactly one accepted event and one immutable acceptance record. Existing unit tests assert locking SQL and replay behavior but do not simulate concurrent database transactions.
+- Complete route-level tests for customer/owner token separation, cross-customer read/accept attempts, malformed request bodies, and route error mapping.
+- Verify database triggers reject mutation/deletion of both delivery and acceptance evidence on supported PostgreSQL versions.
+- Review the identity-claim and acceptance routes as an end-to-end customer journey before any real customer is invited.
+- Confirm customer-facing artifact access is separately authorized and does not expose private storage keys or URLs.
+- Complete actual customer authentication and delivery acceptance only with a real, consenting customer and recorded evidence. Do not manufacture acceptance evidence.
+- Keep payment, settlement, revenue, and profitability verification separate from delivery acceptance.
 
 ## Release gates
 
-Keep the existing `acceptDelivery` fail-closed implementation unchanged until all tests above pass, the customer identity-linking flow is reviewed, migration verification passes on supported PostgreSQL versions, and security review confirms owner/customer separation. Do not send invitations, contact customers, or enable the route in production as part of this design milestone.
-
-Customer acceptance is operational evidence of receipt/approval of a specific deliverable; it is not by itself proof of payment, settlement, profitability, or customer satisfaction beyond the exact acceptance statement recorded.
+No customer invitations or communications, production enablement, payment activity, deployment, merge, or release are authorized by this document. Customer acceptance records only the bound customer's acceptance of the exact delivered artifact; it is not proof of payment, settlement, profitability, or broader customer satisfaction.
