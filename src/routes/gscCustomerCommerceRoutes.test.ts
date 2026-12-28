@@ -208,6 +208,20 @@ test('customer artifact retrieval rejects unsupported artifact versions and malf
   ]);
 });
 
+test('customer artifact retrieval rejects malformed immutable digests before storage access', async () => {
+  const h = harness({
+    artifactEvidence: { artifactId: 'artifact-a', artifactVersion: 1, artifactSha256: 'not-a-digest' },
+  });
+  await withApi(h.app, async url => {
+    const response = await fetch(`${url}/api/gsc/customer/orders/order-a/artifact`);
+    assert.equal(response.status, 404);
+  });
+  assert.deepEqual(h.calls, [
+    { method: 'resolve', args: ['firebase-customer-a'] },
+    { method: 'artifact-evidence', args: ['customer-a', 'order-a'] },
+  ]);
+});
+
 test('customer artifact retrieval returns attachment bytes only after authenticated customer scoping', async () => {
   const h = harness();
   await withApi(h.app, async url => {
