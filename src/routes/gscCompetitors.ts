@@ -16,6 +16,7 @@ import { validateGscSeoCrawlTarget } from '../lib/gscSeoAuditEngine.ts';
 import { validateGscCountryEvidence, type GscCountryEvidenceEnvelope } from '../lib/gscCustomerCountryEvidence.ts';
 import { PostgresGscCommerceOrderRepository } from '../db/gscCommerceOrderRepository.ts';
 import { PostgresGscProspectRepository } from '../db/gscProspectRepository.ts';
+import { PostgresGscSalesFollowUpDraftRepository } from '../db/gscSalesFollowUpDraftRepository.ts';
 import { getGscDailyNetProfitReport } from '../db/gscDailyNetProfitReportStore.ts';
 import { createSponsorshipProposalVersion, appendSponsorshipReviewEvent, listSponsorshipReviewHistory, listSponsorshipProposalVersions, listSponsorshipReceiptJournalLinks, listSponsorshipOpportunities, createSponsorshipOpportunity, recordSponsorshipRecognitionOwnerDecision, buildSponsorshipRecognitionReviewFromPersistedEvidence } from '../db/sponsorshipReviewStore.ts';
 import { prepareOwnerSubmittedSponsorshipDraft } from '../lib/sponsorshipReviewPolicy.ts';
@@ -326,6 +327,73 @@ export function createGscCompetitorRouter(dependencies: GscCompetitorRouterDepen
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Prospect could not be suppressed.';
       response.status(/not found/i.test(message) ? 404 : 400).json({ error: message });
+    }
+  });
+
+  // Sales follow-up drafts are durable owner-review items, never outbound messages.
+  router.post('/commerce/prospects/:prospectId/follow-up-drafts', async (request: Request, response: Response): Promise<void> => {
+    const ownerUid = authenticatedOwnerUid(request);
+    const configuredOwnerUid = dependencies.configuredOwnerUid?.trim();
+    if (!ownerUid) { response.status(401).json({ error: 'Authenticated owner identity is required.' }); return; }
+    if (!configuredOwnerUid) { response.status(503).json({ error: 'Jerry owner identity is not configured.' }); return; }
+    if (ownerUid !== configuredOwnerUid) { response.status(403).json({ error: 'Only the configured Jerry owner may create sales follow-up drafts.' }); return; }
+    const body = request.body as { businessName?: unknown; recipientName?: unknown } | null;
+    const idempotencyKey = String(request.header('Idempotency-Key') ?? '').trim();
+    if (!idempotencyKey) { response.status(400).json({ error: 'Idempotency-Key header is required.' }); return; }
+    try {
+      if (typeof body?.businessName !== 'string') throw new Error('Business name is required.');
+      if (body.recipientName !== undefined && typeof body.recipientName !== 'string') throw new Error('Recipient name must be text.');
+      const draft = await new PostgresGscSalesFollowUpDraftRepository(dependencies.pool, ownerUid).createPending({
+        prospectId: request.params.prospectId,
+        businessName: body.businessName,
+        recipientName: typeof body.recipientName === 'string' ? body.recipientName : undefined,
+        idempotencyKey,
+      });
+      response.status(201).json({ draft, sendAllowed: false, contactAttempted: false });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Sales follow-up draft could not be created.';
+      response.status(/not found/i.test(message) ? 404 : /idempotency key/i.test(message) ? 409 : 400).json({ error: message });
+    }
+  });
+
+  router.get('/commerce/follow-up-drafts', async (request: Request, response: Response): Promise<void> => {
+    const ownerUid = authenticatedOwnerUid(request);
+    const configuredOwnerUid = dependencies.configuredOwnerUid?.trim();
+    if (!ownerUid) { response.status(401).json({ error: 'Authenticated owner identity is required.' }); return; }
+    if (!configuredOwnerUid) { response.status(503).json({ error: 'Jerry owner identity is not configured.' }); return; }
+    if (ownerUid !== configuredOwnerUid) { response.status(403).json({ error: 'Only the configured Jerry owner may view sales follow-up drafts.' }); return; }
+    try {
+      const limit = request.query.limit === undefined ? 100 : Number(request.query.limit);
+      const drafts = await new PostgresGscSalesFollowUpDraftRepository(dependencies.pool, ownerUid).listPending(limit);
+      response.json({ drafts, sendAllowed: false });
+    } catch (error) {
+      response.status(400).json({ error: error instanceof Error ? error.message : 'Sales follow-up review queue is unavailable.' });
+    }
+  });
+
+  router.post('/commerce/follow-up-drafts/:draftId/review', async (request: Request, response: Response): Promise<void> => {
+    const ownerUid = authenticatedOwnerUid(request);
+    const configuredOwnerUid = dependencies.configuredOwnerUid?.trim();
+    if (!ownerUid) { response.status(401).json({ error: 'Authenticated owner identity is required.' }); return; }
+    if (!configuredOwnerUid) { response.status(503).json({ error: 'Jerry owner identity is not configured.' }); return; }
+    if (ownerUid !== configuredOwnerUid) { response.status(403).json({ error: 'Only the configured Jerry owner may review sales follow-up drafts.' }); return; }
+    const body = request.body as { decision?: unknown; reviewNote?: unknown } | null;
+    if (body?.decision !== 'approved' && body?.decision !== 'rejected') {
+      response.status(400).json({ error: 'Decision must be approved or rejected.' }); return;
+    }
+    if (body.reviewNote !== undefined && typeof body.reviewNote !== 'string') {
+      response.status(400).json({ error: 'Review note must be text.' }); return;
+    }
+    try {
+      const draft = await new PostgresGscSalesFollowUpDraftRepository(dependencies.pool, ownerUid).decideReview({
+        draftId: request.params.draftId,
+        decision: body.decision,
+        reviewNote: typeof body.reviewNote === 'string' ? body.reviewNote : undefined,
+      });
+      response.json({ draft, sendAllowed: false, contactAttempted: false });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Sales follow-up review could not be recorded.';
+      response.status(/not found/i.test(message) ? 404 : /already reviewed|race/i.test(message) ? 409 : 400).json({ error: message });
     }
   });
 
