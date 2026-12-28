@@ -10,6 +10,7 @@ export interface GscCustomerOrdersRepository {
   listCustomerOrders(customerId: string): Promise<unknown[]>;
   getCustomerOrder(customerId: string, orderId: string): Promise<unknown | null>;
   acceptCustomerDelivery(orderId: string, firebaseUid: string, requestKey: string): Promise<unknown>;
+  getCustomerDeliveryArtifact(customerId: string, orderId: string): Promise<{ artifactId: string; artifactVersion: number; artifactSha256: string } | null>;
 }
 
 export interface GscCustomerCommerceRouteDependencies {
@@ -19,6 +20,7 @@ export interface GscCustomerCommerceRouteDependencies {
   getConfiguration: () => { ownerUid?: string; emailHmacSecret: string };
   createIdentityStore: (ownerUid: string, emailHmacSecret: string) => GscCustomerIdentityStore;
   createOrdersRepository: (ownerUid: string, emailHmacSecret: string) => GscCustomerOrdersRepository;
+  retrieveDeliveryArtifact: (ownerUid: string, customerId: string, orderId: string) => Promise<{ fileName: string; contentType: string; bytes: Uint8Array } | null>;
 }
 
 /** Register customer identity and order endpoints with production dependencies injected. */
@@ -118,6 +120,54 @@ export function registerGscCustomerCommerceRoutes(deps: GscCustomerCommerceRoute
       } catch (error) {
         console.error('GSC customer order read failed:', error);
         res.status(503).json({ error: 'Customer order is temporarily unavailable.' });
+      }
+    },
+  );
+
+  app.get(
+    '/api/gsc/customer/orders/:orderId/artifact',
+    authenticate,
+    rateLimit('gsc-customer-order-artifact-read', 10, 15 * 60 * 1000),
+    async (req: AuthRequest, res) => {
+      const { ownerUid, emailHmacSecret } = getConfiguration();
+      const firebaseUid = req.user?.uid;
+      const orderId = typeof req.params.orderId === 'string' ? req.params.orderId.trim() : '';
+      if (!ownerUid || Buffer.byteLength(emailHmacSecret, 'utf8') < 32 || !firebaseUid) {
+        res.status(503).json({ error: 'Customer artifact access is not configured.' });
+        return;
+      }
+      if (!orderId || orderId.length > 80) {
+        res.status(400).json({ error: 'A valid order ID is required.' });
+        return;
+      }
+      try {
+        const identityStore = createIdentityStore(ownerUid, emailHmacSecret);
+        const customerId = await identityStore.resolveCustomerId(firebaseUid);
+        if (!customerId) {
+          res.status(404).json({ error: 'Artifact was not found.' });
+          return;
+        }
+        const repository = createOrdersRepository(ownerUid, emailHmacSecret);
+        const evidence = await repository.getCustomerDeliveryArtifact(customerId, orderId);
+        if (!evidence) {
+          res.status(404).json({ error: 'Artifact was not found.' });
+          return;
+        }
+        const artifact = await deps.retrieveDeliveryArtifact(ownerUid, customerId, orderId);
+        if (!artifact) {
+          res.status(404).json({ error: 'Artifact was not found.' });
+          return;
+        }
+        const safeName = artifact.fileName.replace(/[\\/"\r\n\u0000-\u001f\u007f]/g, '_').slice(0, 180) || 'delivery-artifact';
+        res.setHeader('Content-Type', artifact.contentType);
+        res.setHeader('Content-Disposition', `attachment; filename="${safeName}"`);
+        res.setHeader('Content-Length', String(artifact.bytes.byteLength));
+        res.setHeader('Cache-Control', 'private, no-store, max-age=0');
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        res.status(200).send(Buffer.from(artifact.bytes));
+      } catch (error) {
+        console.error('GSC customer artifact retrieval failed:', error);
+        res.status(503).json({ error: 'Customer artifact is temporarily unavailable.' });
       }
     },
   );
