@@ -24,6 +24,7 @@ class FakePool {
   }
 
   async connect() {
+    const pool = this;
     return {
       query: async <Row = Record<string, unknown>>(sql: string, values: unknown[] = []): Promise<{ rows: Row[] }> => {
         this.transactionQueries.push({ sql, values });
