@@ -33,9 +33,9 @@ import { btcToSatoshis } from './src/lib/btcUnits.ts';
 import { validateIncomingBitcoinPayment } from './src/lib/bitcoinSettlement.ts';
 import { resolveSettlementApprovalStatus } from './src/lib/settlementApproval.ts';
 import { requireAuth, type AuthRequest } from './src/middleware/auth.ts';
-import { PostgresGscCustomerIdentityBindingStore } from './src/db/gscCustomerIdentityBindingStore.ts';
-import { createRequireCustomerAuth } from './src/middleware/customerAuthCore.ts';
 import { createSharedOwnerRateLimiter } from './src/db/rateLimitStore.ts';
+import { createRequireCustomerAuth } from './src/middleware/customerAuthCore.ts';
+import { registerGscCustomerCommerceRoutes } from './src/routes/gscCustomerCommerceRoutes.ts';
 import { androidWebViewCors } from './src/middleware/androidWebViewCors.ts';
 import { createNeonStoragePresignedUrl } from './src/lib/neonStorageSigning.ts';
 import { matchesPrivateStorageContentType } from './src/lib/privateFileValidation.ts';
@@ -532,159 +532,23 @@ async function startServer() {
     },
   );
 
-  // Customer identity claim is isolated from owner-only auth. It binds only when
-  // Firebase confirms control of the exact registered email address; no invitation
-  // or outbound communication is sent by this endpoint.
+  // Customer identity and order endpoints use the shared, independently testable route registration.
   const requireCustomerAuth = createRequireCustomerAuth(
     (token, checkRevoked) => adminAuth.verifyIdToken(token, checkRevoked),
   );
-  app.post(
-    '/api/gsc/customer/identity/claim',
-    requireCustomerAuth,
-    createSharedOwnerRateLimiter('gsc-customer-identity-claim', 5, 15 * 60 * 1000),
-    async (req: AuthRequest, res) => {
-      const ownerUid = process.env.JERRY_OWNER_UID?.trim();
-      const emailHmacSecret = process.env.JERRY_GSC_CUSTOMER_EMAIL_HMAC_SECRET ?? '';
-      if (!ownerUid || Buffer.byteLength(emailHmacSecret, 'utf8') < 32) {
-        res.status(503).json({ error: 'Customer identity linking is not configured.' });
-        return;
-      }
-      const firebaseUid = req.user?.uid;
-      const verifiedEmail = req.user?.email;
-      if (!firebaseUid || !verifiedEmail || req.user?.email_verified !== true) {
-        res.status(403).json({ error: 'A verified customer identity is required.' });
-        return;
-      }
-      try {
-        const store = new PostgresGscCustomerIdentityBindingStore(pool, ownerUid, emailHmacSecret);
-        const binding = await store.bindVerifiedIdentity(firebaseUid, verifiedEmail);
-        res.status(200).json({
-          status: 'identity_linked',
-          customerId: binding.customerId,
-          linkedAt: binding.linkedAt,
-        });
-      } catch (error) {
-        const message = error instanceof Error ? error.message : '';
-        if (/does not match exactly one registered customer/i.test(message)) {
-          res.status(404).json({ error: 'No matching customer account was found.' });
-          return;
-        }
-        if (/already bound and cannot be silently reassigned/i.test(message)) {
-          res.status(409).json({ error: 'This customer identity is already linked and cannot be reassigned.' });
-          return;
-        }
-        console.error('GSC customer identity linking failed:', error);
-        res.status(503).json({ error: 'Customer identity linking is temporarily unavailable.' });
-      }
-    },
-  );
-
-  // Read-only customer order access. The customer ID is derived exclusively
-  // from the verified Firebase UID and immutable owner-scoped identity binding.
-  app.get(
-    '/api/gsc/customer/orders',
-    requireCustomerAuth,
-    createSharedOwnerRateLimiter('gsc-customer-orders-read', 60, 15 * 60 * 1000),
-    async (req: AuthRequest, res) => {
-      const ownerUid = process.env.JERRY_OWNER_UID?.trim();
-      const emailHmacSecret = process.env.JERRY_GSC_CUSTOMER_EMAIL_HMAC_SECRET ?? '';
-      const firebaseUid = req.user?.uid;
-      if (!ownerUid || Buffer.byteLength(emailHmacSecret, 'utf8') < 32 || !firebaseUid) {
-        res.status(503).json({ error: 'Customer order access is not configured.' });
-        return;
-      }
-      try {
-        const identityStore = new PostgresGscCustomerIdentityBindingStore(pool, ownerUid, emailHmacSecret);
-        const customerId = await identityStore.resolveCustomerId(firebaseUid);
-        if (!customerId) {
-          res.status(404).json({ error: 'No linked customer account was found.' });
-          return;
-        }
-        const repository = new PostgresGscCommerceOrderRepository(pool, ownerUid, emailHmacSecret);
-        const orders = await repository.listCustomerOrders(customerId);
-        res.status(200).json({ orders });
-      } catch (error) {
-        console.error('GSC customer order list failed:', error);
-        res.status(503).json({ error: 'Customer orders are temporarily unavailable.' });
-      }
-    },
-  );
-
-  app.get(
-    '/api/gsc/customer/orders/:orderId',
-    requireCustomerAuth,
-    createSharedOwnerRateLimiter('gsc-customer-order-read', 60, 15 * 60 * 1000),
-    async (req: AuthRequest, res) => {
-      const ownerUid = process.env.JERRY_OWNER_UID?.trim();
-      const emailHmacSecret = process.env.JERRY_GSC_CUSTOMER_EMAIL_HMAC_SECRET ?? '';
-      const firebaseUid = req.user?.uid;
-      const orderId = typeof req.params.orderId === 'string' ? req.params.orderId.trim() : '';
-      if (!ownerUid || Buffer.byteLength(emailHmacSecret, 'utf8') < 32 || !firebaseUid) {
-        res.status(503).json({ error: 'Customer order access is not configured.' });
-        return;
-      }
-      if (!orderId || orderId.length > 80) {
-        res.status(400).json({ error: 'A valid order ID is required.' });
-        return;
-      }
-      try {
-        const identityStore = new PostgresGscCustomerIdentityBindingStore(pool, ownerUid, emailHmacSecret);
-        const customerId = await identityStore.resolveCustomerId(firebaseUid);
-        if (!customerId) {
-          res.status(404).json({ error: 'Order was not found.' });
-          return;
-        }
-        const repository = new PostgresGscCommerceOrderRepository(pool, ownerUid, emailHmacSecret);
-        const order = await repository.getCustomerOrder(customerId, orderId);
-        if (!order) {
-          res.status(404).json({ error: 'Order was not found.' });
-          return;
-        }
-        res.status(200).json({ order });
-      } catch (error) {
-        console.error('GSC customer order read failed:', error);
-        res.status(503).json({ error: 'Customer order is temporarily unavailable.' });
-      }
-    },
-  );
-
-  app.post(
-    '/api/gsc/customer/orders/:orderId/accept',
-    requireCustomerAuth,
-    createSharedOwnerRateLimiter('gsc-customer-order-accept', 10, 15 * 60 * 1000),
-    async (req: AuthRequest, res) => {
-      const ownerUid = process.env.JERRY_OWNER_UID?.trim();
-      const emailHmacSecret = process.env.JERRY_GSC_CUSTOMER_EMAIL_HMAC_SECRET ?? '';
-      const firebaseUid = req.user?.uid;
-      const orderId = typeof req.params.orderId === 'string' ? req.params.orderId.trim() : '';
-      const requestKey = typeof req.body?.requestKey === 'string' ? req.body.requestKey.trim() : '';
-      if (!ownerUid || Buffer.byteLength(emailHmacSecret, 'utf8') < 32 || !firebaseUid) {
-        res.status(503).json({ error: 'Customer acceptance is not configured.' });
-        return;
-      }
-      if (!orderId || orderId.length > 80 || requestKey.length < 8 || requestKey.length > 128) {
-        res.status(400).json({ error: 'A valid order ID and acceptance request key are required.' });
-        return;
-      }
-      try {
-        const repository = new PostgresGscCommerceOrderRepository(pool, ownerUid, emailHmacSecret);
-        const acceptance = await repository.acceptCustomerDelivery(orderId, firebaseUid, requestKey);
-        res.status(200).json({ acceptance });
-      } catch (error) {
-        const message = error instanceof Error ? error.message : '';
-        if (/not found/i.test(message)) {
-          res.status(404).json({ error: 'Order was not found.' });
-          return;
-        }
-        if (/delivered order|request key|immutable delivered artifact/i.test(message)) {
-          res.status(409).json({ error: 'The order cannot be accepted with this request.' });
-          return;
-        }
-        console.error('GSC customer delivery acceptance failed:', error);
-        res.status(503).json({ error: 'Customer acceptance is temporarily unavailable.' });
-      }
-    },
-  );
+  registerGscCustomerCommerceRoutes({
+    app,
+    authenticate: requireCustomerAuth,
+    rateLimit: createSharedOwnerRateLimiter,
+    getConfiguration: () => ({
+      ownerUid: process.env.JERRY_OWNER_UID?.trim(),
+      emailHmacSecret: process.env.JERRY_GSC_CUSTOMER_EMAIL_HMAC_SECRET ?? '',
+    }),
+    createIdentityStore: (ownerUid, emailHmacSecret) =>
+      new PostgresGscCustomerIdentityBindingStore(pool, ownerUid, emailHmacSecret),
+    createOrdersRepository: (ownerUid, emailHmacSecret) =>
+      new PostgresGscCommerceOrderRepository(pool, ownerUid, emailHmacSecret),
+  });
 
   app.get('/api/gsc/income-opportunities', requireAuth, async (req: AuthRequest, res) => {
     if (!requireGscOwner(req, res)) return;
