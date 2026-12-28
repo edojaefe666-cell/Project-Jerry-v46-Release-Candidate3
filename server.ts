@@ -8,6 +8,7 @@ import { createFlutterwaveHostedCheckout } from './src/lib/flutterwaveHostedChec
 import { isFlutterwaveModeEnabled, flutterwaveModeLabel } from './src/lib/flutterwaveModePolicy.ts';
 import { resolveGscCheckoutOffer } from './src/lib/gscCommerceOfferPolicy.ts';
 import { PostgresGscCommerceOrderRepository } from './src/db/gscCommerceOrderRepository.ts';
+import { PostgresGscCustomerIdentityBindingStore } from './src/db/gscCustomerIdentityBindingStore.ts';
 import { deliverVerifiedStoredArtifact } from './src/lib/gscStoredDeliveryArtifact.ts';
 import { createIncomeOpportunityCommerceDraft } from './src/db/incomeOpportunityCommerceDraftStore.ts';
 import { listIncomeOpportunities } from './src/db/incomeOpportunityStore.ts';
