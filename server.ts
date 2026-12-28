@@ -10,6 +10,7 @@ import { resolveGscCheckoutOffer } from './src/lib/gscCommerceOfferPolicy.ts';
 import { PostgresGscCommerceOrderRepository } from './src/db/gscCommerceOrderRepository.ts';
 import { PostgresGscCustomerIdentityBindingStore } from './src/db/gscCustomerIdentityBindingStore.ts';
 import { deliverVerifiedStoredArtifact } from './src/lib/gscStoredDeliveryArtifact.ts';
+import { verifyGscDeliveryArtifactBytes } from './src/lib/gscDeliveryArtifactVerifier.ts';
 import { createIncomeOpportunityCommerceDraft } from './src/db/incomeOpportunityCommerceDraftStore.ts';
 import { listIncomeOpportunities } from './src/db/incomeOpportunityStore.ts';
 import { parsePersistedIncomeOpportunityQualificationCandidate } from './src/lib/incomeOpportunityQualificationCandidate.ts';
@@ -549,6 +550,53 @@ async function startServer() {
       new PostgresGscCustomerIdentityBindingStore(pool, ownerUid, emailHmacSecret),
     createOrdersRepository: (ownerUid, emailHmacSecret) =>
       new PostgresGscCommerceOrderRepository(pool, ownerUid, emailHmacSecret),
+    retrieveDeliveryArtifact: async (ownerUid, customerId, orderId) => {
+      const repository = new PostgresGscCommerceOrderRepository(
+        pool, ownerUid, process.env.JERRY_GSC_CUSTOMER_EMAIL_HMAC_SECRET ?? '',
+      );
+      const evidence = await repository.getCustomerDeliveryArtifact(customerId, orderId);
+      if (!evidence) return null;
+      const ownerEmail = ownerUid === process.env.JERRY_OWNER_UID?.trim()
+        ? (await pool.query<{ email: string }>('SELECT email FROM users WHERE uid=$1 LIMIT 1', [ownerUid])).rows[0]?.email
+        : undefined;
+      if (!ownerEmail) return null;
+      const metadata = await getStorageObjectByIdForUser(ownerUid, ownerEmail, evidence.artifactId);
+      if (!metadata || metadata.id !== evidence.artifactId) return null;
+      const signed = createNeonStoragePresignedUrl({
+        method: 'GET', bucket: storageBucket, objectKey: metadata.objectKey, expiresInSeconds: 120,
+      });
+      const response = await fetch(signed.url, {
+        method: 'GET', cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(20_000),
+      });
+      if (!response.ok || !response.body) throw new Error('Private customer artifact download was not confirmed.');
+      const reader = response.body.getReader();
+      const chunks: Uint8Array[] = [];
+      let total = 0;
+      try {
+        while (true) {
+          const part = await reader.read();
+          if (part.done) break;
+          total += part.value.byteLength;
+          if (total > 8 * 1024 * 1024) {
+            await reader.cancel();
+            throw new Error('Customer artifact exceeds the delivery size limit.');
+          }
+          chunks.push(part.value);
+        }
+      } finally {
+        reader.releaseLock();
+      }
+      const bytes = new Uint8Array(total);
+      let offset = 0;
+      for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+      const verified = verifyGscDeliveryArtifactBytes(
+        { byteSize: metadata.byteSize, contentType: metadata.contentType }, bytes,
+      );
+      if (verified.sha256 !== evidence.artifactSha256) {
+        throw new Error('Stored customer artifact digest does not match immutable delivery evidence.');
+      }
+      return { fileName: metadata.fileName, contentType: verified.contentType, bytes };
+    },
   });
 
   app.get('/api/gsc/income-opportunities', requireAuth, async (req: AuthRequest, res) => {
