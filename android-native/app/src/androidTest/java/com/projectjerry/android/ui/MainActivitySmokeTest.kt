@@ -511,13 +511,35 @@ class MainActivitySmokeTest {
                     "JerryApi35Lifecycle",
                     "move-to-front task=${recreatedActivity.taskId} result=$moveTaskResult"
                 )
-                awaitForegroundActivity(
+                val taskMoveRestored = awaitForegroundActivity(
                     activityRef,
                     resumedActivityRef,
                     device,
                     targetContext.packageName,
                     timeoutMs = 20_000L
                 )
+                taskMoveRestored || run {
+                    // The instrumentation runner can retain the focused window on
+                    // API 35 even after ActivityManager accepts move-to-front. Send
+                    // Home, then reorder the existing MainActivity instance to the
+                    // front (FLAG_ACTIVITY_REORDER_TO_FRONT) without creating a new
+                    // Activity or discarding the recreated WebView/bridge state.
+                    device.pressHome()
+                    val reorderResult = device.executeShellCommand(
+                        "am start -n ${targetContext.packageName}/.ui.MainActivity -f 0x00020000"
+                    )
+                    android.util.Log.i(
+                        "JerryApi35Lifecycle",
+                        "reorder-existing-task task=${recreatedActivity.taskId} result=$reorderResult"
+                    )
+                    awaitForegroundActivity(
+                        activityRef,
+                        resumedActivityRef,
+                        device,
+                        targetContext.packageName,
+                        timeoutMs = 30_000L
+                    )
+                }
             }
             if (!foregroundRestored) {
                 val current = activityRef.get()
