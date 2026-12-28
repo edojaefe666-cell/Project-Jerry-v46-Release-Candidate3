@@ -12,7 +12,7 @@ Status: implementation present in PR #259; security and operational release gate
 - Replays using the same request key and identical evidence return the original acceptance. A request-key reuse for different evidence is rejected.
 - Acceptance does not invoke payment capture, settlement, payout, or other external effects. The legacy owner-supplied acceptance method remains fail-closed.
 
-Relevant implementation: `src/middleware/customerAuthCore.ts`, `src/db/gscCustomerIdentityBindingStore.ts`, `src/db/gscCommerceOrderRepository.ts`, `src/lib/gscStoredDeliveryArtifact.ts`, and migrations 0092–0094.
+Relevant implementation: `src/middleware/customerAuthCore.ts`, `src/db/gscCustomerIdentityBindingStore.ts`, `src/db/gscCommerceOrderRepository.ts`, `src/lib/gscStoredDeliveryArtifact.ts`, `src/routes/gscCustomerCommerceRoutes.ts`, and migrations 0092–0094.
 
 ## Important distinction: request key versus authentication challenge
 
@@ -26,15 +26,15 @@ The acceptance `requestKey` is an idempotency key supplied by the authenticated 
 - Customer acceptance of a delivered order with immutable artifact evidence.
 - Rejection of a different Firebase customer, non-delivered order, missing artifact, and mismatched request-key replay.
 - Same-customer idempotent replay and transaction rollback when acceptance evidence cannot be inserted.
-- A real PostgreSQL concurrency test is now wired into the disposable PostgreSQL 16/17 workflow; its first execution is pending.
+- The real PostgreSQL concurrency and evidence-immutability integration test passed on disposable PostgreSQL 16 and 17 at commit 084421b50e923143dc0e0b33128be1f3d4396672. The later HTTP-route extraction does not change database implementation; latest-head CI still needs to be rerun.
 - Private artifact owner lookup, byte verification, unsupported version rejection, and no persistence on verification failure.
 - PR CI previously passed main Jerry CI, PostgreSQL 16/17 migration verification, and Android API 29/API 35 verification. Those CI results do not prove real customer use or production readiness.
 
 ## Outstanding security and operational checks
 
-- Run the new real PostgreSQL concurrency/integration test on disposable PostgreSQL 16 and 17 CI databases. The test now races distinct request keys and identical idempotency keys, then checks persisted order status, accepted-event count, and immutable acceptance count. The first run is pending; do not treat concurrency as verified until both database jobs pass.
-- Complete route-level tests for customer/owner token separation, cross-customer read/accept attempts, malformed request bodies, and route error mapping.
-- Verify database triggers reject mutation/deletion of both delivery and acceptance evidence on supported PostgreSQL versions.
+- Re-run the PostgreSQL 16/17 workflow against the latest head so the complete PR revision has current CI evidence. The existing successful run at commit 084421b50e923143dc0e0b33128be1f3d4396672 verified both distinct-key and identical-key races plus delivery/acceptance evidence immutability.
+- Route-level HTTP tests have been added for unauthenticated requests, verified-email identity claims, UID-derived customer scoping, unlinked identities, cross-customer order reads and acceptance, body-supplied identity spoofing, malformed idempotency keys, and HTTP 404/409 mappings. They are included in the release test script; execution on the latest head is still pending.
+- Database triggers rejecting mutation/deletion of delivery and acceptance evidence have been verified on PostgreSQL 16 and 17 at commit 084421b50e923143dc0e0b33128be1f3d4396672.
 - Review the identity-claim and acceptance routes as an end-to-end customer journey before any real customer is invited.
 - Confirm customer-facing artifact access is separately authorized and does not expose private storage keys or URLs.
 - Complete actual customer authentication and delivery acceptance only with a real, consenting customer and recorded evidence. Do not manufacture acceptance evidence.
