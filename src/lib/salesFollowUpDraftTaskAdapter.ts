@@ -58,7 +58,7 @@ function digest(value: unknown): string {
 function validText(value: unknown, label: string, max: number): string {
   if (typeof value !== 'string') throw new Error(`SALES_DRAFT_CONTEXT_INVALID: ${label} is required.`);
   const text = value.trim();
-  if (!text || text.length > max || /[\\u0000-\\u001f\\u007f]/.test(text)) {
+  if (!text || text.length > max || /[\u0000-\u001f\u007f]/.test(text)) {
     throw new Error(`SALES_DRAFT_CONTEXT_INVALID: ${label} is invalid.`);
   }
   return text;
