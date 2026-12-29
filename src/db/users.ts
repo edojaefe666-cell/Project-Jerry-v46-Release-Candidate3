@@ -467,21 +467,21 @@ export async function startTaskExecution(
         typeof task.incomeOpportunityId === 'string' &&
         task.incomeOpportunityId.trim().length > 0 &&
         task.incomeOpportunityId.trim().length <= 200 &&
-        !/[\\u0000-\\u001f\\u007f]/.test(task.incomeOpportunityId)) ||
+        !/[\u0000-\u001f\u007f]/.test(task.incomeOpportunityId)) ||
       (task.executionKind === 'sales_follow_up_draft' &&
         typeof task.salesFollowUpProspectId === 'string' &&
         task.salesFollowUpProspectId.trim().length > 0 &&
         task.salesFollowUpProspectId.trim().length <= 80 &&
-        !/[\\u0000-\\u001f\\u007f]/.test(task.salesFollowUpProspectId) &&
+        !/[\u0000-\u001f\u007f]/.test(task.salesFollowUpProspectId) &&
         typeof task.salesFollowUpBusinessName === 'string' &&
         task.salesFollowUpBusinessName.trim().length > 0 &&
         task.salesFollowUpBusinessName.trim().length <= 160 &&
-        !/[\\u0000-\\u001f\\u007f]/.test(task.salesFollowUpBusinessName) &&
+        !/[\u0000-\u001f\u007f]/.test(task.salesFollowUpBusinessName) &&
         (task.salesFollowUpRecipientName === undefined ||
           (typeof task.salesFollowUpRecipientName === 'string' &&
            task.salesFollowUpRecipientName.trim().length > 0 &&
            task.salesFollowUpRecipientName.trim().length <= 100 &&
-           !/[\\u0000-\\u001f\\u007f]/.test(task.salesFollowUpRecipientName))));
+           !/[\u0000-\u001f\u007f]/.test(task.salesFollowUpRecipientName))));
     if (!zeroSpendOperationsTask || !supportedExecutor) {
       throw new Error('AUTONOMOUS_EXECUTOR_UNAVAILABLE: only explicitly typed, zero-spend operations tasks with a trusted owner-review executor may enter the current worker.');
     }
