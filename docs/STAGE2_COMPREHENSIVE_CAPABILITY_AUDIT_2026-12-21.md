@@ -328,3 +328,14 @@ The APK signature is cryptographically valid, and the signer certificate subject
 The owner explicitly confirmed that signer certificate SHA-256 fingerprint `8aee0040281b8706123dfbde8327603e7f24e289f4f2a665579fe62e2e9aaead` is the intended Jerry release-signing certificate. This is recorded as owner confirmation of the expected fingerprint, in addition to the prior cryptographic APK signature verification and checksum match.
 
 This confirmation does not correct the certificate subject's `C=23` metadata, independently establish custody of the private key, or prove physical-device installation. No private key or password was requested or disclosed. The APK remains a release candidate pending the remaining Stage 2 release-readiness gates and separate owner approval before installation.
+
+
+### Opportunity Radar sponsorship-scoring path — source re-verification correction — 2026-12-29
+
+A re-inspection of the current branch's source corrects the earlier statement that the sponsorship fit scorer is not on the Opportunity Radar path:
+
+- `src/lib/opportunityRadar.ts` imports `scoreSponsorFit`, identifies sponsorship-related Business alerts, maps them into `sponsorCandidates`, and applies the deterministic fit scorer.
+- The mapping deliberately marks official-source verification, applicant eligibility, geography, stage eligibility, strategic fit, benefit relevance, deadline and fee status as unknown. Retrieved/model-interpreted source material is not promoted to verified programme evidence.
+- `src/components/BusinessLab.tsx` imports the sponsor review client, lists persisted sponsorship opportunities and proposal versions, and exposes the owner-facing sponsorship review workspace. It also imports the proposal builder and fit scorer.
+
+**Corrected status:** the discovery-to-candidate classification and conservative scoring path, plus owner-facing sponsorship review workspace, are implemented in source. This does not establish independent programme verification, automatic enrichment of the unknown qualification fields, eligibility/fee confirmation, application submission, an award, or funding receipt. Those remain open evidence gates. No external application or contact was performed or authorized by this correction.
