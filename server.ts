@@ -594,7 +594,7 @@ async function startServer() {
       }
       return { fileName: metadata.fileName, contentType: verified.contentType, bytes };
     },
-    initializeCustomerCheckout: async ({ ownerUid, customerId, firebaseUid, customerEmail, orderId, requestKey }) => {
+    initializeCustomerCheckout: async ({ ownerUid, customerId, firebaseUid, customerEmail, orderId }) => {
       if (!isFlutterwaveModeEnabled(process.env.JERRY_FLUTTERWAVE_CHECKOUT_ENABLED) ||
           process.env.FLUTTERWAVE_MODE !== 'test') {
         throw new Error('Customer checkout is not enabled in provider test mode.');
@@ -638,7 +638,7 @@ async function startServer() {
             LIMIT 2`,
           [ownerUid, customerId, firebaseUid, orderId],
         ),
-        pool.query<{ countryCode: string; source: string; verifiedAt: string }>(
+        pool.query<{ countryCode: string; source: 'verified_provider_profile' | 'verified_billing_profile'; verifiedAt: string }>(
           `SELECT country_code AS "countryCode",source,verified_at AS "verifiedAt"
              FROM jerry_gsc_customer_country_evidence
             WHERE owner_uid=$1 AND customer_email_sha256=$2
