@@ -183,3 +183,43 @@ At code commit `a2b1770d2750f840b9d5fdafe1e5de78f8a2662b`, Jerry CI run 14053, P
 - Final Stage 2 acceptance and owner release approval: **blocked by the above gates**.
 
 No customer communication, payment, payout, application submission, production enablement, deployment, merge, or release is authorized by this audit. Do not label Stage 2 complete until each gate has independently reviewable evidence and the owner has approved release.
+
+
+## Follow-up verification against Stage 2 PR #260 (2026-12-29)
+
+**Reviewed branch:** `stage2/us-sales-followup-draft-workflow`. This addendum corrects the earlier PR #259 customer-artifact finding where subsequent implementation now provides evidence. It is a source/CI update, not proof of production use or commercial results.
+
+### Customer artifact retrieval — implementation gap remediated in code
+
+- `GET /api/gsc/customer/orders/:orderId/artifact` is now registered in `src/routes/gscCustomerCommerceRoutes.ts`.
+- The route requires Firebase authentication, derives the customer from the verified UID binding, scopes immutable artifact evidence to that customer and order, and rejects missing evidence, unsupported artifact versions, or malformed SHA-256 digests before storage retrieval.
+- Private artifact retrieval is delegated using owner-scoped immutable evidence; response bytes are served with safe attachment headers, `no-store`, and `nosniff`.
+- Route tests cover unauthenticated denial, missing customer-bound evidence, unsupported versions, malformed digests, and successful authenticated customer-scoped retrieval.
+- This closes the previously identified **missing route** in source code. It does not prove a real customer has logged in, retrieved an artifact, or accepted a delivery. Real consenting-customer verification remains open.
+
+### Owner-reviewed sales follow-up drafts
+
+- PR #260 adds deterministic evidence-based draft creation, durable owner-scoped PostgreSQL persistence, idempotency, and append-only review events.
+- The owner-facing Approval Center panel displays pending drafts and allows an owner to approve or reject the draft.
+- Opted-out/suppressed prospects are blocked; unknown/public-business-contact status does not imply consent. Draft approval does not send a message, and no sending adapter is implemented by this workflow.
+- This is an internal draft/review capability, not proof of prospect contact, customer conversion, or revenue.
+
+### Exact-head CI and Android candidate
+
+At PR #260 head `8ac4b765b735bc6e5efd372b743f3842cfe8dc7e`, the following workflow runs completed successfully:
+- Jerry CI: `52410923977`.
+- PostgreSQL schema and migration verification: `52410924029`, including PostgreSQL 16 and 17.
+- Android Native Verification: `52410923979`, including API 29 and API 35 emulator smoke tests.
+
+The workflow published a debug APK candidate; its artifact checksum was verified. It is not a production-signed release and does not establish owner-keystore custody or safe in-place upgrade identity.
+
+### Remaining Stage 2 blockers — unchanged
+
+- Public buyer checkout remains a distinct requirement; the existing owner-only checkout path must not be treated as a customer purchase flow.
+- Real customer authentication, artifact receipt, delivery acceptance and independent customer feedback remain unproven.
+- Provider-confirmed settlement, complete cost capture, reconciled positive contribution and owner-authorized payout remain unproven.
+- Broader autonomous operational execution remains partial; the sales-draft review flow does not implement general-purpose task adapters or authorized external execution.
+- Cross-platform release requirements for macOS, Android, Windows and iOS are not met by Android CI alone.
+- Final acceptance audit and owner approval before merge/release remain required.
+
+**Disposition:** Stage 2 remains **NOT COMPLETE**. The customer artifact retrieval implementation gap is remediated in code and covered by tests; real-customer verification and all financial/commercial gates remain open. No customer communication, payment, payout, deployment, merge or release is authorized by this addendum.
