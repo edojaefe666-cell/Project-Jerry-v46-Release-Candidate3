@@ -10,6 +10,7 @@ export interface GscCustomerOrdersRepository {
   listCustomerOrders(customerId: string): Promise<unknown[]>;
   getCustomerOrder(customerId: string, orderId: string): Promise<unknown | null>;
   acceptCustomerDelivery(orderId: string, firebaseUid: string, requestKey: string): Promise<unknown>;
+  acceptCustomerTerms(orderId: string, firebaseUid: string, requestKey: string): Promise<unknown>;
   getCustomerDeliveryArtifact(customerId: string, orderId: string): Promise<{ artifactId: string; artifactVersion: number; artifactSha256: string } | null>;
 }
 
@@ -172,6 +173,42 @@ export function registerGscCustomerCommerceRoutes(deps: GscCustomerCommerceRoute
       } catch (error) {
         console.error('GSC customer artifact retrieval failed:', error);
         res.status(503).json({ error: 'Customer artifact is temporarily unavailable.' });
+      }
+    },
+  );
+
+  app.post(
+    '/api/gsc/customer/orders/:orderId/terms-acceptance',
+    authenticate,
+    rateLimit('gsc-customer-terms-acceptance', 10, 15 * 60 * 1000),
+    async (req: AuthRequest, res) => {
+      const { ownerUid, emailHmacSecret } = getConfiguration();
+      const firebaseUid = req.user?.uid;
+      const orderId = typeof req.params.orderId === 'string' ? req.params.orderId.trim() : '';
+      const requestKey = typeof req.body?.requestKey === 'string' ? req.body.requestKey.trim() : '';
+      if (!ownerUid || Buffer.byteLength(emailHmacSecret, 'utf8') < 32 || !firebaseUid) {
+        res.status(503).json({ error: 'Customer terms acceptance is not configured.' });
+        return;
+      }
+      if (!orderId || orderId.length > 80 || requestKey.length < 8 || requestKey.length > 128) {
+        res.status(400).json({ error: 'A valid order ID and terms acceptance request key are required.' });
+        return;
+      }
+      try {
+        const acceptance = await createOrdersRepository(ownerUid, emailHmacSecret).acceptCustomerTerms(orderId, firebaseUid, requestKey);
+        res.status(200).json({ acceptance, checkoutAuthorized: false });
+      } catch (error) {
+        const message = error instanceof Error ? error.message : '';
+        if (/not found/i.test(message)) {
+          res.status(404).json({ error: 'Order was not found.' });
+          return;
+        }
+        if (/not eligible|already accepted|immutable offer terms artifact/i.test(message)) {
+          res.status(409).json({ error: 'The order cannot accept these terms in its current state.' });
+          return;
+        }
+        console.error('GSC customer terms acceptance failed:', error);
+        res.status(503).json({ error: 'Customer terms acceptance is temporarily unavailable.' });
       }
     },
   );
