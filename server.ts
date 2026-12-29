@@ -679,7 +679,7 @@ async function startServer() {
       }
       const order = await createOrGetFlutterwavePaymentOrder({
         ownerUid, ownerEmail: owner.rows[0].email,
-        idempotencyKey: `gsc-customer:${customerId}:${orderId}:${requestKey}`,
+        idempotencyKey: `gsc-customer:${customerId}:${orderId}:${createHash('sha256').update(requestKey, 'utf8').digest('hex')}`,
         offerId: offer.id, acceptedTermsVersion: offer.termsVersion,
         amountMinorUnits: offer.amountMinorUnits, currency: offer.currency, customerEmail: normalizedEmail,
       });
