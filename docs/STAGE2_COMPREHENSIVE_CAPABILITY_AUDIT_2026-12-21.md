@@ -454,3 +454,23 @@ These are automated checks on the exact reviewed head. The Android pull-request 
 **Stage 2 remains NOT COMPLETE.** Exact-head Jerry CI, PostgreSQL 16/17, and Android API 29/35 automated verification are now green. Remaining blockers include real customer and commercial proof, provider test-mode execution, complete financial reconciliation, broader operational autonomy, cross-platform scope, current-head signing/physical-device proof as applicable, and explicit owner release approval.
 
 PR #260 remains open, draft and unmerged. This checkpoint makes no production task execution, customer contact, provider charge, payout, merge, deployment or installation. No paid prospecting or research was initiated. The next safe work is to close evidence and implementation gaps using existing foundations, without duplicating queues, workers, integrations or ledgers.
+
+
+### Exact-head Android API 29/API 35 completion — 2026-12-29
+
+**Reviewed PR #260 head:** `4f89ddb1529fdd9081d75467b0fb37160deedf1b`.
+
+A subsequent live check confirms the previously in-progress Android Native Verification run `52581783502` (run #6508) completed successfully:
+
+- API 29 job `162824306736`: **success**, including debug build, unit tests, lint, candidate artifact publication and emulator smoke test.
+- API 35 job `162824304730`: **success**, including debug build, unit tests, lint, candidate artifact publication and emulator smoke test.
+- Jerry CI run `52581783389` (run #14253): **success**.
+- PostgreSQL schema and migration verification run `52581783465` (run #1382): **success**.
+
+The latest Android candidate artifact is ID `18187790583`, archive digest `sha256:c6c3e4bda5dcb91a6c152852222cc3f38f989a3f6fc0f3ce3d250f28430579f1`. The downloaded archive contained a debug APK whose SHA-256 was independently checked as `b6310cdf5f9ae661f28ba35d9d724ed363f87571ac562633f66e8da2f107e6b4`. This is a debug candidate, not a signed release APK.
+
+**Signing disposition:** the connected release configuration and signing-keystore preparation step was skipped on both API jobs because this pull-request workflow is not a manually dispatched connected-release run. Therefore current-head connected signing proof remains open; the earlier signed APK proof belongs to an older commit and must not be attributed to this head.
+
+**Updated automated evidence disposition:** exact-head Jerry CI, PostgreSQL 16/17 verification (run #1382), Android API 29 and Android API 35 verification are green. This does not prove configured Flutterwave provider test-mode execution, real customer delivery/acceptance, settlement, positive reconciled contribution, owner payout, general autonomous execution, cross-platform release coverage, or physical-device upgrade compatibility.
+
+**Release disposition remains unchanged:** Stage 2 is **NOT COMPLETE**. PR #260 remains open, draft and unmerged. No merge, deployment, customer contact, spending, payment, payout or APK installation occurred. Final owner release approval remains outstanding.
