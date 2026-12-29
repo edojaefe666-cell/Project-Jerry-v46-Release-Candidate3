@@ -674,3 +674,113 @@ export async function runNextIncomeOpportunityReviewTask(workerId: string): Prom
   }
   return true;
 }
+
+/** Commit only a persisted owner-review draft whose latest prospect evidence still verifies. */
+export async function completeClaimedSalesFollowUpDraftTask(
+  item: ClaimedWorkspaceAuditTask,
+  context: SalesFollowUpDraftTaskContext,
+  result: SalesFollowUpDraftTaskResult,
+  verification: SalesFollowUpDraftTaskVerification,
+): Promise<void> {
+  if (verification.status !== 'passed' || result.ownerUid !== item.ownerUid ||
+      result.taskId !== item.taskId || result.executionId !== item.executionId ||
+      result.prospectId !== context.prospectId || result.sendAllowed !== false ||
+      result.contactAttempted !== false) {
+    throw new Error('SALES_DRAFT_VERIFICATION_REQUIRED: result identity or safety boundary is invalid.');
+  }
+  await withSharedExecutionLease(async lease => transaction(async client => {
+    if (lease.epoch !== item.stopEpoch) {
+      throw new Error('WORKER_STOP_EPOCH_STALE: STOP epoch changed before sales draft completion.');
+    }
+    await lockDurableTaskQueueLease(client, item, lease.epoch);
+    const execution = await client.query(
+      'SELECT status FROM task_executions WHERE user_id=$1 AND execution_id=$2 FOR UPDATE',
+      [item.ownerId, item.executionId],
+    );
+    if (execution.rows[0]?.status !== 'running') {
+      throw new Error('WORKER_EXECUTION_NOT_RUNNING: canonical sales draft execution cannot be completed.');
+    }
+    const workspace = await client.query(
+      'SELECT state_json FROM workspaces WHERE user_id=$1 FOR UPDATE',
+      [item.ownerId],
+    );
+    if (workspace.rows.length !== 1) {
+      throw new Error('WORKER_WORKSPACE_MISSING: canonical owner workspace is unavailable.');
+    }
+    const canonicalContext = buildSalesFollowUpDraftTaskContext(item, workspace.rows[0].state_json, client);
+    const prospectLock = await client.query(
+      'SELECT prospect_id FROM jerry_gsc_prospects WHERE owner_uid=$1 AND prospect_id=$2 FOR UPDATE',
+      [item.ownerUid, canonicalContext.prospectId],
+    );
+    if (prospectLock.rowCount !== 1) {
+      throw new Error('SALES_DRAFT_PROSPECT_NOT_FOUND: prospect is not owned by the claimed owner.');
+    }
+    const adapter = durableTaskKindRegistry.resolve('sales_follow_up_draft') as typeof salesFollowUpDraftAdapter;
+    if (!await adapter.verifyAtCommit(canonicalContext, result, verification)) {
+      throw new Error('SALES_DRAFT_EVIDENCE_STALE_OR_FORGED: persisted draft and latest owner-scoped prospect evidence must verify at commit.');
+    }
+    const checkpoint = `Sales follow-up draft ${result.draftId} independently verified; owner review required; sending disabled.`;
+    const output = JSON.stringify({
+      status: 'pending_owner_review',
+      taskId: result.taskId,
+      executionId: result.executionId,
+      prospectId: result.prospectId,
+      draftId: result.draftId,
+      subject: result.subject,
+      body: result.body,
+      permissionStatus: result.permissionStatus,
+      evidenceFingerprint: result.evidenceFingerprint,
+      verification: verification.evidenceDigest,
+      sendAllowed: false,
+      contactAttempted: false,
+    }, null, 2);
+    await updateTaskWorkspace(client, item.ownerId, item.taskId, 'completed', checkpoint, output);
+    await client.query(
+      `UPDATE task_executions SET status='completed',checkpoint=$1,result_json=$2::jsonb,
+          completed_at=now(),updated_at=now()
+        WHERE user_id=$3 AND execution_id=$4 AND status='running'`,
+      [checkpoint, JSON.stringify({ deliverableOutput: output, projectedRevenueUsd: 0,
+        salesFollowUpDraft: result, verification }), item.ownerId, item.executionId],
+    );
+    await client.query(
+      `INSERT INTO task_execution_events
+        (user_id,execution_id,task_id,actor_uid,event_type,from_status,to_status,details_json,created_at)
+       VALUES($1,$2,$3,$4,'completed','running','completed',$5::jsonb,now())`,
+      [item.ownerId, item.executionId, item.taskId, item.ownerUid,
+       JSON.stringify({ workerId: item.leaseOwner, verificationId: verification.verifierId,
+         evidenceDigest: verification.evidenceDigest, outcome: 'pending_owner_review',
+         sendAllowed: false, contactAttempted: false })],
+    );
+    await completeDurableTaskQueueItem(client, item, result, verification);
+  }));
+}
+
+/** Creates one idempotent draft for owner review; this adapter never contacts a prospect. */
+export async function runNextSalesFollowUpDraftTask(workerId: string): Promise<boolean> {
+  const item = await claimNextWorkspaceAuditTask(workerId, 'sales_follow_up_draft');
+  if (!item) return false;
+  try {
+    if (!await heartbeatClaimedWorkspaceAuditTask(item)) {
+      throw new Error('WORKER_LEASE_LOST: sales draft worker could not renew its lease before reading evidence.');
+    }
+    const workspace = await pool.query('SELECT state_json FROM workspaces WHERE user_id=$1', [item.ownerId]);
+    if (workspace.rows.length !== 1) {
+      throw new Error('SALES_DRAFT_WORKSPACE_MISSING: owner workspace is unavailable.');
+    }
+    const context = buildSalesFollowUpDraftTaskContext(item, workspace.rows[0].state_json);
+    const adapter = durableTaskKindRegistry.resolve('sales_follow_up_draft') as typeof salesFollowUpDraftAdapter;
+    const snapshot = await adapter.readSnapshot(context);
+    const result = await adapter.execute(context, snapshot);
+    const verification = await adapter.verify(context, snapshot, result);
+    if (!verification) {
+      throw new Error('SALES_DRAFT_VERIFICATION_FAILED: persisted draft did not match the canonical prospect evidence.');
+    }
+    if (!await heartbeatClaimedWorkspaceAuditTask(item)) {
+      throw new Error('WORKER_LEASE_LOST: sales draft worker could not renew its lease before completion.');
+    }
+    await completeClaimedSalesFollowUpDraftTask(item, context, result, verification);
+  } catch (error) {
+    await failClaimedWorkspaceAuditTask(item, error, true);
+  }
+  return true;
+}
