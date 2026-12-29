@@ -132,6 +132,9 @@ export function createSalesFollowUpDraftTaskAdapter<TContext extends SalesFollow
     },
     async execute(context: TContext, snapshot: SalesFollowUpDraftSnapshot): Promise<SalesFollowUpDraftTaskResult> {
       validateSalesFollowUpDraftTaskContext(context);
+      if (snapshot.prospectId !== context.prospectId || snapshot.suppressed || snapshot.contactPermissionStatus === 'opted_out') {
+        throw new Error('SALES_DRAFT_CONTACT_BLOCKED: suppressed or opted-out prospects cannot enter the owner-review draft queue.');
+      }
       const draft = await persistDraft(context, snapshot);
       return {
         ownerUid: context.ownerUid, taskId: context.taskId, executionId: context.executionId,
