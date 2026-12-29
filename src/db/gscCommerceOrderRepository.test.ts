@@ -28,7 +28,7 @@ class FakePool {
           id: 'order-1', status: 'awaiting_payment', paymentReference: 'payment-1'
         }] as Row[] };
         if (sql.includes('FROM jerry_gsc_order_idempotency')) return { rows: this.priorOrder as Row[] };
-        if (sql.includes('FROM jerry_gsc_commerce_offers')) return { rows: [{ amountMinorUnits: '2500', currency: 'USD', termsVersion: 'v1' }] as Row[] };
+        if (sql.includes('FROM jerry_gsc_commerce_offers')) return { rows: [{ amountMinorUnits: '2500', currency: 'USD', termsVersion: 'v1', termsSha256: 'b'.repeat(64) }] as Row[] };
         if (sql.includes('SELECT 1 FROM jerry_gsc_customers')) return { rows: [{ '?column?': 1 }] as Row[] };
         if (sql.includes('INSERT INTO jerry_gsc_commerce_orders')) return { rows: [this.orderRow] as Row[] };
         return { rows: [] as Row[] };
