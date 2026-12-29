@@ -1118,11 +1118,19 @@ async function startServer() {
       const customerEmailHmac = createHmac('sha256', customerEmailHmacSecret).update(customerEmail, 'utf8').digest('hex');
       const commerceOrder = await pool.query<{
         status: string; offerId: string; amountMinorUnits: string; currency: 'USD' | 'NGN';
-        termsVersion: string; ownerApprovalRef: string | null; customerEmailHmac: string;
+        termsVersion: string; termsSha256: string | null; ownerApprovalRef: string | null;
+        customerEmailHmac: string; termsAccepted: boolean;
       }>(
         `SELECT o.status,o.offer_id AS "offerId",o.amount_minor_units::text AS "amountMinorUnits",
-                o.currency,o.terms_version AS "termsVersion",o.owner_approval_ref AS "ownerApprovalRef",
-                c.contact_email_hmac_sha256 AS "customerEmailHmac"
+                o.currency,o.terms_version AS "termsVersion",o.terms_sha256 AS "termsSha256",
+                o.owner_approval_ref AS "ownerApprovalRef",
+                c.contact_email_hmac_sha256 AS "customerEmailHmac",
+                EXISTS (
+                  SELECT 1 FROM jerry_gsc_commerce_terms_acceptances a
+                   WHERE a.owner_uid=o.owner_uid AND a.order_id=o.order_id
+                     AND a.customer_id=o.customer_id AND a.offer_id=o.offer_id
+                     AND a.terms_version=o.terms_version AND a.terms_sha256=o.terms_sha256
+                ) AS "termsAccepted"
            FROM jerry_gsc_commerce_orders o
            JOIN jerry_gsc_customers c
              ON c.owner_uid=o.owner_uid AND c.customer_id=o.customer_id
@@ -1138,8 +1146,9 @@ async function startServer() {
           approvedCommerceOrder.offerId !== offer.id ||
           approvedCommerceOrder.amountMinorUnits !== offer.amountMinorUnits ||
           approvedCommerceOrder.currency !== offer.currency ||
-          approvedCommerceOrder.termsVersion !== offer.termsVersion) {
-        res.status(409).json({ error: 'Checkout is blocked: the approved GSC order, customer identity, offer price, currency and terms must match exactly.' });
+          approvedCommerceOrder.termsVersion !== offer.termsVersion ||
+          !approvedCommerceOrder.termsSha256 || approvedCommerceOrder.termsAccepted !== true) {
+        res.status(409).json({ error: 'Checkout is blocked: the approved GSC order, customer identity, offer price, currency and exact customer terms acceptance must match.' });
         return;
       }
       const order = await createOrGetFlutterwavePaymentOrder({
