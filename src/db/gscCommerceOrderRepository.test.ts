@@ -9,6 +9,9 @@ class FakePool {
   priorOrder: Record<string, unknown>[] = [];
   linkOrderRow?: Record<string, unknown>;
   paymentRow?: Record<string, unknown>;
+  termsAcceptanceOrderRow = { customerId: 'customer-1', offerId: 'offer-1', termsVersion: 'v1', termsSha256: 'b'.repeat(64), status: 'proposal_approved' };
+  termsArtifactRows: Record<string, unknown>[] = [{ termsSha256: 'b'.repeat(64) }];
+  priorTermsAcceptanceRows: Record<string, unknown>[] = [];
   deliveryOrderRow = { status: 'in_fulfillment', customer_id: 'customer-1' };
   async query<Row = Record<string, unknown>>(sql: string, values: unknown[] = []) {
     this.calls.push({ sql, values });
@@ -28,6 +31,10 @@ class FakePool {
           id: 'order-1', status: 'awaiting_payment', paymentReference: 'payment-1'
         }] as Row[] };
         if (sql.includes('FROM jerry_gsc_order_idempotency')) return { rows: this.priorOrder as Row[] };
+        if (sql.includes('JOIN jerry_gsc_customer_identity_bindings')) return { rows: [this.termsAcceptanceOrderRow] as Row[] };
+        if (sql.includes('FROM jerry_gsc_commerce_offer_terms')) return { rows: this.termsArtifactRows as Row[] };
+        if (sql.includes('FROM jerry_gsc_commerce_terms_acceptances')) return { rows: this.priorTermsAcceptanceRows as Row[] };
+        if (sql.includes('INSERT INTO jerry_gsc_commerce_terms_acceptances')) return { rows: [{ acceptedAt: '2026-12-29T10:00:00.000Z' }] as Row[] };
         if (sql.includes('FROM jerry_gsc_commerce_offers')) return { rows: [{ amountMinorUnits: '2500', currency: 'USD', termsVersion: 'v1', termsSha256: 'b'.repeat(64) }] as Row[] };
         if (sql.includes('SELECT 1 FROM jerry_gsc_customers')) return { rows: [{ '?column?': 1 }] as Row[] };
         if (sql.includes('INSERT INTO jerry_gsc_commerce_orders')) return { rows: [this.orderRow] as Row[] };
@@ -182,7 +189,7 @@ test('customer order detail cannot read another customer order or another owner 
   const read = pool.calls.find(x => x.sql.includes('order_id=$3'));
   assert.ok(read);
   assert.deepEqual(read.values, ['owner-1', 'customer-1', 'order-foreign']);
-  assert.ok(read.sql.includes('owner_uid=$1 AND customer_id=$2 AND order_id=$3'));
+  assert.ok(read.sql.includes('o.owner_uid=$1 AND o.customer_id=$2 AND o.order_id=$3'));
 });
 
 test('customer order reads reject invalid customer IDs and limits before database access', async () => {
@@ -192,6 +199,38 @@ test('customer order reads reject invalid customer IDs and limits before databas
   await assert.rejects(() => repo.listCustomerOrders('customer-1', 201), /Limit must be between/);
   await assert.rejects(() => repo.getCustomerOrder('customer-1', ' '), /Order ID is invalid/);
   assert.equal(pool.calls.length, 0);
+});
+
+test('customer terms acceptance binds verified UID and exact order terms digest transactionally', async () => {
+  const pool = new FakePool();
+  const repo = new PostgresGscCommerceOrderRepository(pool, 'owner-1', 'test-customer-email-hmac-secret-key');
+  const result = await repo.acceptCustomerTerms('order-1', 'customer-firebase-uid', 'terms-request-0001');
+  assert.equal(result.acceptanceId.length > 0, true);
+  assert.equal(result.termsVersion, 'v1');
+  assert.equal(result.termsSha256, 'b'.repeat(64));
+  assert.equal(result.replayed, false);
+  const insert = pool.calls.find(x => x.sql.includes('INSERT INTO jerry_gsc_commerce_terms_acceptances'));
+  assert.ok(insert);
+  assert.deepEqual(insert.values.slice(1, 9), [
+    'owner-1', 'order-1', 'customer-1', 'customer-firebase-uid',
+    'offer-1', 'v1', 'b'.repeat(64), 'terms-request-0001'
+  ]);
+  assert.ok(pool.calls.some(x => x.sql.includes('JOIN jerry_gsc_customer_identity_bindings')));
+  assert.ok(pool.calls.some(x => x.sql.includes('FROM jerry_gsc_commerce_offer_terms')));
+  assert.ok(pool.calls.some(x => x.sql === 'COMMIT'));
+});
+
+test('customer terms acceptance rejects missing exact terms artifact and non-eligible orders', async () => {
+  const pool = new FakePool();
+  pool.termsArtifactRows = [];
+  const repo = new PostgresGscCommerceOrderRepository(pool, 'owner-1', 'test-customer-email-hmac-secret-key');
+  await assert.rejects(() => repo.acceptCustomerTerms('order-1', 'customer-firebase-uid', 'terms-request-0001'), /exact immutable offer terms artifact/);
+  assert.ok(pool.calls.some(x => x.sql === 'ROLLBACK'));
+  const otherPool = new FakePool();
+  otherPool.termsAcceptanceOrderRow.status = 'paid';
+  const otherRepo = new PostgresGscCommerceOrderRepository(otherPool, 'owner-1', 'test-customer-email-hmac-secret-key');
+  await assert.rejects(() => otherRepo.acceptCustomerTerms('order-1', 'customer-firebase-uid', 'terms-request-0001'), /not eligible/);
+  assert.ok(otherPool.calls.some(x => x.sql === 'ROLLBACK'));
 });
 
 test('customer acceptance remains fail-closed until customer-scoped transactional evidence is implemented', async () => {
