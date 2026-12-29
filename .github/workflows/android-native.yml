@@ -1,0 +1,231 @@
+name: Jerry Android Native Verification
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "android-native/**"
+      - "src/**"
+      - "scripts/**"
+      - "vite.config.ts"
+      - "package.json"
+      - "bun.lock"
+      - ".github/workflows/android-native.yml"
+  push:
+    branches:
+      - "reconcile/jerry-owner-only-auth"
+    paths:
+      - "android-native/**"
+      - "src/**"
+      - "vite.config.ts"
+      - "package.json"
+      - "bun.lock"
+      - ".github/workflows/android-native.yml"
+
+permissions:
+  contents: read
+
+# Avoid wasting runner time on superseded APK candidates.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.head_ref || github.ref_name }}
+  cancel-in-progress: true
+
+jobs:
+  android:
+    strategy:
+      fail-fast: false
+      # Keep the proven API 29 TCG job on Linux. Run API 35 on a current Intel macOS
+      # hosted runner so the x86_64 emulator can use hardware virtualization
+      # rather than timing out Android system services under Linux TCG.
+      max-parallel: 1
+      matrix:
+        include:
+          - api-level: 29
+            os: ubuntu-22.04
+            arch: x86_64
+          - api-level: 35
+            os: macos-15-intel
+            arch: x86_64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 75
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      # macOS ships shasum but not GNU timeout; coreutils supplies gtimeout.
+      - name: Install GNU core utilities on macOS
+        if: runner.os == 'macOS'
+        run: brew install coreutils
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+
+      - name: Install web dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Test connected Android release configuration guard
+        run: node --test scripts/verify-android-connected-release.test.mjs
+
+      # Connected signed releases are opt-in and require owner-managed GitHub
+      # Variables/Secrets. Diagnostic debug and unsigned APK builds stay free.
+      - name: Verify connected release configuration and prepare signing keystore
+        if: github.event_name == 'workflow_dispatch' && vars.JERRY_CONNECTED_RELEASE == 'true'
+        env:
+          JERRY_BACKEND_ORIGIN: ${{ vars.JERRY_BACKEND_ORIGIN }}
+          JERRY_FIREBASE_PROJECT_ID: ${{ vars.JERRY_FIREBASE_PROJECT_ID }}
+          JERRY_GOOGLE_WEB_CLIENT_ID: ${{ vars.JERRY_GOOGLE_WEB_CLIENT_ID }}
+          JERRY_ANDROID_KEYSTORE_BASE64: ${{ secrets.JERRY_ANDROID_KEYSTORE_BASE64 }}
+          JERRY_ANDROID_KEY_ALIAS: ${{ secrets.JERRY_ANDROID_KEY_ALIAS }}
+          JERRY_ANDROID_STORE_PASSWORD: ${{ secrets.JERRY_ANDROID_STORE_PASSWORD }}
+          JERRY_ANDROID_KEY_PASSWORD: ${{ secrets.JERRY_ANDROID_KEY_PASSWORD }}
+        run: |
+          set -eu
+          test -n "$JERRY_ANDROID_KEYSTORE_BASE64" || { echo "Missing JERRY_ANDROID_KEYSTORE_BASE64 secret."; exit 1; }
+          echo "::add-mask::$JERRY_ANDROID_KEY_ALIAS"
+          echo "::add-mask::$JERRY_ANDROID_STORE_PASSWORD"
+          echo "::add-mask::$JERRY_ANDROID_KEY_PASSWORD"
+          export JERRY_ANDROID_KEYSTORE_FILE="$RUNNER_TEMP/jerry-release.jks"
+          # Decode with Node rather than platform-specific GNU/BSD base64 flags.
+          node --input-type=module -e '
+            import fs from "node:fs";
+            const encoded = process.env.JERRY_ANDROID_KEYSTORE_BASE64?.replace(/\s/g, "");
+            if (!encoded || encoded.length % 4 !== 0 ||
+                !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(encoded)) {
+              throw new Error("JERRY_ANDROID_KEYSTORE_BASE64 must contain valid padded base64.");
+            }
+            const bytes = Buffer.from(encoded, "base64");
+            if (bytes.length === 0) throw new Error("Decoded Android keystore is empty.");
+            fs.writeFileSync(process.env.JERRY_ANDROID_KEYSTORE_FILE, bytes, { flag: "wx", mode: 0o600 });
+          '
+          test -s "$JERRY_ANDROID_KEYSTORE_FILE"
+          echo "JERRY_ANDROID_KEYSTORE_FILE=$JERRY_ANDROID_KEYSTORE_FILE" >> "$GITHUB_ENV"
+          node scripts/verify-android-connected-release.mjs
+
+      - name: Build Jerry web UI for Android asset origin
+        env:
+          VITE_BASE_PATH: "/public/"
+          VITE_ANDROID_WEBVIEW_TARGET: "chrome74"
+          VITE_API_BASE_URL: ${{ vars.JERRY_BACKEND_ORIGIN || 'https://jerry-backend.invalid' }}
+        run: |
+          node --input-type=module -e '
+            const value = process.env.VITE_API_BASE_URL;
+            const url = new URL(value);
+            if (url.protocol !== "https:" || url.username || url.password ||
+                url.pathname !== "/" || url.search || url.hash) {
+              throw new Error("JERRY_BACKEND_ORIGIN must be a clean HTTPS origin.");
+            }
+            console.log("Android backend origin:", url.origin);
+          '
+          bun run build
+          mkdir -p android-native/app/src/main/assets/public
+          cp -R dist/. android-native/app/src/main/assets/public/
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: "platform-tools platforms;android-35 build-tools;35.0.0"
+          accept-android-sdk-licenses: true
+
+      - name: Set up Gradle 8.9
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      - name: Build debug APK, run unit tests and lint
+        working-directory: android-native
+        env:
+          JERRY_CONNECTED_RELEASE: ${{ vars.JERRY_CONNECTED_RELEASE }}
+          ANDROID_MATRIX_API_LEVEL: ${{ matrix.api-level }}
+          JERRY_ANDROID_KEY_ALIAS: ${{ secrets.JERRY_ANDROID_KEY_ALIAS }}
+          JERRY_ANDROID_STORE_PASSWORD: ${{ secrets.JERRY_ANDROID_STORE_PASSWORD }}
+          JERRY_ANDROID_KEY_PASSWORD: ${{ secrets.JERRY_ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          tasks=(
+            :app:assembleDebug
+            :app:assembleDebugAndroidTest
+            :app:testDebugUnitTest
+            :app:lintDebug
+            :app:lintRelease
+          )
+          # Produce a connected signed release only on the API 35 runner, and
+          # only after the opt-in configuration/keystore guard has succeeded.
+          if [[ "${GITHUB_EVENT_NAME}" == "workflow_dispatch" &&
+                "${JERRY_CONNECTED_RELEASE}" == "true" &&
+                "${ANDROID_MATRIX_API_LEVEL}" == "35" ]]; then
+            tasks+=( :app:assembleRelease )
+          fi
+          gradle --no-daemon "${tasks[@]}"
+          release_apk="app/build/outputs/apk/release/app-release.apk"
+          if [[ -f "$release_apk" ]]; then
+            apksigner="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+            test -x "$apksigner" || { echo "Android apksigner was not installed."; exit 1; }
+            certificate_report="$release_apk.certificate.txt"
+            "$apksigner" verify --verbose --print-certs "$release_apk" | tee "$certificate_report"
+            grep -q "Signer #1 certificate SHA-256 digest:" "$certificate_report" || {
+              echo "Signed release APK certificate fingerprint was not reported."; exit 1;
+            }
+          fi
+          if command -v sha256sum >/dev/null 2>&1; then
+            sha256sum app/build/outputs/apk/debug/app-debug.apk > app/build/outputs/apk/debug/app-debug.apk.sha256
+            if [[ -f app/build/outputs/apk/release/app-release.apk ]]; then
+              sha256sum app/build/outputs/apk/release/app-release.apk > app/build/outputs/apk/release/app-release.apk.sha256
+            fi
+          else
+            shasum -a 256 app/build/outputs/apk/debug/app-debug.apk > app/build/outputs/apk/debug/app-debug.apk.sha256
+            if [[ -f app/build/outputs/apk/release/app-release.apk ]]; then
+              shasum -a 256 app/build/outputs/apk/release/app-release.apk > app/build/outputs/apk/release/app-release.apk.sha256
+            fi
+          fi
+
+      # Publish compiled candidates even if the emulator smoke test fails, so
+      # a device-installable diagnostic build is not lost with the test result.
+      - name: Publish Android build candidates and SHA-256 checksums
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: jerry-android-candidates-${{ github.sha }}
+          path: |
+            android-native/app/build/outputs/apk/debug/app-debug.apk
+            android-native/app/build/outputs/apk/debug/app-debug.apk.sha256
+            android-native/app/build/outputs/apk/release/app-release.apk
+            android-native/app/build/outputs/apk/release/app-release.apk.sha256
+            android-native/app/build/outputs/apk/release/app-release.apk.certificate.txt
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Smoke test Jerry on Android API ${{ matrix.api-level }}
+        timeout-minutes: 55
+        uses: reactivecircus/android-emulator-runner@v2
+        # GitHub's ubuntu-22.04 hosted VM has no KVM accelerator. The
+        # emulator action therefore adds -accel off; current emulator builds
+        # require explicit TCG opt-in for software CPU emulation.
+        env:
+          # Only the Linux API 29 runner lacks hardware virtualization.
+          ANDROID_I_WANT_MY_TCG: ${{ matrix.os == 'ubuntu-22.04' && 'yes' || '' }}
+        with:
+          api-level: ${{ matrix.api-level }}
+          # API 35 uses the lean AOSP image; API 29 retains its proven Google APIs image.
+          target: ${{ matrix.api-level == 35 && 'default' || 'google_apis' }}
+          arch: ${{ matrix.arch }}
+          profile: pixel_2
+          # API 35 runs with hardware virtualization on the supported Intel macOS runner;
+          # retain four guest cores instead of the slower Linux TCG configuration.
+          emulator-options: >-
+            -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+            -camera-back none -memory 4096 -cores 4 -wipe-data
+          emulator-boot-timeout: 900
+          disable-animations: true
+          script: bash scripts/android-emulator-smoke.sh
+
