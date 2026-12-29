@@ -104,6 +104,9 @@ test('owner can approve or reject a pending draft once without sending or changi
 test('pending review queue is owner-filtered and bounded', async () => {
   const pool=new FakePool();
   const repo=new PostgresGscSalesFollowUpDraftRepository(pool as never,'owner-1');
+  await repo.createPending({
+    prospectId:'prospect-1',businessName:'Northstar Bookkeeping',idempotencyKey:'draft-key-0004',
+  });
   const drafts=await repo.listPending(25);
   assert.equal(drafts[0]?.buyerProblem,'Manual client intake delays customer onboarding.');
   assert.equal(drafts[0]?.evidenceSummary,'The source page describes a manual enquiry and booking process.');
