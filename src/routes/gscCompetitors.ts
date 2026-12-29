@@ -122,14 +122,15 @@ export function createGscCompetitorRouter(dependencies: GscCompetitorRouterDepen
                 sales_model AS "salesModel", title, status,
                 amount_minor_units::text AS "amountMinorUnits", currency,
                 eligible_countries AS "eligibleCountries", terms_version AS "termsVersion",
-                owner_approval_ref AS "ownerApprovalRef", approved_at AS "approvedAt",
-                created_at AS "createdAt", updated_at AS "updatedAt"
+                terms.terms_content AS "termsContent", terms.terms_sha256 AS "termsSha256",
+                offers.owner_approval_ref AS "ownerApprovalRef", offers.approved_at AS "approvedAt",
+                offers.created_at AS "createdAt", offers.updated_at AS "updatedAt"
            FROM jerry_gsc_commerce_offers offers
            LEFT JOIN jerry_gsc_commerce_offer_terms terms
              ON terms.owner_uid=offers.owner_uid AND terms.offer_id=offers.offer_id
             AND terms.terms_version=offers.terms_version
           WHERE offers.owner_uid=$1
-          ORDER BY updated_at DESC, offer_id LIMIT 200`,
+          ORDER BY offers.updated_at DESC, offers.offer_id LIMIT 200`,
         [ownerUid]
       );
       response.json({ offers: result.rows, checkoutEnabled: false });
