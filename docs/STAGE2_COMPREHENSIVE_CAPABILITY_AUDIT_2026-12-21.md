@@ -422,3 +422,35 @@ A source re-audit found that the third adapter had been registered with the dura
 **Safety boundary unchanged:** task execution creates a draft for owner review only. It cannot send email/WhatsApp, contact prospects, spend money, apply for funding, change prospect stages or claim revenue.
 
 **Commit sequence:** `c05558d` (task admission), `3dd95f4` (tests), `cd9867b` (worker response label). The CI run triggered for the final commit, `52569870907`, was cancelled before any jobs were listed. Therefore the code change and tests are committed but **not yet CI-verified**. The next action is to obtain a fresh successful CI run on the exact final head and then inspect the task-command route tests. No owner task was created or executed against production data; no worker was enabled, and no customer contact or spending occurred.
+
+
+## Exact-head CI and acceptance evidence reconciliation — 2026-12-29
+
+**Reviewed PR #260 head:** `bf26c88e75a61f191f7543a82432b47b6650ae21`.
+
+### Automated evidence verified on this exact head
+
+- Jerry CI run `52569943866` (run #14251): **success** after rerunning the previously cancelled verification job. The completed job passed Firebase source alignment/release identity preflight, locked dependency consistency, disposable PostgreSQL setup, double-entry journal, tenant-isolation and device-revocation atomicity gates, release verification, and production backend container build.
+- PostgreSQL schema and migration verification run `52569943878` (run #1381): **success** on PostgreSQL 16 and 17, including ordered migrations, concurrent customer-delivery acceptance integration, and restricted runtime/audit privilege checks.
+- Android Native Verification run `52569943911` (run #6507): **success** on API 29 and API 35, including debug build, unit tests, lint, artifact/checksum publication and emulator smoke tests.
+
+These are automated checks on the exact reviewed head. The Android pull-request workflow skipped connected release signing preparation by design; it does not produce new signing proof for this head. The earlier connected signing proof and owner-confirmed certificate fingerprint remain evidence for the earlier signed artifact/head only and must not be relabelled as a signed artifact from `bf26c88e`.
+
+### Acceptance disposition after source and CI re-audit
+
+1. **Autonomous operating brain:** **PARTIAL / NOT MET.** The existing durable worker now admits and runs the bounded `sales_follow_up_draft` adapter, in addition to the earlier audit and income-review adapters. It creates and verifies owner-review drafts only. It is not general-purpose operational autonomy and does not send, contact, spend, submit, commit or transfer.
+2. **Customer acquisition and sales:** **PARTIAL / NOT MET.** Prospect capture/pipeline and owner-reviewed follow-up draft creation are implemented and tested. No authorized sending adapter, real outreach, customer response, conversion or revenue is evidenced.
+3. **Income opportunity discovery:** **PARTIAL / NOT MET.** Opportunity Radar and daily action-plan foundations exist. Provider coverage is bounded and provider configuration may incur cost; no paid research is authorized by this checkpoint. No completed income-generating work or revenue is evidenced.
+4. **Sponsorship pipeline:** **PARTIAL / NOT MET.** Source classification/scoring and owner-facing proposal review exist. Eligibility, fees and award are not independently established; no authorized submission, award or receipt is evidenced.
+5. **Customer artifact delivery and acceptance:** **IMPLEMENTED IN CODE / REAL-WORLD PROOF OPEN.** Customer-scoped authentication, retrieval and acceptance code/tests exist in the stacked implementation. No real consenting-customer retrieval or acceptance is evidenced.
+6. **Public buyer checkout:** **IMPLEMENTED IN TEST-MODE-ONLY CODE / PROVIDER TEST OPEN.** A dedicated customer-authenticated route, immutable terms acceptance and canonical payment initialization are present and exact-head CI is green. A configured Flutterwave test-account transaction has not been evidenced; live checkout, settlement and payout remain unverified.
+7. **Financial truth and profitability:** **CONTROL FOUNDATIONS IMPLEMENTED / COMMERCIAL PROOF NOT MET.** Ledger, settlement and reconciliation controls exist. No independently confirmed real settlement, complete cost capture, positive reconciled contribution, repeatable sales or owner payout is evidenced. The `$100/day` and `$1/minute` targets remain unproven.
+8. **Android release:** **CI VERIFIED / CURRENT-HEAD SIGNING NOT VERIFIED.** API 29 and API 35 debug build/smoke checks passed. Connected signing was skipped on this PR run. Physical-device installation and in-place upgrade are not proven.
+9. **Cross-platform release:** **NOT MET.** Android verification does not establish native iOS, Windows or macOS clients/builds. The required platform scope must be explicitly resolved rather than claimed complete.
+10. **Operational reliability, security assurance and owner release approval:** **NOT MET / OPEN.** CI and automated tests do not replace production operational drills, independent security assurance, customer/merchant verification or explicit owner release approval.
+
+### Release disposition
+
+**Stage 2 remains NOT COMPLETE.** Exact-head Jerry CI, PostgreSQL 16/17, and Android API 29/35 automated verification are now green. Remaining blockers include real customer and commercial proof, provider test-mode execution, complete financial reconciliation, broader operational autonomy, cross-platform scope, current-head signing/physical-device proof as applicable, and explicit owner release approval.
+
+PR #260 remains open, draft and unmerged. This checkpoint makes no production task execution, customer contact, provider charge, payout, merge, deployment or installation. No paid prospecting or research was initiated. The next safe work is to close evidence and implementation gaps using existing foundations, without duplicating queues, workers, integrations or ledgers.
