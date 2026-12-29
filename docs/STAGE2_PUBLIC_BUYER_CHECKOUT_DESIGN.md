@@ -20,10 +20,11 @@ Therefore, simply removing the owner check or exposing the existing endpoint wou
 - Owner offer creation requires canonical terms content and writes the artifact transactionally. Owner approval fails closed unless the exact offer/version artifact exists, and the approval event records its digest.
 - Migration `0097_gsc_customer_terms_acceptances.sql` snapshots the terms digest onto commerce orders and adds immutable, customer-bound acceptance evidence.
 - `PostgresGscCommerceOrderRepository.createDraftOrder` now snapshots the exact approved offer terms digest. `acceptCustomerTerms` verifies the authenticated Firebase UID binding and exact order/offer/version/digest before recording acceptance.
-- `POST /api/gsc/customer/orders/:orderId/terms-acceptance` is customer-authenticated, rate-limited and derives the Firebase UID from the verified token. Its response explicitly sets `checkoutAuthorized: false`.
+- `POST /api/gsc/customer/orders/:orderId/terms-acceptance` is customer-authenticated, rate-limited and derives the Firebase UID from the verified token. It only accepts terms for an owner-approved proposal, verifies the exact immutable artifact, serializes concurrent acceptance attempts, and returns `checkoutAuthorized: false`.
+- The existing owner-only Flutterwave checkout now additionally requires a stored acceptance matching the exact owner/order/customer/offer/version/digest tuple. A version string by itself no longer passes the checkout gate.
 - Customer route tests cover authenticated UID binding, malformed request keys and foreign-order denial. Repository and PostgreSQL migration checks still need to run on the exact head.
 
-These changes record acceptance only; they do not authorize or initialize payment. The existing owner-only checkout has not yet been changed to require or verify this acceptance evidence, and there is no public customer checkout route.
+These changes record acceptance only; they do not authorize or initialize payment. The existing owner-only checkout now verifies that acceptance evidence exists, but it still requires owner authentication and owner email. There is no customer-authenticated checkout route, and the customer acceptance endpoint does not initiate payment.
 
 ## Proposed customer journey
 
