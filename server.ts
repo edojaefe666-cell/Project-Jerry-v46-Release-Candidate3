@@ -541,6 +541,7 @@ async function startServer() {
   registerGscCustomerCommerceRoutes({
     app,
     authenticate: requireCustomerAuth,
+    requireExecutionEnabled,
     rateLimit: createSharedOwnerRateLimiter,
     getConfiguration: () => ({
       ownerUid: process.env.JERRY_OWNER_UID?.trim(),
