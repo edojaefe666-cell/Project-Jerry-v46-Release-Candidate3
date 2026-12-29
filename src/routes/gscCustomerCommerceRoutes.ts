@@ -23,7 +23,7 @@ export interface GscCustomerCommerceRouteDependencies {
   createIdentityStore: (ownerUid: string, emailHmacSecret: string) => GscCustomerIdentityStore;
   createOrdersRepository: (ownerUid: string, emailHmacSecret: string) => GscCustomerOrdersRepository;
   retrieveDeliveryArtifact: (ownerUid: string, evidence: { artifactId: string; artifactVersion: number; artifactSha256: string }) => Promise<{ fileName: string; contentType: string; bytes: Uint8Array } | null>;
-  initializeCustomerCheckout: (input: { ownerUid: string; customerId: string; firebaseUid: string; customerEmail: string; orderId: string; requestKey: string }) => Promise<{ orderId: string; checkoutUrl: string; status: 'checkout_pending'; reused: boolean }>;
+  initializeCustomerCheckout: (input: { ownerUid: string; customerId: string; firebaseUid: string; customerEmail: string; orderId: string }) => Promise<{ orderId: string; checkoutUrl: string; status: 'checkout_pending'; reused: boolean }>;
 }
 
 /** Register customer identity and order endpoints with production dependencies injected. */
@@ -189,7 +189,6 @@ export function registerGscCustomerCommerceRoutes(deps: GscCustomerCommerceRoute
       const firebaseUid = req.user?.uid;
       const customerEmail = req.user?.email?.trim().toLowerCase();
       const orderId = typeof req.params.orderId === 'string' ? req.params.orderId.trim() : '';
-      const requestKey = typeof req.body?.requestKey === 'string' ? req.body.requestKey.trim() : '';
       if (!ownerUid || Buffer.byteLength(emailHmacSecret, 'utf8') < 32 || !firebaseUid || !customerEmail) {
         res.status(503).json({ error: 'Customer checkout is not configured.' });
         return;
@@ -198,8 +197,8 @@ export function registerGscCustomerCommerceRoutes(deps: GscCustomerCommerceRoute
         res.status(403).json({ error: 'A verified customer email is required for checkout.' });
         return;
       }
-      if (!orderId || orderId.length > 80 || requestKey.length < 8 || requestKey.length > 128) {
-        res.status(400).json({ error: 'A valid order ID and checkout request key are required.' });
+      if (!orderId || orderId.length > 80) {
+        res.status(400).json({ error: 'A valid order ID is required.' });
         return;
       }
       try {
@@ -209,7 +208,7 @@ export function registerGscCustomerCommerceRoutes(deps: GscCustomerCommerceRoute
           return;
         }
         const checkout = await deps.initializeCustomerCheckout({
-          ownerUid, customerId, firebaseUid, customerEmail, orderId, requestKey,
+          ownerUid, customerId, firebaseUid, customerEmail, orderId,
         });
         res.status(checkout.reused ? 200 : 201).json({ checkout });
       } catch (error) {
