@@ -22,6 +22,7 @@ export interface GscCustomerCommerceRouteDependencies {
   createIdentityStore: (ownerUid: string, emailHmacSecret: string) => GscCustomerIdentityStore;
   createOrdersRepository: (ownerUid: string, emailHmacSecret: string) => GscCustomerOrdersRepository;
   retrieveDeliveryArtifact: (ownerUid: string, evidence: { artifactId: string; artifactVersion: number; artifactSha256: string }) => Promise<{ fileName: string; contentType: string; bytes: Uint8Array } | null>;
+  initializeCustomerCheckout: (input: { ownerUid: string; customerId: string; firebaseUid: string; customerEmail: string; orderId: string; requestKey: string }) => Promise<{ orderId: string; checkoutUrl: string; status: 'checkout_pending'; reused: boolean }>;
 }
 
 /** Register customer identity and order endpoints with production dependencies injected. */
@@ -173,6 +174,54 @@ export function registerGscCustomerCommerceRoutes(deps: GscCustomerCommerceRoute
       } catch (error) {
         console.error('GSC customer artifact retrieval failed:', error);
         res.status(503).json({ error: 'Customer artifact is temporarily unavailable.' });
+      }
+    },
+  );
+
+  app.post(
+    '/api/gsc/customer/orders/:orderId/checkout',
+    authenticate,
+    rateLimit('gsc-customer-checkout', 5, 15 * 60 * 1000),
+    async (req: AuthRequest, res) => {
+      const { ownerUid, emailHmacSecret } = getConfiguration();
+      const firebaseUid = req.user?.uid;
+      const customerEmail = req.user?.email?.trim().toLowerCase();
+      const orderId = typeof req.params.orderId === 'string' ? req.params.orderId.trim() : '';
+      const requestKey = typeof req.body?.requestKey === 'string' ? req.body.requestKey.trim() : '';
+      if (!ownerUid || Buffer.byteLength(emailHmacSecret, 'utf8') < 32 || !firebaseUid || !customerEmail) {
+        res.status(503).json({ error: 'Customer checkout is not configured.' });
+        return;
+      }
+      if (req.user?.email_verified !== true) {
+        res.status(403).json({ error: 'A verified customer email is required for checkout.' });
+        return;
+      }
+      if (!orderId || orderId.length > 80 || requestKey.length < 8 || requestKey.length > 128) {
+        res.status(400).json({ error: 'A valid order ID and checkout request key are required.' });
+        return;
+      }
+      try {
+        const customerId = await createIdentityStore(ownerUid, emailHmacSecret).resolveCustomerId(firebaseUid);
+        if (!customerId) {
+          res.status(404).json({ error: 'Order was not found.' });
+          return;
+        }
+        const checkout = await deps.initializeCustomerCheckout({
+          ownerUid, customerId, firebaseUid, customerEmail, orderId, requestKey,
+        });
+        res.status(201).json({ checkout });
+      } catch (error) {
+        const message = error instanceof Error ? error.message : '';
+        if (/not found|not bound to this customer/i.test(message)) {
+          res.status(404).json({ error: 'Order was not found.' });
+          return;
+        }
+        if (/not eligible|terms|country|idempotency|already in progress|reconciliation|different payment intent|not owner-approved/i.test(message)) {
+          res.status(409).json({ error: 'The order is not eligible for checkout or requires reconciliation.' });
+          return;
+        }
+        console.error('GSC customer checkout failed:', error);
+        res.status(503).json({ error: 'Customer checkout could not be confirmed; check payment status before retrying.' });
       }
     },
   );
