@@ -612,11 +612,12 @@ async function startServer() {
       const [owner, orderResult, countryResult] = await Promise.all([
         pool.query<{ email: string }>('SELECT email FROM users WHERE uid=$1 LIMIT 1', [ownerUid]),
         pool.query<{
-          status: string; offerId: string; amountMinorUnits: string; currency: 'USD' | 'NGN';
+          status: string; paymentReference: string | null; offerId: string; amountMinorUnits: string; currency: 'USD' | 'NGN';
           termsVersion: string; termsSha256: string | null; ownerApprovalRef: string | null;
           customerEmailHmac: string; termsAccepted: boolean;
         }>(
-          `SELECT o.status,o.offer_id AS "offerId",o.amount_minor_units::text AS "amountMinorUnits",
+          `SELECT o.status,o.payment_reference AS "paymentReference",
+                  o.offer_id AS "offerId",o.amount_minor_units::text AS "amountMinorUnits",
                   o.currency,o.terms_version AS "termsVersion",o.terms_sha256 AS "termsSha256",
                   o.owner_approval_ref AS "ownerApprovalRef",
                   c.contact_email_hmac_sha256 AS "customerEmailHmac",
@@ -649,7 +650,8 @@ async function startServer() {
       if (!owner.rows[0]?.email) throw new Error('Configured owner was not found.');
       const row = orderResult.rows[0];
       if (orderResult.rows.length !== 1 || !row ||
-          row.status !== 'proposal_approved' || !row.ownerApprovalRef ||
+          !['proposal_approved', 'awaiting_payment'].includes(row.status) ||
+          (row.status === 'awaiting_payment' && !row.paymentReference) || !row.ownerApprovalRef ||
           row.customerEmailHmac !== customerEmailHmac || !row.termsSha256 || row.termsAccepted !== true) {
         throw new Error('Customer order is not bound to this customer, owner-approved, or accepted against exact immutable terms.');
       }
@@ -680,7 +682,7 @@ async function startServer() {
       }
       const order = await createOrGetFlutterwavePaymentOrder({
         ownerUid, ownerEmail: owner.rows[0].email,
-        idempotencyKey: `gsc-customer:${customerId}:${orderId}:${createHash('sha256').update(requestKey, 'utf8').digest('hex')}`,
+        idempotencyKey: `gsc-customer:${customerId}:${orderId}:${row.termsSha256}`,
         offerId: offer.id, acceptedTermsVersion: offer.termsVersion,
         amountMinorUnits: offer.amountMinorUnits, currency: offer.currency, customerEmail: normalizedEmail,
       });
