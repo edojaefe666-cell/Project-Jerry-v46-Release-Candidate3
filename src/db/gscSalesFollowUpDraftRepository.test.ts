@@ -38,6 +38,7 @@ class FakePool {
           const row:Row = {
             id:String(values[1]),prospectId:String(values[2]),subject:String(values[7]),body:String(values[8]),
             permissionStatus:String(values[9]),reviewStatus:'pending',evidenceFingerprint:String(values[4]),
+            buyerProblem:String(pool.prospect.buyerProblem),evidenceSummary:String(pool.prospect.evidenceSummary),
             createdAt:'2026-12-29T00:00:00.000Z',reviewedAt:null,reviewNote:null,
           };
           pool.drafts.set(key,row);
@@ -103,7 +104,9 @@ test('owner can approve or reject a pending draft once without sending or changi
 test('pending review queue is owner-filtered and bounded', async () => {
   const pool=new FakePool();
   const repo=new PostgresGscSalesFollowUpDraftRepository(pool as never,'owner-1');
-  await repo.listPending(25);
+  const drafts=await repo.listPending(25);
+  assert.equal(drafts[0]?.buyerProblem,'Manual client intake delays customer onboarding.');
+  assert.equal(drafts[0]?.evidenceSummary,'The source page describes a manual enquiry and booking process.');
   const call=pool.calls.find(item=>item.sql.includes("review_status='pending'"));
   assert.ok(call);
   assert.deepEqual(call?.values,['owner-1',25]);
