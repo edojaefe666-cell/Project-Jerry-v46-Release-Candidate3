@@ -45,6 +45,20 @@ test('customer delivery acceptance is atomic under concurrent PostgreSQL request
     [ownerUid, offerId, `Disposable acceptance offer ${suffix}`, `approval-${suffix}`],
   );
 
+  // Every approved offer must carry its immutable canonical terms artifact.
+  // The integration fixture creates the same owner/offer/version binding as production.
+  await pool.query(
+    `INSERT INTO jerry_gsc_commerce_offer_terms
+      (owner_uid,offer_id,terms_version,terms_content,terms_sha256,created_by_uid)
+     VALUES ($1,$2,'test-v1',$3,$4,$1)`,
+    [
+      ownerUid,
+      offerId,
+      'Disposable integration-test terms: delivery and acceptance are tested only.',
+      'c'.repeat(64),
+    ],
+  );
+
   async function createDeliveredOrder(label: string) {
     const order = await repository.createDraftOrder({
       customerId: customer.id,
