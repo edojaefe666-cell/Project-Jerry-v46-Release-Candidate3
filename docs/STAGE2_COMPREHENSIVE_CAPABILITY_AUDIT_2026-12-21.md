@@ -372,3 +372,8 @@ The earlier durable-dispatch disposition above is superseded in one narrow respe
 **Verification observed at this checkpoint:** Jerry CI run 14233 (run ID `52465906508`) completed successfully; PostgreSQL schema/migration verification run 1374 (run ID `52465906555`) completed successfully on PostgreSQL 17 and 16. The Android native verification run 6500 (run ID `52465906566`) was still in progress: API 29 was building/testing and API 35 was queued at the time of this audit update. Android verification must not be marked complete until both jobs finish successfully.
 
 **Qualification:** this proves the source implementation and successful backend/schema CI checks, not production worker activation, a real owner task being executed, customer acceptance, revenue, general autonomous task execution, or full Stage 2 completion. PR #260 remains open and unmerged. No deployment, installation, customer contact, spending or external transaction occurred.
+
+
+### Android run 6500 status correction — 2026-12-29
+
+A subsequent live check of run 6500 found API 35 had been cancelled before any job steps ran (zero steps recorded), while API 29 remained in progress at its debug build/unit-test/lint step with no reported failure. A request to rerun only the cancelled API 35 job was rejected by GitHub because the containing workflow run was still active. Therefore neither Android matrix result is being reported as fully verified from run 6500. Once the API 29 job reaches a terminal state, recheck the run and retry only the cancelled API 35 job if GitHub permits; do not rerun API 29 if it passes.
