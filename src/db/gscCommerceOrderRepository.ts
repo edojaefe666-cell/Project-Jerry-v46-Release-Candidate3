@@ -34,6 +34,8 @@ export interface GscOrderRecord {
   amountMinorUnits: string;
   currency: 'USD' | 'NGN';
   termsVersion: string;
+  termsContent?: string;
+  termsSha256?: string | null;
   createdAt: string;
 }
 
@@ -711,10 +713,15 @@ export class PostgresGscCommerceOrderRepository {
     const customerId = boundedText(customerIdInput, 1, 80, 'Bound customer ID');
     const orderId = boundedText(orderIdInput, 1, 80, 'Order ID');
     const result = await this.pool.query<GscOrderRecord>(
-      `SELECT order_id AS id, status, amount_minor_units::text AS "amountMinorUnits",
-              currency, terms_version AS "termsVersion", created_at AS "createdAt"
-         FROM jerry_gsc_commerce_orders
-        WHERE owner_uid=$1 AND customer_id=$2 AND order_id=$3
+      `SELECT o.order_id AS id, o.status, o.amount_minor_units::text AS "amountMinorUnits",
+              o.currency, o.terms_version AS "termsVersion",
+              t.terms_content AS "termsContent", t.terms_sha256 AS "termsSha256",
+              o.created_at AS "createdAt"
+         FROM jerry_gsc_commerce_orders o
+         LEFT JOIN jerry_gsc_commerce_offer_terms t
+           ON t.owner_uid=o.owner_uid AND t.offer_id=o.offer_id
+          AND t.terms_version=o.terms_version AND t.terms_sha256=o.terms_sha256
+        WHERE o.owner_uid=$1 AND o.customer_id=$2 AND o.order_id=$3
         LIMIT 1`,
       [this.ownerUid, customerId, orderId]
     );
