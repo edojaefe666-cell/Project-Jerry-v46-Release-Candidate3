@@ -16,6 +16,14 @@ import {
 } from './durableTaskWorkerLifecycle.ts';
 import { executeWorkspaceAudit, verifyWorkspaceAudit } from '../lib/workspaceAuditAdapter.ts';
 import { createDurableTaskKindRegistry } from './durableTaskKindRegistry.ts';
+import { PostgresGscSalesFollowUpDraftRepository } from './gscSalesFollowUpDraftRepository.ts';
+import {
+  createSalesFollowUpDraftTaskAdapter,
+  type SalesFollowUpDraftTaskContext,
+  type SalesFollowUpDraftSnapshot,
+  type SalesFollowUpDraftTaskResult,
+  type SalesFollowUpDraftTaskVerification,
+} from '../lib/salesFollowUpDraftTaskAdapter.ts';
 import { readIncomeOpportunityQualificationCandidates } from './incomeOpportunityQualificationStore.ts';
 import { buildIncomeOpportunityReviewSnapshot } from '../lib/incomeOpportunityQualificationReviewSnapshot.ts';
 import {
@@ -163,7 +171,7 @@ async function updateTaskWorkspace(
 }
 
 export async function claimNextWorkspaceAuditTask(
-  workerIdInput: string, executionKind: 'workspace_audit' | 'income_opportunity_review' = 'workspace_audit',
+  workerIdInput: string, executionKind: 'workspace_audit' | 'income_opportunity_review' | 'sales_follow_up_draft' = 'workspace_audit',
 ): Promise<ClaimedWorkspaceAuditTask | null> {
   durableTaskKindRegistry.resolve(executionKind);
   const workerId = requiredText(workerIdInput,'worker identity',160);
@@ -282,6 +290,80 @@ const incomeOpportunityReviewAdapter = createIncomeOpportunityReviewAdapter(asyn
     qualifications,
   });
 });
+
+function buildSalesFollowUpDraftTaskContext(
+  item: ClaimedWorkspaceAuditTask,
+  workspaceState: unknown,
+  commitClient?: PoolClient,
+): SalesFollowUpDraftTaskContext {
+  const state = objectState(workspaceState);
+  const task = stringArray(state.tasks).find(candidate => candidate.id === item.taskId);
+  if (!task || task.status !== 'running' || task.executionKind !== 'sales_follow_up_draft' ||
+      task.category !== 'operations' || task.backgroundEligible !== true ||
+      task.requiresApproval === true || Number(task.financialImpactUsd ?? 0) !== 0 ||
+      Number(task.expectedRevenueUsd ?? task.projectedRevenueUsd ?? 0) !== 0) {
+    throw new Error('SALES_DRAFT_TASK_POLICY_INVALID: only an explicit zero-spend owner-review task is supported.');
+  }
+  return {
+    ownerUid: item.ownerUid,
+    taskId: item.taskId,
+    executionId: item.executionId,
+    prospectId: requiredText(task.salesFollowUpProspectId, 'sales follow-up prospect ID', 80),
+    businessName: requiredText(task.salesFollowUpBusinessName, 'sales follow-up business name', 160),
+    ...(task.salesFollowUpRecipientName === undefined ? {} :
+      { recipientName: requiredText(task.salesFollowUpRecipientName, 'sales follow-up recipient name', 100) }),
+    ...(commitClient ? { commitClient } : {}),
+  };
+}
+
+async function readSalesFollowUpDraftSnapshot(
+  context: SalesFollowUpDraftTaskContext,
+): Promise<SalesFollowUpDraftSnapshot> {
+  const client = context.commitClient as PoolClient | undefined;
+  const result = await (client ?? pool).query(
+    `SELECT prospect_id AS "prospectId",buyer_problem AS "buyerProblem",
+       evidence_summary AS "evidenceSummary",contact_permission_status AS "contactPermissionStatus",
+       suppressed
+      FROM jerry_gsc_prospects WHERE owner_uid=$1 AND prospect_id=$2`,
+    [context.ownerUid, context.prospectId],
+  );
+  const row = result.rows[0] as Record<string, unknown> | undefined;
+  if (!row) throw new Error('SALES_DRAFT_PROSPECT_NOT_FOUND: prospect is not owned by the claimed owner.');
+  return {
+    prospectId: requiredText(row.prospectId, 'prospect ID', 80),
+    buyerProblem: requiredText(row.buyerProblem, 'buyer problem evidence', 600),
+    evidenceSummary: requiredText(row.evidenceSummary, 'source evidence summary', 800),
+    contactPermissionStatus: requiredText(row.contactPermissionStatus, 'contact permission status', 40) as SalesFollowUpDraftSnapshot['contactPermissionStatus'],
+    suppressed: row.suppressed === true,
+  };
+}
+
+const salesFollowUpDraftAdapter = createSalesFollowUpDraftTaskAdapter(
+  readSalesFollowUpDraftSnapshot,
+  async (context, snapshot) => {
+    // Repository re-reads and locks the exact owner-scoped prospect before inserting.
+    const repository = new PostgresGscSalesFollowUpDraftRepository(pool, context.ownerUid);
+    return repository.createPending({
+      prospectId: context.prospectId,
+      businessName: context.businessName,
+      recipientName: context.recipientName,
+      idempotencyKey: `task-${context.executionId}`,
+    });
+  },
+  async context => {
+    const client = context.commitClient as PoolClient | undefined;
+    const query = client ?? pool;
+    const result = await query.query(
+      `SELECT draft_id AS id,prospect_id AS "prospectId",subject,body,
+         permission_status AS "permissionStatus",review_status AS "reviewStatus",
+         evidence_fingerprint AS "evidenceFingerprint"
+        FROM jerry_gsc_sales_follow_up_drafts
+       WHERE owner_uid=$1 AND idempotency_key=$2`,
+      [context.ownerUid, `task-${context.executionId}`],
+    );
+    return (result.rows[0] as any) ?? null;
+  },
+);
 
 const durableTaskKindRegistry = createDurableTaskKindRegistry<any>([
   workspaceAuditAdapter,
