@@ -68,3 +68,15 @@ Route tests now cover verified-email enforcement, server-resolved customer ident
 No live checkout, customer contact, provider charge, payment, payout, production enablement, deployment, merge or release is authorized by this design. Initial validation must use controlled provider test mode and synthetic test identities/orders. A real pilot requires explicit owner approval, consenting customers, merchant/provider eligibility, privacy/terms review and separately verified settlement evidence.
 
 **Acceptance status:** customer-authenticated buyer checkout is now **IMPLEMENTED IN TEST-MODE-ONLY CODE**, but fresh CI and configured provider test-mode verification remain pending. The existing owner-only checkout remains unchanged. Stage 2 remains **NOT COMPLETE** until exact-head CI, provider test-mode verification, independent real-world customer and settlement evidence, broader autonomous execution, and owner release approval are met.
+
+
+## Exact-head CI correction — 2026-12-29
+
+The earlier verification caveat above is superseded for code head `039cdec1f8924571759faef5c8873c0ccd40b339`:
+
+- Jerry CI run `52424645855` completed successfully.
+- PostgreSQL schema and migration verification run `52424645851` completed successfully.
+- The customer checkout implementation therefore has fresh automated CI and PostgreSQL verification on this exact PR head.
+- Android Native Verification run `52424645841` was automatically triggered; API 29 was in progress and API 35 was queued at the time of this update. Android verification is not yet closed.
+
+This correction does not establish a successful checkout against a configured Flutterwave test account, a live customer purchase, provider settlement, realized revenue, profitability, or release readiness. Test-mode provider verification and all real-world commercial gates remain open.
