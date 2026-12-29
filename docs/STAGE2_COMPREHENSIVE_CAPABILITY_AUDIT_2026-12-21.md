@@ -246,3 +246,26 @@ The workflow published a debug APK candidate; its artifact checksum was verified
 - Owner release approval: outstanding; do not merge or deploy without explicit approval.
 
 **Stage 2 remains NOT COMPLETE.** Exact-head CI and PostgreSQL checks are now verified, but passing automated checks does not replace real-world commercial evidence or the remaining implementation gates.
+
+
+
+## Release-readiness proof checkpoint — 2026-12-29
+
+**Reviewed PR #260 head:** `13fe28f350cd762859741a60790264d209b08f9c`.
+
+- Jerry CI run `52426686123`: completed successfully.
+- PostgreSQL schema and migration verification run `52426686011`: completed successfully.
+- Android Native Verification run `52426686251`: not complete at this checkpoint. API 29 build, unit tests, lint and candidate/checksum publication completed successfully; API 29 emulator smoke test remains in progress. API 35 macOS emulator job remains queued.
+- The Android signing-preparation step was skipped in this run. The owner reports that owner-controlled signing credentials have since been configured. This run therefore does not verify those credentials; a workflow run triggered after configuration must verify the signing-preparation step and the resulting artifact identity. Secret values must never be copied into source, logs or chat.
+- PR #260 remains open, draft and unmerged. No customer contact, payment, payout, deployment, merge or installation has occurred.
+
+### Pre-install phase gates
+
+The phase immediately before Android ZIP/APK installation is **Stage 2 Release Readiness & Proof Closure**. Its gates are:
+1. Complete API 29 and API 35 emulator verification on the current code head.
+2. Verify owner-controlled release signing in a fresh workflow run, including artifact signing identity and checksum.
+3. Reconcile all Stage 2 acceptance criteria against code, tests and independently reviewable evidence.
+4. Close safe implementation gaps without duplicating existing queues, workers, integrations or ledgers.
+5. Publish a final disposition that separates verified automated evidence from customer, settlement, cost/profit and owner-approval evidence that cannot be manufactured by code changes.
+
+Android ZIP/APK installation is a subsequent phase. Stage 2 must not be certified complete while customer delivery acceptance, independently confirmed settlement, complete cost reconciliation, positive commercial contribution, broader operational execution and cross-platform requirements remain unproven or incomplete. No merge, deployment, external contact, payment, payout or installation is authorized by this checkpoint.
