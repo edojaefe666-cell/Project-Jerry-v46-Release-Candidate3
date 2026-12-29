@@ -1,6 +1,6 @@
 # Stage 2 public buyer checkout — implementation design and release boundary
 
-Status: design review in PR #260; **not implemented or enabled by this document**.
+Status: staged implementation in PR #260; immutable terms artifacts and authenticated customer acceptance are implemented as groundwork. **Customer-authenticated checkout is not implemented or enabled.**
 
 ## Current source finding
 
@@ -13,6 +13,17 @@ The existing Global Sales payment flow is deliberately owner-only:
 - `PostgresGscCommerceOrderRepository.createDraftOrder` requires an existing customer and owner-approved offer; it creates a proposal draft. `approveProposal` is a separate owner action. `linkPaymentOrder` validates the exact canonical payment order and approved proposal before transition to awaiting payment.
 
 Therefore, simply removing the owner check or exposing the existing endpoint would be unsafe: the current checkout handler also relies on owner identity/email and owner-scoped order lifecycle assumptions. A public unauthenticated checkout route would be inappropriate. Customer-facing checkout must use the verified customer identity and preserve owner approval and canonical payment controls.
+
+## Implementation progress (PR #260)
+
+- Migration `0096_gsc_immutable_offer_terms.sql` stores canonical offer terms and a server-generated SHA-256 digest; database triggers reject edits and deletion.
+- Owner offer creation requires canonical terms content and writes the artifact transactionally. Owner approval fails closed unless the exact offer/version artifact exists, and the approval event records its digest.
+- Migration `0097_gsc_customer_terms_acceptances.sql` snapshots the terms digest onto commerce orders and adds immutable, customer-bound acceptance evidence.
+- `PostgresGscCommerceOrderRepository.createDraftOrder` now snapshots the exact approved offer terms digest. `acceptCustomerTerms` verifies the authenticated Firebase UID binding and exact order/offer/version/digest before recording acceptance.
+- `POST /api/gsc/customer/orders/:orderId/terms-acceptance` is customer-authenticated, rate-limited and derives the Firebase UID from the verified token. Its response explicitly sets `checkoutAuthorized: false`.
+- Customer route tests cover authenticated UID binding, malformed request keys and foreign-order denial. Repository and PostgreSQL migration checks still need to run on the exact head.
+
+These changes record acceptance only; they do not authorize or initialize payment. The existing owner-only checkout has not yet been changed to require or verify this acceptance evidence, and there is no public customer checkout route.
 
 ## Proposed customer journey
 
