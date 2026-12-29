@@ -406,3 +406,19 @@ A subsequent live check of run 6500 found API 35 had been cancelled before any j
 - PR #260 remains open, draft and unmerged. Final owner acceptance/release approval remains outstanding.
 
 **Disposition:** automated CI is green on the current PR head, but Stage 2 remains **NOT COMPLETE**. The API 35 retry passed without a code change; this is consistent with, but does not conclusively establish, the earlier SystemUI instability as the cause of the first failure. Do not merge, deploy, contact customers, spend money, make payments/payouts, or install the APK without the required separate owner approval. Android ZIP/APK installation remains after Stage 2 Release Readiness & Proof Closure and is not authorized by this checkpoint.
+
+
+### Sales draft task-command admission gap — bounded remediation checkpoint — 2026-12-29
+
+A source re-audit found that the third adapter had been registered with the durable worker and its task fields were admitted by the transactional start gate, but the authenticated task-creation parser still allowed only `workspace_audit`. Consequently, an owner could not create a `sales_follow_up_draft` task through the normal task command API. The prior implementation checkpoint did not close this task-creation path.
+
+**Changes committed on PR #260:**
+- `src/lib/taskCommandPolicy.ts` now admits the explicit `sales_follow_up_draft` kind and validates the owner-scoped prospect ID, business name and optional recipient name.
+- Admission is fail-closed: operations category only; zero financial impact and expected revenue; no approval bypass; required bounded prospect/business fields; sales fields rejected for other executor kinds.
+- Server-built tasks persist only those typed fields and mark this explicit zero-spend draft task background-eligible. Execution status, attempts, deliverables and realized revenue remain server-owned.
+- `src/lib/taskCommandPolicy.test.ts` adds positive and negative cases for the new admission contract.
+- `server.ts` now reports the generic durable task worker rather than the stale read-only-audit worker label. This does not change the adapter's side-effect boundary.
+
+**Safety boundary unchanged:** task execution creates a draft for owner review only. It cannot send email/WhatsApp, contact prospects, spend money, apply for funding, change prospect stages or claim revenue.
+
+**Commit sequence:** `c05558d` (task admission), `3dd95f4` (tests), `cd9867b` (worker response label). The CI run triggered for the final commit, `52569870907`, was cancelled before any jobs were listed. Therefore the code change and tests are committed but **not yet CI-verified**. The next action is to obtain a fresh successful CI run on the exact final head and then inspect the task-command route tests. No owner task was created or executed against production data; no worker was enabled, and no customer contact or spending occurred.
