@@ -294,3 +294,26 @@ Inspection of `.github/workflows/android-native.yml` identified why the pull-req
 **Required proof action:** after the pull-request Android API 29 and API 35 smoke tests finish, an owner-authorized `workflow_dispatch` run must be started with `JERRY_CONNECTED_RELEASE=true` configured in repository Actions variables. The run must demonstrate that the secret-backed keystore preparation succeeds, the API 35 release APK is built, and `apksigner verify --verbose --print-certs` reports the signer certificate SHA-256 fingerprint. The release APK checksum and certificate report must be retained with the artifact.
 
 No signing secret values should be exposed in logs, source, artifacts or chat. This clarification does not imply that credentials are currently valid or that signing has passed. The pull-request run's skipped signing step is correctly treated as **not verified**, not as a failure or a pass. The owner-triggered workflow dispatch remains outstanding.
+
+## Exact-head Android and connected signing proof — 2026-12-29
+
+**PR #260 head:** `1c8c0c8a9174b21da744f67aa25fc21443b92dac`.
+
+**Workflow run:** [Jerry Android Native Verification #6483](https://github.com/edojaefe666-cell/Project-Jerry-v46-Release-Candidate3/actions/runs/52445273120), event `workflow_dispatch`, branch `stage2/us-sales-followup-draft-workflow`, conclusion **success**.
+
+- Android API 29 job `162237956346`: completed successfully, including debug build, unit tests, lint, and API 29 emulator smoke test.
+- Android API 35 job `162237955787`: completed successfully, including debug build, unit tests, lint, and API 35 emulator smoke test.
+- Connected release configuration and signing-keystore preparation passed on both jobs.
+- API 35 produced `app/build/outputs/apk/release/app-release.apk`, size 13,708,197 bytes.
+- The workflow's `apksigner verify --verbose --print-certs` report records one signer and verifies APK Signature Scheme v2.
+- Signer certificate DN: `CN=Iluwano Joshua, OU=Jerry, O=Project jerry, L=Warri, ST=Delta, C=23`.
+- Signer certificate SHA-256: `8aee0040281b8706123dfbde8327603e7f24e289f4f2a665579fe62e2e9aaead`.
+- Release APK SHA-256: `83146c6d19407fefc207f5aebdca38916a0602da4c1df30ba6f699b317d51c5f`.
+- Artifact ID `18115831071`, named `jerry-android-candidates-1c8c0c8a9174b21da744f67aa25fc21443b92dac`, was downloaded and inspected. The APK's computed SHA-256 matched the included checksum file, and the included certificate report matched the signing identity above.
+- Artifact archive digest reported by GitHub: `sha256:aa0cefabcdc28aacd0ea373ef5c06e64aaa5262cb58adbf7a447e0bb1b482887`.
+
+**What this proves:** the exact PR head passed API 29 and API 35 emulator CI, and the connected API 35 workflow produced a cryptographically signed release APK whose signature and checksum were checked against the downloaded artifact.
+
+**What this does not prove:** physical-device installation or upgrade compatibility, successful first launch on the owner's phone, production backend readiness, customer delivery/acceptance, provider-confirmed settlement, positive reconciled profit, broader autonomous operational execution, or iOS/Windows/macOS parity. The APK is a release candidate, not an installed or deployed release.
+
+PR #260 remains open, draft and unmerged. No installation, merge, deployment, customer contact, payment or payout was performed. The next release-readiness work must reconcile remaining Stage 2 acceptance criteria and independently verifiable commercial evidence; Android CI/signing must not be repeated unless the code or signing identity changes.
