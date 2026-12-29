@@ -355,3 +355,20 @@ The existing worker and dispatch foundation was re-inspected before proposing an
 **Disposition:** the general autonomous operating brain remains **not met**. The safe next implementation cannot be to register a placeholder or repurpose either read-only adapter as an external executor. Before adding any operational adapter, Jerry needs one narrowly scoped, owner-approved task capability with a concrete input/output contract, canonical persisted attempt/approval records, transactional approval consumption and shared STOP-epoch enforcement, idempotency and ambiguous-outcome reconciliation, plus an independent commit-time verifier. The adapter must have a bounded, testable side-effect boundary and must not contact customers, spend money, submit applications, make commitments or move funds without separate explicit authorization.
 
 **No new worker, queue or adapter was added in this checkpoint.** The source does not yet identify an authorized operational capability whose real side effect and verification contract can safely be implemented without inventing business authority. This is a deliberate fail-closed decision, not a completed autonomy milestone.
+
+
+### Bounded sales follow-up draft operational adapter — implementation and verification checkpoint — 2026-12-29
+
+The earlier durable-dispatch disposition above is superseded in one narrow respect: the branch now contains a third, bounded task kind, `sales_follow_up_draft`, implemented on the existing durable worker foundation. No new queue or worker process was introduced.
+
+- `src/lib/salesFollowUpDraftTaskAdapter.ts` defines the typed context, canonical prospect snapshot, persisted draft result and independent verifier. It builds only the existing factual owner-review draft format and rejects suppressed or opted-out prospects before persistence.
+- `src/db/autonomousTaskWorkerStore.ts` registers the adapter, reads the owner-scoped prospect evidence, persists the draft through the existing owner-scoped/idempotent draft repository, and verifies both the persisted draft and freshly re-read evidence at commit while the canonical task/workspace/prospect rows are locked.
+- Completion remains guarded by the existing shared execution lease and STOP epoch. Task and execution completion, queue completion and append-only event evidence are committed through the existing transaction boundary.
+- `src/workers/taskExecutionWorker.ts` adds the third runner to the existing fair scheduler. `drizzle/0098_sales_follow_up_draft_execution_kind.sql`, the migration manifest and Drizzle schema allowlist add only this explicit task kind.
+- `src/db/users.ts` admits it only as a typed, zero-spend operations task with bounded prospect/business fields. The task result records `sendAllowed=false` and `contactAttempted=false`.
+
+**Safety boundary:** this adapter only creates a persisted draft for owner review. It does not send email or WhatsApp, contact a prospect, change prospect stage, spend money, create a paid service, apply for funding, or make a financial transaction. Suppressed and opted-out prospects are rejected before draft persistence. Permission values of `unknown` or `public_business_contact` do not become consent; the result remains owner-review only.
+
+**Verification observed at this checkpoint:** Jerry CI run 14233 (run ID `52465906508`) completed successfully; PostgreSQL schema/migration verification run 1374 (run ID `52465906555`) completed successfully on PostgreSQL 17 and 16. The Android native verification run 6500 (run ID `52465906566`) was still in progress: API 29 was building/testing and API 35 was queued at the time of this audit update. Android verification must not be marked complete until both jobs finish successfully.
+
+**Qualification:** this proves the source implementation and successful backend/schema CI checks, not production worker activation, a real owner task being executed, customer acceptance, revenue, general autonomous task execution, or full Stage 2 completion. PR #260 remains open and unmerged. No deployment, installation, customer contact, spending or external transaction occurred.
