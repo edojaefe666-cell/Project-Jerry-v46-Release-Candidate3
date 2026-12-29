@@ -339,3 +339,19 @@ A re-inspection of the current branch's source corrects the earlier statement th
 - `src/components/BusinessLab.tsx` imports the sponsor review client, lists persisted sponsorship opportunities and proposal versions, and exposes the owner-facing sponsorship review workspace. It also imports the proposal builder and fit scorer.
 
 **Corrected status:** the discovery-to-candidate classification and conservative scoring path, plus owner-facing sponsorship review workspace, are implemented in source. This does not establish independent programme verification, automatic enrichment of the unknown qualification fields, eligibility/fee confirmation, application submission, an award, or funding receipt. Those remain open evidence gates. No external application or contact was performed or authorized by this correction.
+
+
+### Durable workforce dispatch boundary — source re-verification — 2026-12-29
+
+The existing worker and dispatch foundation was re-inspected before proposing any new executor. The current source confirms:
+
+- `src/db/durableTaskKindRegistry.ts` requires each registered adapter to implement `readSnapshot`, `execute`, `verify` and `verifyAtCommit`; it rejects duplicate, incomplete and unknown task kinds.
+- `src/db/autonomousTaskWorkerStore.ts` registers exactly two adapters: `workspace_audit` and `income_opportunity_review`. The worker loop in `src/workers/taskExecutionWorker.ts` polls those two runners using the existing fair scheduler. No third operational task kind is registered.
+- `workspace_audit` is explicitly read-only. `income_opportunity_review` deterministically assesses retained owner-scoped evidence for owner review and explicitly does not browse, persist, apply, contact, purchase or transfer.
+- `src/lib/workforceDispatchAdmission.ts` is a pure fail-closed preflight. Its own contract states that it does not consume approvals, acquire the shared STOP lease, persist attempts or invoke an adapter.
+- `src/lib/workforceDispatchAttempt.ts` is a pure lifecycle transition guard. Its contract assigns persistence, owner binding, idempotency and STOP-epoch checks to a transactional repository and explicitly says it never authorizes adapter invocation.
+- Existing unit tests exercise admission denials and lifecycle transitions, but these pure-module tests do not establish an end-to-end transactional dispatch implementation.
+
+**Disposition:** the general autonomous operating brain remains **not met**. The safe next implementation cannot be to register a placeholder or repurpose either read-only adapter as an external executor. Before adding any operational adapter, Jerry needs one narrowly scoped, owner-approved task capability with a concrete input/output contract, canonical persisted attempt/approval records, transactional approval consumption and shared STOP-epoch enforcement, idempotency and ambiguous-outcome reconciliation, plus an independent commit-time verifier. The adapter must have a bounded, testable side-effect boundary and must not contact customers, spend money, submit applications, make commitments or move funds without separate explicit authorization.
+
+**No new worker, queue or adapter was added in this checkpoint.** The source does not yet identify an authorized operational capability whose real side effect and verification contract can safely be implemented without inventing business authority. This is a deliberate fail-closed decision, not a completed autonomy milestone.
