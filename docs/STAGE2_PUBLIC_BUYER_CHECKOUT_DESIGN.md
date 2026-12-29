@@ -43,3 +43,19 @@ Therefore, simply removing the owner check or exposing the existing endpoint wou
 No live checkout, customer contact, provider charge, payment, payout, production enablement, deployment, merge or release is authorized by this design. Initial validation must use controlled provider test mode and synthetic test identities/orders. Any real pilot requires explicit owner approval, consenting customers, merchant/provider eligibility, privacy/terms review, and separately verified settlement evidence.
 
 **Acceptance status:** public buyer checkout remains **NOT IMPLEMENTED**. The existing owner-only checkout is not a buyer journey. Stage 2 remains **NOT COMPLETE** until the implementation and independent real-world gates are met.
+
+## Additional blocker found during implementation inspection
+
+The first implementation slice must not create a customer acceptance record from a version string alone. The current `jerry_gsc_commerce_offers` schema stores `terms_version`, but it does not store the canonical terms text, a terms-document reference, or a content digest. The existing owner checkout handler compares the client-supplied `acceptedTermsVersion` to that version string; this is not sufficient evidence that a customer saw and accepted the exact terms content.
+
+Before customer acceptance can be implemented safely, Jerry needs an owner-controlled, immutable terms artifact for each published offer version. The artifact should include:
+
+- a canonical terms document or stable, access-controlled document reference;
+- a SHA-256 digest calculated by the server from the canonical content;
+- an immutable offer/version association and publication timestamp;
+- an owner approval/audit event for publication; and
+- a rule preventing edits in place (a changed document must create a new version and digest).
+
+The customer-facing offer/order read response must return the exact published content (or a verified document URL) together with its version and digest. Acceptance must be recorded server-side against the authenticated Firebase UID, resolved customer ID, owner, order, offer, version, digest, and timestamp. The client may echo version/digest as a selection, but the server must load and verify both against the immutable published artifact and must never trust client-supplied terms content.
+
+**Implementation sequencing update:** implement and test the immutable offer-terms artifact and owner publication path first; then implement customer acceptance; then implement customer-authenticated checkout. Do not add a terms-acceptance table yet because the current schema has no authoritative terms content to bind it to. Do not enable or call the payment provider as part of these steps.
