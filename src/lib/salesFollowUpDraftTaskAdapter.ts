@@ -99,7 +99,7 @@ export function verifySalesFollowUpDraftTask(
       `The source note we have is: ${snapshot.evidenceSummary}`, '',
       'Would it be useful to compare notes on whether a simpler workflow could reduce that administrative effort? If this is not relevant, please feel free to disregard this message.',
       '', 'Best,', '[Your name]',
-    ].join('\\n');
+    ].join('\n');
     if (result.ownerUid !== context.ownerUid || result.taskId !== context.taskId ||
         result.executionId !== context.executionId || result.prospectId !== context.prospectId ||
         !result.draftId.trim() || result.subject !== expectedSubject || result.body !== expectedBody ||
