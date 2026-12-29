@@ -458,6 +458,11 @@
       "filename": "0097_gsc_customer_terms_acceptances.sql",
       "sha256": "3b1d9006d8704320ee2ee276eee8c602863b792b9e5ae7ff1053ddc21e3afdaf",
       "provenance": "repository_snapshot"
+    },
+    {
+      "filename": "0098_sales_follow_up_draft_execution_kind.sql",
+      "sha256": "929112170ab483187aab544808166925421ed3c89456da55f740b66380484cba",
+      "provenance": "repository_snapshot"
     }
   ]
 }
