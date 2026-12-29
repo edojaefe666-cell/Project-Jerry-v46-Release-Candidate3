@@ -368,6 +368,7 @@ const salesFollowUpDraftAdapter = createSalesFollowUpDraftTaskAdapter(
 const durableTaskKindRegistry = createDurableTaskKindRegistry<any>([
   workspaceAuditAdapter,
   incomeOpportunityReviewAdapter,
+  salesFollowUpDraftAdapter,
 ]);
 
 export async function readWorkspaceForClaimedTask(item: ClaimedWorkspaceAuditTask): Promise<Record<string, unknown>> {
