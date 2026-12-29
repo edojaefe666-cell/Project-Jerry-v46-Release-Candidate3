@@ -18,6 +18,8 @@ export interface PersistedSalesFollowUpDraft {
   permissionStatus: SalesFollowUpPermission;
   reviewStatus: 'pending' | 'approved' | 'rejected';
   evidenceFingerprint: string;
+  buyerProblem?: string;
+  evidenceSummary?: string;
   createdAt: string;
   reviewedAt: string | null;
   reviewNote: string | null;
@@ -115,7 +117,7 @@ export class PostgresGscSalesFollowUpDraftRepository {
           `INSERT INTO jerry_gsc_sales_follow_up_draft_events
             (event_id,owner_uid,draft_id,event_type,actor_uid,details)
            VALUES ($1,$2,$3,'created',$2,$4::jsonb)`,
-          [randomUUID(),this.ownerUid,record.id,JSON.stringify({prospectId,evidenceFingerprint})],
+          [randomUUID(),this.ownerUid,record.id,JSON.stringify({prospectId,evidenceFingerprint,buyerProblem:prospect.buyerProblem,evidenceSummary:prospect.evidenceSummary})],
         );
       }
       await client.query('COMMIT');
@@ -200,13 +202,20 @@ export class PostgresGscSalesFollowUpDraftRepository {
   async listPending(limit = 100): Promise<PersistedSalesFollowUpDraft[]> {
     if (!Number.isInteger(limit) || limit < 1 || limit > 200) throw new Error('Limit must be between 1 and 200.');
     const result = await this.pool.query<PersistedSalesFollowUpDraft>(
-      `SELECT draft_id AS id,prospect_id AS "prospectId",subject,body,
-        permission_status AS "permissionStatus",review_status AS "reviewStatus",
-        evidence_fingerprint AS "evidenceFingerprint",created_at AS "createdAt",
-        reviewed_at AS "reviewedAt",review_note AS "reviewNote"
-       FROM jerry_gsc_sales_follow_up_drafts
-       WHERE owner_uid=$1 AND review_status='pending'
-       ORDER BY created_at,draft_id LIMIT $2`,
+      `SELECT drafts.draft_id AS id,drafts.prospect_id AS "prospectId",drafts.subject,drafts.body,
+        drafts.permission_status AS "permissionStatus",drafts.review_status AS "reviewStatus",
+        drafts.evidence_fingerprint AS "evidenceFingerprint",
+        created_event.details->>'buyerProblem' AS "buyerProblem",
+        created_event.details->>'evidenceSummary' AS "evidenceSummary",
+        drafts.created_at AS "createdAt",drafts.reviewed_at AS "reviewedAt",
+        drafts.review_note AS "reviewNote"
+       FROM jerry_gsc_sales_follow_up_drafts AS drafts
+       LEFT JOIN jerry_gsc_sales_follow_up_draft_events AS created_event
+         ON created_event.owner_uid=drafts.owner_uid
+        AND created_event.draft_id=drafts.draft_id
+        AND created_event.event_type='created'
+       WHERE drafts.owner_uid=$1 AND drafts.review_status='pending'
+       ORDER BY drafts.created_at,drafts.draft_id LIMIT $2`,
       [this.ownerUid,limit],
     );
     return result.rows;
