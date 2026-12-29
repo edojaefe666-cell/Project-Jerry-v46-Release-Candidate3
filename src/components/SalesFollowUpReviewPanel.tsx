@@ -9,6 +9,8 @@ interface SalesFollowUpReviewDraft {
   permissionStatus: 'unknown' | 'opted_in' | 'opted_out' | 'public_business_contact';
   reviewStatus: 'pending' | 'approved' | 'rejected';
   evidenceFingerprint: string;
+  buyerProblem?: string;
+  evidenceSummary?: string;
   createdAt: string;
   reviewedAt: string | null;
   reviewNote: string | null;
@@ -100,8 +102,19 @@ export function SalesFollowUpReviewPanel() {
               </div>
               <span className="rounded-full bg-amber-50 px-2 py-1 text-[11px] font-medium text-amber-800">Pending owner review</span>
             </div>
-            <pre className="whitespace-pre-wrap break-words rounded-md bg-slate-50 p-3 font-sans text-sm leading-6 text-slate-700">{draft.body}</pre>
-            <p className="break-all text-[10px] text-slate-500">Evidence fingerprint: {draft.evidenceFingerprint}</p>
+            <div className="rounded-md border border-slate-200 bg-slate-50 p-3 space-y-2">
+              <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">Evidence used to create this draft</p>
+              <div>
+                <p className="text-xs font-medium text-slate-700">Buyer problem</p>
+                <p className="mt-1 whitespace-pre-wrap text-sm text-slate-700">{draft.buyerProblem || 'Evidence snapshot unavailable for this older draft.'}</p>
+              </div>
+              <div>
+                <p className="text-xs font-medium text-slate-700">Source evidence summary</p>
+                <p className="mt-1 whitespace-pre-wrap text-sm text-slate-700">{draft.evidenceSummary || 'Evidence snapshot unavailable for this older draft.'}</p>
+              </div>
+              <p className="break-all text-[10px] text-slate-500">Evidence fingerprint: {draft.evidenceFingerprint}</p>
+            </div>
+            <pre className="whitespace-pre-wrap break-words rounded-md bg-white border border-slate-200 p-3 font-sans text-sm leading-6 text-slate-700">{draft.body}</pre>
             <div className="flex flex-wrap gap-2">
               <button type="button" disabled={Boolean(activeId)} onClick={() => void decide(draft, 'approved')}
                 className="rounded-md bg-slate-900 px-3 py-2 text-xs font-semibold text-white disabled:opacity-50">
