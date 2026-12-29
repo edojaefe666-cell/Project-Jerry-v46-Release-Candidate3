@@ -704,7 +704,7 @@ test('Global Sales offer creation rejects invalid price, currency and non-explic
 
 test('Global Sales offer approval requires the configured owner and records an explicit approval', async () => {
   const pool = new FakePool();
-  pool.nextRows = [{ status: 'draft' }];
+  pool.nextRows = [{ status: 'draft', termsVersion: 'v1' }];
   await withApi(pool, verifiedOwnerAuth, async baseUrl => {
     const response = await fetch(`${baseUrl}/api/gsc/commerce/offers/00000000-0000-4000-8000-000000000001/approve`, { method: 'POST' });
     assert.equal(response.status, 200);
