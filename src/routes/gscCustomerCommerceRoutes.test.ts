@@ -24,6 +24,7 @@ function harness(overrides: {
   acceptTerms?: (orderId: string, uid: string, requestKey: string) => Promise<unknown>;
   artifact?: { fileName: string; contentType: string; bytes: Uint8Array } | null;
   artifactEvidence?: { artifactId: string; artifactVersion: number; artifactSha256: string } | null;
+  checkout?: (input: { ownerUid: string; customerId: string; firebaseUid: string; customerEmail: string; orderId: string; requestKey: string }) => Promise<{ orderId: string; checkoutUrl: string; status: 'checkout_pending'; reused: boolean }>;
 } = {}) {
   const calls: Array<{ method: string; args: unknown[] }> = [];
   const limits: Array<{ key: string; count: number; windowMs: number }> = [];
@@ -65,6 +66,13 @@ function harness(overrides: {
     retrieveDeliveryArtifact: async (ownerUid, evidence) => {
       calls.push({ method: 'retrieve', args: [ownerUid, evidence.artifactId, evidence.artifactVersion, evidence.artifactSha256] });
       return overrides.artifact === undefined ? { fileName: 'result.pdf', contentType: 'application/pdf', bytes: new Uint8Array([37,80,68,70,45,49]) } : overrides.artifact;
+    },
+    initializeCustomerCheckout: async input => {
+      calls.push({ method: 'checkout', args: [input.ownerUid, input.customerId, input.firebaseUid, input.customerEmail, input.orderId, input.requestKey] });
+      return overrides.checkout ? overrides.checkout(input) : {
+        orderId: 'payment-order-a', checkoutUrl: 'https://checkout.example.test/session-a',
+        status: 'checkout_pending', reused: false,
+      };
     },
     createOrdersRepository: () => ({
       listCustomerOrders: async customerId => {
@@ -242,6 +250,62 @@ test('customer artifact retrieval returns attachment bytes only after authentica
     { method: 'artifact-evidence', args: ['customer-a', 'order-a'] },
     { method: 'retrieve', args: ['jerry-owner', 'artifact-a', 1, 'a'.repeat(64)] },
   ]);
+});
+
+test('customer checkout requires verified email and uses the server-resolved customer binding', async () => {
+  const h = harness();
+  await withApi(h.app, async url => {
+    const response = await fetch(`${url}/api/gsc/customer/orders/order-a/checkout`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ requestKey: 'checkout-request-123', customerId: 'attacker-customer', ownerUid: 'attacker-owner' }),
+    });
+    assert.equal(response.status, 201);
+    const payload = await response.json();
+    assert.equal(payload.checkout.orderId, 'payment-order-a');
+    assert.equal(payload.checkout.reused, false);
+  });
+  assert.deepEqual(h.calls, [
+    { method: 'resolve', args: ['firebase-customer-a'] },
+    { method: 'checkout', args: ['jerry-owner', 'customer-a', 'firebase-customer-a', 'buyer@example.test', 'order-a', 'checkout-request-123'] },
+  ]);
+  assert.deepEqual(h.limits.find(item => item.key === 'gsc-customer-checkout'), {
+    key: 'gsc-customer-checkout', count: 5, windowMs: 900000,
+  });
+});
+
+test('customer checkout rejects unverified email before resolving identity', async () => {
+  const h = harness({ verified: false });
+  await withApi(h.app, async url => {
+    const response = await fetch(`${url}/api/gsc/customer/orders/order-a/checkout`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ requestKey: 'checkout-request-123' }),
+    });
+    assert.equal(response.status, 403);
+  });
+  assert.deepEqual(h.calls, []);
+});
+
+test('customer checkout hides orders when no identity binding exists', async () => {
+  const h = harness({ customerId: null });
+  await withApi(h.app, async url => {
+    const response = await fetch(`${url}/api/gsc/customer/orders/order-a/checkout`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ requestKey: 'checkout-request-123' }),
+    });
+    assert.equal(response.status, 404);
+  });
+  assert.deepEqual(h.calls, [{ method: 'resolve', args: ['firebase-customer-a'] }]);
+});
+
+test('customer checkout maps ineligible orders and ambiguous provider outcomes to conflict', async () => {
+  const h = harness({ checkout: async () => { throw new Error('Checkout initialization is already in progress or requires provider reconciliation.'); } });
+  await withApi(h.app, async url => {
+    const response = await fetch(`${url}/api/gsc/customer/orders/order-a/checkout`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ requestKey: 'checkout-request-123' }),
+    });
+    assert.equal(response.status, 409);
+  });
 });
 
 test('terms acceptance binds the authenticated Firebase UID and never authorizes checkout', async () => {
