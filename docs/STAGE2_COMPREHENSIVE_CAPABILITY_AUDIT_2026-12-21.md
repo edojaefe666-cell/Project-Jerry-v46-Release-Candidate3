@@ -269,3 +269,18 @@ The phase immediately before Android ZIP/APK installation is **Stage 2 Release R
 5. Publish a final disposition that separates verified automated evidence from customer, settlement, cost/profit and owner-approval evidence that cannot be manufactured by code changes.
 
 Android ZIP/APK installation is a subsequent phase. Stage 2 must not be certified complete while customer delivery acceptance, independently confirmed settlement, complete cost reconciliation, positive commercial contribution, broader operational execution and cross-platform requirements remain unproven or incomplete. No merge, deployment, external contact, payment, payout or installation is authorized by this checkpoint.
+
+
+
+## Source re-audit correction — sponsorship owner workspace (2026-12-29)
+
+A fresh inspection of the PR #260 branch found that the earlier audit wording that described sponsorship proposal handling as “not owner-facing end-to-end” was stale/inaccurate and is corrected here.
+
+- `src/components/BusinessLab.tsx` contains an owner-facing Sponsorship proposal review workspace. It can record sponsor/programme opportunities, fetch and verify an official source through the pinned HTTPS transport, capture source digests, review extracted claim passages, record owner decisions, score sponsor fit, generate and save proposal versions, record owner approval/rejection, and display immutable review history.
+- `src/lib/sponsorshipReviewClient.ts` provides typed API calls for opportunity listing/creation, official-source verification, claim reviews, proposal versions and review history.
+- `src/routes/gscCompetitors.ts` exposes owner-authenticated endpoints for those workflows. Proposal saving is gated on current official-source capture and source-bound owner review of required claim categories.
+- These workflows remain owner-driven and review-only. The UI explicitly states that owner approval is not submission authorization. No application submission, award, funding receipt, customer contact or payment is established by this workspace.
+- Fit evidence entered by the owner is not independently verified merely because it is stored. The server's source capture verifies domain allowlisting and sponsor/programme text match; it explicitly does not verify eligibility, fees or award. Owner attestations remain attestations.
+- This re-audit does not close the separate gap that Opportunity Radar does not yet automatically parse, independently verify and rank structured sponsorship candidates through the sponsor-fit scorer. It also does not add a general durable operational worker adapter.
+
+**Corrected disposition:** sponsorship proposal drafting and owner review are already present in the Business Lab and should not be listed as missing UI. Remaining gaps are automated discovery-to-scoring integration, independent verification of eligibility/fees/award, owner-authorized external submission controls, and actual outcome/receipt evidence. No external submission or contact is authorized by this correction.
