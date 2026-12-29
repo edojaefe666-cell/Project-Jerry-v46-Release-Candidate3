@@ -13,6 +13,7 @@ class FakePool {
   readonly transactionQueries: QueryRecord[] = [];
   nextRows: Record<string, unknown>[] = [];
   approvalRows: Record<string, unknown>[] = [];
+  termsRows: Record<string, unknown>[] = [{ termsSha256: 'b'.repeat(64) }];
   prospectRows: Record<string, unknown>[] = [];
   draftRows: Record<string, unknown>[] = [];
 
@@ -31,7 +32,8 @@ class FakePool {
         if (sql.includes('INSERT INTO jerry_gsc_seo_prospect_refresh_jobs')) return { rows: [{ job_id: values[0], status: 'queued' }] as Row[] };
         if (sql.includes('FROM jerry_gsc_prospects')) return { rows: pool.prospectRows as Row[] };
         if (sql.startsWith('INSERT INTO jerry_gsc_sales_follow_up_drafts')) return { rows: [{ id: 'draft-1', prospectId: 'prospect-1', subject: 'A thought about Northstar', body: 'Evidence-based follow-up', permissionStatus: 'unknown', reviewStatus: 'pending', evidenceFingerprint: 'a'.repeat(64), createdAt: '2026-12-29T00:00:00.000Z', reviewedAt: null, reviewNote: null }] as Row[] };
-        if (sql.startsWith('SELECT status FROM jerry_gsc_commerce_offers')) return { rows: this.nextRows as Row[] };
+        if (sql.startsWith('SELECT status, terms_version')) return { rows: this.nextRows as Row[] };
+        if (sql.includes('FROM jerry_gsc_commerce_offer_terms')) return { rows: pool.termsRows as Row[] };
         if (sql.startsWith('UPDATE jerry_gsc_commerce_offers')) {
           return { rows: [{ offerId: values[1], status: 'approved', ownerApprovalRef: values[2], approvedAt: '2026-12-01T12:00:00.000Z' }] as Row[] };
         }
@@ -556,7 +558,7 @@ test('Global Sales offer creation persists a draft using authenticated owner sco
         amountMinorUnits: '125000',
         currency: 'NGN',
         eligibleCountries: ['NG'],
-        termsVersion: '2026-12-v1'
+        termsVersion: '2026-12-v1', termsContent: 'These are the canonical offer terms for this test.'
       })
     });
     assert.equal(response.status, 201);
@@ -596,9 +598,21 @@ test('Global Sales offer creation rejects client-controlled prices with decimals
   }
 });
 
+test('Global Sales offer approval fails closed when immutable terms are missing', async () => {
+  const pool = new FakePool();
+  pool.nextRows = [{ status: 'draft', termsVersion: 'v1' }];
+  pool.termsRows = [];
+  await withApi(pool, verifiedOwnerAuth, async baseUrl => {
+    const response = await fetch(`${baseUrl}/api/gsc/commerce/offers/00000000-0000-4000-8000-000000000001/approve`, { method: 'POST' });
+    assert.equal(response.status, 409);
+  });
+  assert.ok(pool.transactionQueries.some(query => query.sql === 'ROLLBACK'));
+  assert.ok(!pool.transactionQueries.some(query => query.sql.includes('UPDATE jerry_gsc_commerce_offers')));
+});
+
 test('Global Sales offer approval records a separate explicit owner action', async () => {
   const pool = new FakePool();
-  pool.nextRows = [{ status: 'draft' }];
+  pool.nextRows = [{ status: 'draft', termsVersion: 'v1', termsContent: 'These are the canonical offer terms for this test.' }];
   await withApi(pool, verifiedOwnerAuth, async baseUrl => {
     const response = await fetch(`${baseUrl}/api/gsc/commerce/offers/00000000-0000-4000-8000-000000000001/approve`, { method: 'POST' });
     assert.equal(response.status, 200);
@@ -626,7 +640,7 @@ test('Global Sales offer catalog denies a different authenticated Firebase UID',
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ brand: 'personal', offerType: 'digital_product', salesModel: 'direct_digital',
-        title: 'Guide', amountMinorUnits: '100', currency: 'NGN', eligibleCountries: ['NG'], termsVersion: 'v1' })
+        title: 'Guide', amountMinorUnits: '100', currency: 'NGN', eligibleCountries: ['NG'], termsVersion: 'v1', termsContent: 'These are the canonical offer terms for this test.' })
     });
     assert.equal(response.status, 403);
   });
@@ -670,7 +684,7 @@ test('Global Sales offer creation stores a draft under the authenticated owner a
 
 test('Global Sales offer creation rejects invalid price, currency and non-explicit country eligibility', async () => {
   const invalidOffers = [
-    { brand: 'personal', offerType: 'digital_product', salesModel: 'direct_digital', title: 'Guide', amountMinorUnits: '1.25', currency: 'USD', eligibleCountries: ['US'], termsVersion: 'v1' },
+    { brand: 'personal', offerType: 'digital_product', salesModel: 'direct_digital', title: 'Guide', amountMinorUnits: '1.25', currency: 'USD', eligibleCountries: ['US'], termsVersion: 'v1', termsContent: 'These are the canonical offer terms for this test.' },
     { brand: 'personal', offerType: 'digital_product', salesModel: 'direct_digital', title: 'Guide', amountMinorUnits: '125', currency: 'BTC', eligibleCountries: ['US'], termsVersion: 'v1' },
     { brand: 'personal', offerType: 'digital_product', salesModel: 'direct_digital', title: 'Guide', amountMinorUnits: '125', currency: 'USD', eligibleCountries: ['Worldwide'], termsVersion: 'v1' }
   ];
