@@ -284,3 +284,13 @@ A fresh inspection of the PR #260 branch found that the earlier audit wording th
 - This re-audit does not close the separate gap that Opportunity Radar does not yet automatically parse, independently verify and rank structured sponsorship candidates through the sponsor-fit scorer. It also does not add a general durable operational worker adapter.
 
 **Corrected disposition:** sponsorship proposal drafting and owner review are already present in the Business Lab and should not be listed as missing UI. Remaining gaps are automated discovery-to-scoring integration, independent verification of eligibility/fees/award, owner-authorized external submission controls, and actual outcome/receipt evidence. No external submission or contact is authorized by this correction.
+
+
+
+## Android signing trigger clarification — 2026-12-29
+
+Inspection of `.github/workflows/android-native.yml` identified why the pull-request Android matrix reports the signing preparation step as skipped: the step is deliberately gated by both `github.event_name == 'workflow_dispatch'` and `vars.JERRY_CONNECTED_RELEASE == 'true'`. The connected signed release build is further restricted to API 35. Therefore, a pull-request run can verify debug builds and emulator smoke tests, but cannot establish that the owner-managed release keystore is configured or produce a signed release APK.
+
+**Required proof action:** after the pull-request Android API 29 and API 35 smoke tests finish, an owner-authorized `workflow_dispatch` run must be started with `JERRY_CONNECTED_RELEASE=true` configured in repository Actions variables. The run must demonstrate that the secret-backed keystore preparation succeeds, the API 35 release APK is built, and `apksigner verify --verbose --print-certs` reports the signer certificate SHA-256 fingerprint. The release APK checksum and certificate report must be retained with the artifact.
+
+No signing secret values should be exposed in logs, source, artifacts or chat. This clarification does not imply that credentials are currently valid or that signing has passed. The pull-request run's skipped signing step is correctly treated as **not verified**, not as a failure or a pass. The owner-triggered workflow dispatch remains outstanding.
