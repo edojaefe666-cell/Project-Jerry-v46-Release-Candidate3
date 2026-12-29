@@ -45,6 +45,7 @@ function harness(overrides: {
   const dependencies: GscCustomerCommerceRouteDependencies = {
     app,
     authenticate,
+    requireExecutionEnabled: (_req, _res, next) => next(),
     rateLimit: (key, count, windowMs) => {
       limits.push({ key, count, windowMs });
       return (_req, _res, next) => next();
