@@ -17,6 +17,7 @@ export interface GscCustomerOrdersRepository {
 export interface GscCustomerCommerceRouteDependencies {
   app: Pick<Application, 'get' | 'post'>;
   authenticate: RequestHandler;
+  requireExecutionEnabled: RequestHandler;
   rateLimit: (key: string, limit: number, windowMs: number) => RequestHandler;
   getConfiguration: () => { ownerUid?: string; emailHmacSecret: string };
   createIdentityStore: (ownerUid: string, emailHmacSecret: string) => GscCustomerIdentityStore;
@@ -181,6 +182,7 @@ export function registerGscCustomerCommerceRoutes(deps: GscCustomerCommerceRoute
   app.post(
     '/api/gsc/customer/orders/:orderId/checkout',
     authenticate,
+    deps.requireExecutionEnabled,
     rateLimit('gsc-customer-checkout', 5, 15 * 60 * 1000),
     async (req: AuthRequest, res) => {
       const { ownerUid, emailHmacSecret } = getConfiguration();
@@ -209,7 +211,7 @@ export function registerGscCustomerCommerceRoutes(deps: GscCustomerCommerceRoute
         const checkout = await deps.initializeCustomerCheckout({
           ownerUid, customerId, firebaseUid, customerEmail, orderId, requestKey,
         });
-        res.status(201).json({ checkout });
+        res.status(checkout.reused ? 200 : 201).json({ checkout });
       } catch (error) {
         const message = error instanceof Error ? error.message : '';
         if (/not found|not bound to this customer/i.test(message)) {
