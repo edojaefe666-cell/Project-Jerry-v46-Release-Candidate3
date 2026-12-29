@@ -377,3 +377,32 @@ The earlier durable-dispatch disposition above is superseded in one narrow respe
 ### Android run 6500 status correction — 2026-12-29
 
 A subsequent live check of run 6500 found API 35 had been cancelled before any job steps ran (zero steps recorded), while API 29 remained in progress at its debug build/unit-test/lint step with no reported failure. A request to rerun only the cancelled API 35 job was rejected by GitHub because the containing workflow run was still active. Therefore neither Android matrix result is being reported as fully verified from run 6500. Once the API 29 job reaches a terminal state, recheck the run and retry only the cancelled API 35 job if GitHub permits; do not rerun API 29 if it passes.
+
+
+
+### Exact-head Android retry and Stage 2 proof-closure checkpoint — 2026-12-29
+
+**Reviewed PR #260 head:** `6768bab816d8116062ddfe37f7c7542bdb447c2f`.
+
+- Jerry CI run `52498556399` (run #14243): completed successfully.
+- PostgreSQL schema and migration verification run `52498556411` (run #1378): completed successfully.
+- Android Native Verification run `52498556391` (run #6504): initial API 35 smoke test failed after the emulator reported an Android SystemUI ANR; API 29 passed. The failure was investigated from the job logs and no application-source change was made.
+- Only the failed API 35 job was retried: job `162636106646` completed successfully, including the API 35 emulator smoke test. The latest job list also confirms API 29 job `162636108716` passed. The Android workflow therefore has a successful latest attempt for both API levels.
+- The Android workflow published candidate artifacts. Latest listed artifact ID: `18162663625`; GitHub archive digest: `sha256:82daba3accde0c034e55a2ee52888654007d5e0ab342168ffba6c9aed058f3ad`. This is a debug/candidate artifact from the pull-request workflow, not a new connected signed-release proof.
+- The connected signing-preparation step was skipped in the pull-request run by workflow design. The prior connected signed-release proof remains the successful workflow-dispatch run at head `1c8c0c8a9174b21da744f67aa25fc21443b92dac`; it must not be represented as a signing proof for the newer head `6768bab...`.
+
+### Proof-closure disposition
+
+**Verified automated evidence at reviewed head `6768bab...`:** Jerry CI, PostgreSQL schema/migration verification, Android API 29 smoke test, Android API 35 smoke test after retry, and candidate artifact publication.
+
+**Still open / not proven by these checks:**
+- The latest head has not had a new connected signed-release workflow-dispatch run; the prior signed APK proof belongs to an earlier commit.
+- The sales follow-up adapter is implemented and backend/schema tested, but production worker activation and a real owner-created task execution with persisted completion evidence have not been demonstrated.
+- Real customer retrieval, delivery acceptance and independent feedback remain unverified.
+- Customer checkout test-account execution and provider-confirmed settlement remain unverified.
+- Complete cost capture, reconciled positive contribution, realized revenue and authorized payout remain unproven.
+- Broader autonomous operational execution beyond the bounded draft adapter remains incomplete.
+- Cross-platform parity for iOS, Windows and macOS remains unproven; Android CI does not satisfy it.
+- PR #260 remains open, draft and unmerged. Final owner acceptance/release approval remains outstanding.
+
+**Disposition:** automated CI is green on the current PR head, but Stage 2 remains **NOT COMPLETE**. The API 35 retry passed without a code change; this is consistent with, but does not conclusively establish, the earlier SystemUI instability as the cause of the first failure. Do not merge, deploy, contact customers, spend money, make payments/payouts, or install the APK without the required separate owner approval. Android ZIP/APK installation remains after Stage 2 Release Readiness & Proof Closure and is not authorized by this checkpoint.
