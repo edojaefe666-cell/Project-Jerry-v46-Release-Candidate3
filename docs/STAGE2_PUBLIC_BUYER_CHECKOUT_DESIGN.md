@@ -36,20 +36,20 @@ These changes record acceptance only. They do not authorize or initialize paymen
 
 ## Customer-authenticated checkout implementation added in PR #260
 
-The dedicated route is now registered as `POST /api/gsc/customer/orders/:orderId/checkout`. It uses the existing Firebase customer authentication middleware, requires a verified email claim, resolves the customer from the owner-scoped UID binding, applies the shared execution-stop gate and a five-per-15-minute rate limit, and accepts only an order ID plus an idempotency request key. Client-supplied owner/customer IDs, price, currency and provider details are not used.
+The dedicated route is now registered as `POST /api/gsc/customer/orders/:orderId/checkout`. It uses the existing Firebase customer authentication middleware, requires a verified email claim, resolves the customer from the owner-scoped UID binding, applies the shared execution-stop gate and a five-per-15-minute rate limit, and accepts only an order ID. The canonical payment idempotency key is derived from the owner-bound customer, commerce order and immutable terms digest, so retries cannot create a second payment intent by changing a client request key. Client-supplied owner/customer IDs, price, currency and provider details are not used.
 
 The server callback:
 - refuses to initialize unless the existing checkout feature flag is enabled and `FLUTTERWAVE_MODE=test`;
 - verifies the exact owner/customer/Firebase UID/order binding, owner-approved proposal state, approval reference, matching customer email HMAC and immutable terms acceptance;
 - requires fresh (30-day), independently verified, unambiguous country evidence for the customer email;
 - resolves the offer from persisted owner-scoped data and checks order amount, currency and terms version against that approved offer;
-- derives a bounded payment idempotency key from customer, order and a SHA-256 digest of the request key;
+- derives a bounded, stable payment idempotency key from the bound customer, order and immutable terms digest;
 - reuses the canonical payment-order store, commerce-order linking, one-time checkout initialization claim, hosted-checkout adapter and ambiguous-outcome review state;
 - never marks an order paid or records settlement from a browser redirect.
 
 Route tests now cover verified-email enforcement, server-resolved customer identity (ignoring client-supplied IDs), missing identity binding, rate limiting, and ambiguous/in-progress provider outcomes. The route harness also applies the shared execution-stop middleware.
 
-**Verification caveat:** the code has been committed, but no fresh CI run has yet been returned for the checkout implementation head. The route is not considered verified until Jerry CI and PostgreSQL checks pass on the exact head. Provider test-mode behavior has not been exercised against a configured Flutterwave test account.
+**Verification caveat:** the code has been committed, but no fresh CI run has yet been returned for the checkout implementation head. The route is not considered verified until Jerry CI and PostgreSQL checks pass on the exact head. Checkout retries after the commerce order moves to awaiting_payment reuse the same canonical payment intent; cancelled or otherwise ineligible order states remain blocked. Provider test-mode behavior has not been exercised against a configured Flutterwave test account.
 
 ## Required implementation and tests before this gate can pass
 
