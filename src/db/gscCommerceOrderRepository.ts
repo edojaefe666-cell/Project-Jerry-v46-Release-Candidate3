@@ -129,15 +129,17 @@ export class PostgresGscCommerceOrderRepository {
         return prior.rows[0];
       }
       const offer = await client.query<{
-        amountMinorUnits: string; currency: 'USD' | 'NGN'; termsVersion: string;
+        amountMinorUnits: string; currency: 'USD' | 'NGN'; termsVersion: string; termsSha256: string;
       }>(
-        `SELECT amount_minor_units::text AS "amountMinorUnits", currency,
-                terms_version AS "termsVersion"
-           FROM jerry_gsc_commerce_offers
-          WHERE owner_uid=$1 AND offer_id=$2 AND status='approved' FOR SHARE`,
+        `SELECT o.amount_minor_units::text AS "amountMinorUnits", o.currency,
+                o.terms_version AS "termsVersion", t.terms_sha256 AS "termsSha256"
+           FROM jerry_gsc_commerce_offers o
+           JOIN jerry_gsc_commerce_offer_terms t
+             ON t.owner_uid=o.owner_uid AND t.offer_id=o.offer_id AND t.terms_version=o.terms_version
+          WHERE o.owner_uid=$1 AND o.offer_id=$2 AND o.status='approved' FOR SHARE OF o`,
         [this.ownerUid, offerId]
       );
-      if (!offer.rows[0]) throw new Error('An owner-approved offer is required before creating an order.');
+      if (!offer.rows[0]?.termsSha256) throw new Error('An owner-approved offer with immutable canonical terms is required before creating an order.');
       const customer = await client.query(
         'SELECT 1 FROM jerry_gsc_customers WHERE owner_uid=$1 AND customer_id=$2',
         [this.ownerUid, customerId]
@@ -146,12 +148,12 @@ export class PostgresGscCommerceOrderRepository {
       const orderId = randomUUID();
       const created = await client.query<GscOrderRecord>(
         `INSERT INTO jerry_gsc_commerce_orders
-          (owner_uid, order_id, customer_id, offer_id, status, amount_minor_units, currency, terms_version)
-         VALUES ($1,$2,$3,$4,'proposal_draft',$5::bigint,$6,$7)
+          (owner_uid, order_id, customer_id, offer_id, status, amount_minor_units, currency, terms_version, terms_sha256)
+         VALUES ($1,$2,$3,$4,'proposal_draft',$5::bigint,$6,$7,$8)
          RETURNING order_id AS id, status, amount_minor_units::text AS "amountMinorUnits",
                    currency, terms_version AS "termsVersion", created_at AS "createdAt"`,
         [this.ownerUid, orderId, customerId, offerId, offer.rows[0].amountMinorUnits,
-         offer.rows[0].currency, offer.rows[0].termsVersion]
+         offer.rows[0].currency, offer.rows[0].termsVersion, offer.rows[0].termsSha256]
       );
       await client.query(
         'INSERT INTO jerry_gsc_order_idempotency (owner_uid,idempotency_key,request_sha256,order_id) VALUES ($1,$2,$3,$4)',
@@ -403,6 +405,88 @@ export class PostgresGscCommerceOrderRepository {
   }
 
   /** Accept the latest immutable delivered artifact as the Firebase identity bound to this exact order. */
+  /** Persist customer acceptance of the exact immutable offer terms bound to this order. */
+  async acceptCustomerTerms(
+    orderIdInput: string,
+    firebaseUidInput: string,
+    requestKeyInput: string
+  ): Promise<{ acceptanceId: string; orderId: string; termsVersion: string; termsSha256: string; acceptedAt: string; replayed: boolean }> {
+    const orderId = boundedText(orderIdInput, 1, 80, 'Order ID');
+    const firebaseUid = boundedText(firebaseUidInput, 1, 256, 'Verified Firebase UID');
+    const requestKey = boundedText(requestKeyInput, 8, 128, 'Terms acceptance request key');
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      const orderResult = await client.query<{
+        customerId: string; offerId: string; termsVersion: string; termsSha256: string; status: GscOrderStatus;
+      }>(
+        `SELECT o.customer_id AS "customerId", o.offer_id AS "offerId",
+                o.terms_version AS "termsVersion", o.terms_sha256 AS "termsSha256", o.status
+           FROM jerry_gsc_commerce_orders o
+           JOIN jerry_gsc_customer_identity_bindings b
+             ON b.owner_uid=o.owner_uid AND b.customer_id=o.customer_id
+          WHERE o.owner_uid=$1 AND o.order_id=$2 AND b.firebase_uid=$3
+          FOR UPDATE OF o`,
+        [this.ownerUid, orderId, firebaseUid]
+      );
+      const order = orderResult.rows[0];
+      if (!order) throw new Error('Customer order was not found.');
+      if (!order.termsSha256 || !['proposal_draft', 'proposal_approved'].includes(order.status)) {
+        throw new Error('Order is not eligible for customer terms acceptance.');
+      }
+      const artifact = await client.query<{ termsSha256: string }>(
+        `SELECT terms_sha256 AS "termsSha256" FROM jerry_gsc_commerce_offer_terms
+          WHERE owner_uid=$1 AND offer_id=$2 AND terms_version=$3 AND terms_sha256=$4`,
+        [this.ownerUid, order.offerId, order.termsVersion, order.termsSha256]
+      );
+      if (!artifact.rows[0]) throw new Error('The exact immutable offer terms artifact was not found.');
+      const requestSha256 = createHash('sha256').update(JSON.stringify({
+        ownerUid: this.ownerUid, orderId, customerId: order.customerId, firebaseUid,
+        offerId: order.offerId, termsVersion: order.termsVersion, termsSha256: order.termsSha256
+      }), 'utf8').digest('hex');
+      const prior = await client.query<{
+        acceptanceId: string; termsVersion: string; termsSha256: string;
+        acceptedAt: string; requestSha256: string; firebaseUid: string;
+      }>(
+        `SELECT acceptance_id AS "acceptanceId", terms_version AS "termsVersion",
+                terms_sha256 AS "termsSha256", accepted_at AS "acceptedAt",
+                request_sha256 AS "requestSha256", firebase_uid AS "firebaseUid"
+           FROM jerry_gsc_commerce_terms_acceptances
+          WHERE owner_uid=$1 AND order_id=$2 AND customer_id=$3
+          FOR SHARE`,
+        [this.ownerUid, orderId, order.customerId]
+      );
+      if (prior.rows[0]) {
+        const row = prior.rows[0];
+        if (row.firebaseUid !== firebaseUid || row.requestSha256 !== requestSha256) {
+          throw new Error('Customer terms were already accepted for different evidence.');
+        }
+        await client.query('COMMIT');
+        return { acceptanceId: row.acceptanceId, orderId, termsVersion: row.termsVersion,
+          termsSha256: row.termsSha256, acceptedAt: row.acceptedAt, replayed: true };
+      }
+      const acceptanceId = randomUUID();
+      const inserted = await client.query<{ acceptedAt: string }>(
+        `INSERT INTO jerry_gsc_commerce_terms_acceptances
+          (acceptance_id,owner_uid,order_id,customer_id,firebase_uid,offer_id,
+           terms_version,terms_sha256,request_key,request_sha256)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+         RETURNING accepted_at AS "acceptedAt"`,
+        [acceptanceId, this.ownerUid, orderId, order.customerId, firebaseUid,
+          order.offerId, order.termsVersion, order.termsSha256, requestKey, requestSha256]
+      );
+      if (!inserted.rows[0]) throw new Error('Immutable customer terms acceptance could not be persisted.');
+      await client.query('COMMIT');
+      return { acceptanceId, orderId, termsVersion: order.termsVersion,
+        termsSha256: order.termsSha256, acceptedAt: inserted.rows[0].acceptedAt, replayed: false };
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
   async acceptCustomerDelivery(
     orderIdInput: string,
     firebaseUidInput: string,
