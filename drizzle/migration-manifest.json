@@ -453,6 +453,11 @@
       "filename": "0096_gsc_immutable_offer_terms.sql",
       "sha256": "1bbddf7400d4b7996b6a03025684c65f9846bed48ad221f288ae5e33f75ff54d",
       "provenance": "repository_snapshot"
+    },
+    {
+      "filename": "0097_gsc_customer_terms_acceptances.sql",
+      "sha256": "3b1d9006d8704320ee2ee276eee8c602863b792b9e5ae7ff1053ddc21e3afdaf",
+      "provenance": "repository_snapshot"
     }
   ]
 }
