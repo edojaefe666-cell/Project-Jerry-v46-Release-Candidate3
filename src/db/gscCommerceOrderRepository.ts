@@ -452,11 +452,12 @@ export class PostgresGscCommerceOrderRepository {
       }), 'utf8').digest('hex');
       const prior = await client.query<{
         acceptanceId: string; termsVersion: string; termsSha256: string;
-        acceptedAt: string; requestSha256: string; firebaseUid: string;
+        acceptedAt: string; requestSha256: string; firebaseUid: string; requestKey: string;
       }>(
         `SELECT acceptance_id AS "acceptanceId", terms_version AS "termsVersion",
                 terms_sha256 AS "termsSha256", accepted_at AS "acceptedAt",
-                request_sha256 AS "requestSha256", firebase_uid AS "firebaseUid"
+                request_sha256 AS "requestSha256", firebase_uid AS "firebaseUid",
+                request_key AS "requestKey"
            FROM jerry_gsc_commerce_terms_acceptances
           WHERE owner_uid=$1 AND order_id=$2 AND customer_id=$3
           FOR SHARE`,
@@ -464,7 +465,7 @@ export class PostgresGscCommerceOrderRepository {
       );
       if (prior.rows[0]) {
         const row = prior.rows[0];
-        if (row.firebaseUid !== firebaseUid || row.requestSha256 !== requestSha256) {
+        if (row.firebaseUid !== firebaseUid || row.requestSha256 !== requestSha256 || row.requestKey !== requestKey) {
           throw new Error('Customer terms were already accepted for different evidence.');
         }
         await client.query('COMMIT');
