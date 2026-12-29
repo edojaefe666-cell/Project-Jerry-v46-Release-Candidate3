@@ -233,6 +233,49 @@ test('customer terms acceptance rejects missing exact terms artifact and non-eli
   assert.ok(otherPool.calls.some(x => x.sql === 'ROLLBACK'));
 });
 
+
+test('customer terms acceptance replays only the original idempotency key', async () => {
+  const pool = new FakePool();
+  pool.priorTermsAcceptanceRows = [{
+    acceptanceId: 'acceptance-existing', termsVersion: 'v1', termsSha256: 'b'.repeat(64),
+    acceptedAt: '2026-12-29T10:00:00.000Z',
+    requestSha256: 'c'.repeat(64), firebaseUid: 'customer-firebase-uid',
+    requestKey: 'terms-request-0001',
+  }];
+  const repo = new PostgresGscCommerceOrderRepository(pool, 'owner-1', 'test-customer-email-hmac-secret-key');
+  await assert.rejects(
+    () => repo.acceptCustomerTerms('order-1', 'customer-firebase-uid', 'terms-request-0002'),
+    /already accepted for different evidence/,
+  );
+  assert.ok(pool.calls.some(x => x.sql === 'ROLLBACK'));
+  assert.ok(!pool.calls.some(x => x.sql.includes('INSERT INTO jerry_gsc_commerce_terms_acceptances')));
+});
+
+test('customer terms acceptance returns the original record for an exact idempotent replay', async () => {
+  const pool = new FakePool();
+  pool.priorTermsAcceptanceRows = [{
+    acceptanceId: 'acceptance-existing', termsVersion: 'v1', termsSha256: 'b'.repeat(64),
+    acceptedAt: '2026-12-29T10:00:00.000Z',
+    requestSha256: 'c'.repeat(64), firebaseUid: 'customer-firebase-uid',
+    requestKey: 'terms-request-0001',
+  }];
+  const repo = new PostgresGscCommerceOrderRepository(pool, 'owner-1', 'test-customer-email-hmac-secret-key');
+  // The fake stores a fixed request digest; use a query-aware assertion for the exact-key branch
+  // by computing the digest from the transaction's bound evidence values.
+  const { createHash } = await import('node:crypto');
+  const digest = createHash('sha256').update(JSON.stringify({
+    ownerUid: 'owner-1', orderId: 'order-1', customerId: 'customer-1',
+    firebaseUid: 'customer-firebase-uid', offerId: 'offer-1',
+    termsVersion: 'v1', termsSha256: 'b'.repeat(64),
+  }), 'utf8').digest('hex');
+  pool.priorTermsAcceptanceRows[0].requestSha256 = digest;
+  const result = await repo.acceptCustomerTerms('order-1', 'customer-firebase-uid', 'terms-request-0001');
+  assert.equal(result.acceptanceId, 'acceptance-existing');
+  assert.equal(result.replayed, true);
+  assert.ok(pool.calls.some(x => x.sql === 'COMMIT'));
+  assert.ok(!pool.calls.some(x => x.sql.includes('INSERT INTO jerry_gsc_commerce_terms_acceptances')));
+});
+
 test('customer acceptance remains fail-closed until customer-scoped transactional evidence is implemented', async () => {
   const pool = new FakePool();
   const repo = new PostgresGscCommerceOrderRepository(pool, 'owner-1', 'test-customer-email-hmac-secret-key');
