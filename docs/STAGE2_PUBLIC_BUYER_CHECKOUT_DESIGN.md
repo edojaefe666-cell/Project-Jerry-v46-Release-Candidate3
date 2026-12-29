@@ -1,6 +1,6 @@
 # Stage 2 public buyer checkout — implementation design and release boundary
 
-Status: immutable offer terms and customer-authenticated terms acceptance are implemented in PR #260. **Customer-authenticated checkout is not implemented or enabled.**
+Status: immutable offer terms, customer-authenticated terms acceptance, and a dedicated customer-authenticated checkout route are implemented in PR #260. The new checkout path is restricted to explicitly enabled Flutterwave **test mode**. Fresh CI verification for this checkout implementation is pending; no live customer checkout is authorized.
 
 ## Current architecture
 
@@ -34,6 +34,23 @@ These changes record acceptance only. They do not authorize or initialize paymen
 9. Ambiguous provider outcomes remain in needs-review and must not trigger duplicate initialization. A validated hosted checkout URL and opaque order status are returned only after safe initialization.
 10. Payment confirmation requires independently verified provider webhook/transaction evidence. Redirect success is not proof of payment; settlement, ledger posting, reconciliation and payout remain separate verified steps.
 
+## Customer-authenticated checkout implementation added in PR #260
+
+The dedicated route is now registered as `POST /api/gsc/customer/orders/:orderId/checkout`. It uses the existing Firebase customer authentication middleware, requires a verified email claim, resolves the customer from the owner-scoped UID binding, applies the shared execution-stop gate and a five-per-15-minute rate limit, and accepts only an order ID plus an idempotency request key. Client-supplied owner/customer IDs, price, currency and provider details are not used.
+
+The server callback:
+- refuses to initialize unless the existing checkout feature flag is enabled and `FLUTTERWAVE_MODE=test`;
+- verifies the exact owner/customer/Firebase UID/order binding, owner-approved proposal state, approval reference, matching customer email HMAC and immutable terms acceptance;
+- requires fresh (30-day), independently verified, unambiguous country evidence for the customer email;
+- resolves the offer from persisted owner-scoped data and checks order amount, currency and terms version against that approved offer;
+- derives a bounded payment idempotency key from customer, order and a SHA-256 digest of the request key;
+- reuses the canonical payment-order store, commerce-order linking, one-time checkout initialization claim, hosted-checkout adapter and ambiguous-outcome review state;
+- never marks an order paid or records settlement from a browser redirect.
+
+Route tests now cover verified-email enforcement, server-resolved customer identity (ignoring client-supplied IDs), missing identity binding, rate limiting, and ambiguous/in-progress provider outcomes. The route harness also applies the shared execution-stop middleware.
+
+**Verification caveat:** the code has been committed, but no fresh CI run has yet been returned for the checkout implementation head. The route is not considered verified until Jerry CI and PostgreSQL checks pass on the exact head. Provider test-mode behavior has not been exercised against a configured Flutterwave test account.
+
 ## Required implementation and tests before this gate can pass
 
 - Add a dedicated customer checkout route module using existing customer authentication; preserve the owner-only endpoint unchanged.
@@ -50,4 +67,4 @@ These changes record acceptance only. They do not authorize or initialize paymen
 
 No live checkout, customer contact, provider charge, payment, payout, production enablement, deployment, merge or release is authorized by this design. Initial validation must use controlled provider test mode and synthetic test identities/orders. A real pilot requires explicit owner approval, consenting customers, merchant/provider eligibility, privacy/terms review and separately verified settlement evidence.
 
-**Acceptance status:** customer-authenticated buyer checkout remains **NOT IMPLEMENTED**. The existing owner-only checkout is not a buyer journey. Stage 2 remains **NOT COMPLETE** until implementation, CI and independent real-world acceptance gates are met.
+**Acceptance status:** customer-authenticated buyer checkout is now **IMPLEMENTED IN TEST-MODE-ONLY CODE**, but fresh CI and configured provider test-mode verification remain pending. The existing owner-only checkout remains unchanged. Stage 2 remains **NOT COMPLETE** until exact-head CI, provider test-mode verification, independent real-world customer and settlement evidence, broader autonomous execution, and owner release approval are met.
