@@ -118,8 +118,10 @@ test('suppressed and opted-out prospects fail closed before persistence', async 
       },
       async () => null,
     );
-    const result = await adapter.execute(context, blocked);
-    assert.equal(writes, 1); // persistence layer is called, and itself rejects the blocked prospect.
-    assert.equal(await adapter.verify(context, blocked, result), null);
+    await assert.rejects(
+      () => adapter.execute(context, blocked),
+      /SALES_DRAFT_CONTACT_BLOCKED/,
+    );
+    assert.equal(writes, 0);
   }
 });
