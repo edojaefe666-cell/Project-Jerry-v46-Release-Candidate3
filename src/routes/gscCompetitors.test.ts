@@ -520,7 +520,7 @@ test('Global Sales offer catalog returns the client contract shape and remains o
     id: '00000000-0000-4000-8000-000000000001',
     brand: 'personal', offerType: 'digital_product', salesModel: 'direct_digital',
     title: 'Jerry guide', status: 'draft', amountMinorUnits: '1250', currency: 'USD',
-    eligibleCountries: ['US'], termsVersion: 'v1',
+    eligibleCountries: ['US'], termsVersion: 'v1', termsContent: 'These are the canonical offer terms for this test.',
     createdAt: '2026-12-01T12:00:00.000Z', updatedAt: '2026-12-01T12:00:00.000Z'
   }];
   await withApi(pool, verifiedOwnerAuth, async baseUrl => {
@@ -663,7 +663,7 @@ test('Global Sales offer creation stores a draft under the authenticated owner a
         amountMinorUnits: '1250',
         currency: 'USD',
         eligibleCountries: ['US'],
-        termsVersion: 'v1'
+        termsVersion: 'v1', termsContent: 'These are the canonical offer terms for this test.'
       })
     });
     assert.equal(response.status, 201);
@@ -685,8 +685,8 @@ test('Global Sales offer creation stores a draft under the authenticated owner a
 test('Global Sales offer creation rejects invalid price, currency and non-explicit country eligibility', async () => {
   const invalidOffers = [
     { brand: 'personal', offerType: 'digital_product', salesModel: 'direct_digital', title: 'Guide', amountMinorUnits: '1.25', currency: 'USD', eligibleCountries: ['US'], termsVersion: 'v1', termsContent: 'These are the canonical offer terms for this test.' },
-    { brand: 'personal', offerType: 'digital_product', salesModel: 'direct_digital', title: 'Guide', amountMinorUnits: '125', currency: 'BTC', eligibleCountries: ['US'], termsVersion: 'v1' },
-    { brand: 'personal', offerType: 'digital_product', salesModel: 'direct_digital', title: 'Guide', amountMinorUnits: '125', currency: 'USD', eligibleCountries: ['Worldwide'], termsVersion: 'v1' }
+    { brand: 'personal', offerType: 'digital_product', salesModel: 'direct_digital', title: 'Guide', amountMinorUnits: '125', currency: 'BTC', eligibleCountries: ['US'], termsVersion: 'v1', termsContent: 'These are the canonical offer terms for this test.' },
+    { brand: 'personal', offerType: 'digital_product', salesModel: 'direct_digital', title: 'Guide', amountMinorUnits: '125', currency: 'USD', eligibleCountries: ['Worldwide'], termsVersion: 'v1', termsContent: 'These are the canonical offer terms for this test.' }
   ];
   for (const offer of invalidOffers) {
     const pool = new FakePool();
