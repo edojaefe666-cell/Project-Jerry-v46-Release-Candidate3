@@ -433,7 +433,11 @@ export class PostgresGscCommerceOrderRepository {
       );
       const order = orderResult.rows[0];
       if (!order) throw new Error('Customer order was not found.');
-      if (!order.termsSha256 || !['proposal_draft', 'proposal_approved'].includes(order.status)) {
+      await client.query(
+        'SELECT pg_advisory_xact_lock(hashtextextended($1, 0))',
+        [this.ownerUid + ':' + orderId + ':' + order.customerId + ':terms-acceptance']
+      );
+      if (!order.termsSha256 || order.status !== 'proposal_approved') {
         throw new Error('Order is not eligible for customer terms acceptance.');
       }
       const artifact = await client.query<{ termsSha256: string }>(
