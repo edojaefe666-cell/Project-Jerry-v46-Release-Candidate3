@@ -592,6 +592,123 @@ async function startServer() {
         throw new Error('Stored customer artifact digest does not match immutable delivery evidence.');
       }
       return { fileName: metadata.fileName, contentType: verified.contentType, bytes };
+    },
+    initializeCustomerCheckout: async ({ ownerUid, customerId, firebaseUid, customerEmail, orderId, requestKey }) => {
+      if (!isFlutterwaveModeEnabled(process.env.JERRY_FLUTTERWAVE_CHECKOUT_ENABLED) ||
+          process.env.FLUTTERWAVE_MODE !== 'test') {
+        throw new Error('Customer checkout is not enabled in provider test mode.');
+      }
+      const secretKey = process.env.FLUTTERWAVE_SECRET_KEY?.trim();
+      const redirectUrl = process.env.FLUTTERWAVE_REDIRECT_URL?.trim();
+      const accountRef = process.env.FLUTTERWAVE_ACCOUNT_REF?.trim();
+      const emailHmacSecret = process.env.JERRY_GSC_CUSTOMER_EMAIL_HMAC_SECRET ?? '';
+      if (!secretKey || !redirectUrl || !accountRef || Buffer.byteLength(emailHmacSecret, 'utf8') < 32) {
+        throw new Error('Customer checkout provider configuration is incomplete.');
+      }
+      const normalizedEmail = customerEmail.trim().toLowerCase();
+      const customerEmailHmac = createHmac('sha256', emailHmacSecret).update(normalizedEmail, 'utf8').digest('hex');
+      const customerEmailSha256 = createHash('sha256').update(normalizedEmail, 'utf8').digest('hex');
+      const [owner, orderResult, countryResult] = await Promise.all([
+        pool.query<{ email: string }>('SELECT email FROM users WHERE uid=$1 LIMIT 1', [ownerUid]),
+        pool.query<{
+          status: string; offerId: string; amountMinorUnits: string; currency: 'USD' | 'NGN';
+          termsVersion: string; termsSha256: string | null; ownerApprovalRef: string | null;
+          customerEmailHmac: string; termsAccepted: boolean;
+        }>(
+          `SELECT o.status,o.offer_id AS "offerId",o.amount_minor_units::text AS "amountMinorUnits",
+                  o.currency,o.terms_version AS "termsVersion",o.terms_sha256 AS "termsSha256",
+                  o.owner_approval_ref AS "ownerApprovalRef",
+                  c.contact_email_hmac_sha256 AS "customerEmailHmac",
+                  EXISTS (
+                    SELECT 1 FROM jerry_gsc_commerce_terms_acceptances a
+                     WHERE a.owner_uid=o.owner_uid AND a.order_id=o.order_id
+                       AND a.customer_id=o.customer_id AND a.firebase_uid=$3
+                       AND a.offer_id=o.offer_id AND a.terms_version=o.terms_version
+                       AND a.terms_sha256=o.terms_sha256
+                  ) AS "termsAccepted"
+             FROM jerry_gsc_commerce_orders o
+             JOIN jerry_gsc_customers c
+               ON c.owner_uid=o.owner_uid AND c.customer_id=o.customer_id
+             JOIN jerry_gsc_customer_identity_bindings b
+               ON b.owner_uid=o.owner_uid AND b.customer_id=o.customer_id
+            WHERE o.owner_uid=$1 AND o.customer_id=$2 AND o.order_id=$4
+              AND b.firebase_uid=$3
+            LIMIT 2`,
+          [ownerUid, customerId, firebaseUid, orderId],
+        ),
+        pool.query<{ countryCode: string; source: string; verifiedAt: string }>(
+          `SELECT country_code AS "countryCode",source,verified_at AS "verifiedAt"
+             FROM jerry_gsc_customer_country_evidence
+            WHERE owner_uid=$1 AND customer_email_sha256=$2
+              AND verified_at <= now() AND verified_at >= now() - interval '30 days'
+            ORDER BY verified_at DESC`,
+          [ownerUid, customerEmailSha256],
+        ),
+      ]);
+      if (!owner.rows[0]?.email) throw new Error('Configured owner was not found.');
+      const row = orderResult.rows[0];
+      if (orderResult.rows.length !== 1 || !row ||
+          row.status !== 'proposal_approved' || !row.ownerApprovalRef ||
+          row.customerEmailHmac !== customerEmailHmac || !row.termsSha256 || row.termsAccepted !== true) {
+        throw new Error('Customer order is not bound to this customer, owner-approved, or accepted against exact immutable terms.');
+      }
+      if (countryResult.rows.length < 1 || new Set(countryResult.rows.map(item => item.countryCode)).size !== 1) {
+        throw new Error('Current independently verified customer country evidence is missing, stale, or conflicting.');
+      }
+      const offerResult = await pool.query(
+        `SELECT offer_id AS id,brand,offer_type AS "offerType",sales_model AS "salesModel",
+                title,status,amount_minor_units::text AS "amountMinorUnits",currency,
+                eligible_countries AS "eligibleCountries",terms_version AS "termsVersion",
+                owner_approval_ref AS "ownerApprovalRef"
+           FROM jerry_gsc_commerce_offers
+          WHERE owner_uid=$1 AND offer_id=$2 LIMIT 2`,
+        [ownerUid, row.offerId],
+      );
+      const offer = resolveGscCheckoutOffer({
+        offers: offerResult.rows,
+        offerId: row.offerId,
+        verifiedCountry: {
+          countryCode: countryResult.rows[0].countryCode,
+          source: countryResult.rows[0].source,
+          verifiedAt: new Date(countryResult.rows[0].verifiedAt).toISOString(),
+        },
+      });
+      if (row.amountMinorUnits !== offer.amountMinorUnits || row.currency !== offer.currency ||
+          row.termsVersion !== offer.termsVersion) {
+        throw new Error('Customer order price, currency, or terms do not match the approved offer.');
+      }
+      const order = await createOrGetFlutterwavePaymentOrder({
+        ownerUid, ownerEmail: owner.rows[0].email,
+        idempotencyKey: `gsc-customer:${customerId}:${orderId}:${requestKey}`,
+        offerId: offer.id, acceptedTermsVersion: offer.termsVersion,
+        amountMinorUnits: offer.amountMinorUnits, currency: offer.currency, customerEmail: normalizedEmail,
+      });
+      await new PostgresGscCommerceOrderRepository(pool, ownerUid, emailHmacSecret)
+        .linkPaymentOrder(orderId, order.id, ownerUid);
+      const claim = await claimFlutterwaveCheckoutInitialization({ ownerUid, orderId: order.id });
+      if (claim.kind === 'existing') {
+        return { orderId: order.id, checkoutUrl: claim.order.checkoutReference!, status: 'checkout_pending' as const, reused: true };
+      }
+      try {
+        const checkout = await createFlutterwaveHostedCheckout({
+          secretKey,
+          order: {
+            ownerId: order.userId, orderId: order.id, idempotencyKey: order.idempotencyKey,
+            amountMinorUnits: order.amountMinorUnits, currency: order.currency as 'USD' | 'NGN',
+            customerEmail: normalizedEmail, redirectUrl,
+          },
+        });
+        await attachFlutterwaveCheckout({
+          ownerUid, orderId: order.id, providerPaymentRef: checkout.providerReference,
+          checkoutReference: checkout.checkoutUrl,
+        });
+        return { orderId: order.id, checkoutUrl: checkout.checkoutUrl, status: 'checkout_pending' as const, reused: false };
+      } catch (providerError) {
+        await markFlutterwaveCheckoutNeedsReview({ ownerUid, orderId: order.id }).catch(error => {
+          console.error('Customer Flutterwave checkout recovery state could not be recorded:', error);
+        });
+        throw providerError;
+      }
     }
   });
 
