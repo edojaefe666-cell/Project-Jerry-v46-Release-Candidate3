@@ -21,6 +21,7 @@ function harness(overrides: {
   customerId?: string | null;
   order?: unknown | null;
   accept?: (orderId: string, uid: string, requestKey: string) => Promise<unknown>;
+  acceptTerms?: (orderId: string, uid: string, requestKey: string) => Promise<unknown>;
   artifact?: { fileName: string; contentType: string; bytes: Uint8Array } | null;
   artifactEvidence?: { artifactId: string; artifactVersion: number; artifactSha256: string } | null;
 } = {}) {
@@ -73,6 +74,10 @@ function harness(overrides: {
       getCustomerOrder: async (customerId, orderId) => {
         calls.push({ method: 'get', args: [customerId, orderId] });
         return overrides.order === undefined ? { id: orderId, customerId } : overrides.order;
+      },
+      acceptCustomerTerms: async (orderId, uid, requestKey) => {
+        calls.push({ method: 'accept-terms', args: [orderId, uid, requestKey] });
+        return overrides.acceptTerms ? overrides.acceptTerms(orderId, uid, requestKey) : { acceptanceId: 'terms-acceptance-a', termsVersion: 'v1', termsSha256: 'a'.repeat(64) };
       },
       acceptCustomerDelivery: async (orderId, uid, requestKey) => {
         calls.push({ method: 'accept', args: [orderId, uid, requestKey] });
@@ -237,6 +242,50 @@ test('customer artifact retrieval returns attachment bytes only after authentica
     { method: 'artifact-evidence', args: ['customer-a', 'order-a'] },
     { method: 'retrieve', args: ['jerry-owner', 'artifact-a', 1, 'a'.repeat(64)] },
   ]);
+});
+
+test('terms acceptance binds the authenticated Firebase UID and never authorizes checkout', async () => {
+  const h = harness();
+  await withApi(h.app, async url => {
+    const response = await fetch(`${url}/api/gsc/customer/orders/order-a/terms-acceptance`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ requestKey: 'terms-request-123', firebaseUid: 'attacker-controlled-uid' }),
+    });
+    assert.equal(response.status, 200);
+    const payload = await response.json();
+    assert.equal(payload.checkoutAuthorized, false);
+    assert.equal(payload.acceptance.acceptanceId, 'terms-acceptance-a');
+  });
+  assert.deepEqual(h.calls, [
+    { method: 'accept-terms', args: ['order-a', 'firebase-customer-a', 'terms-request-123'] },
+  ]);
+  assert.deepEqual(h.limits.find(item => item.key === 'gsc-customer-terms-acceptance'), {
+    key: 'gsc-customer-terms-acceptance', count: 10, windowMs: 900000,
+  });
+});
+
+test('terms acceptance rejects malformed request keys before repository access', async () => {
+  const h = harness();
+  await withApi(h.app, async url => {
+    const response = await fetch(`${url}/api/gsc/customer/orders/order-a/terms-acceptance`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ requestKey: 'short' }),
+    });
+    assert.equal(response.status, 400);
+  });
+  assert.deepEqual(h.calls, []);
+});
+
+test('terms acceptance hides orders outside the authenticated customer scope', async () => {
+  const h = harness({ acceptTerms: async () => { throw new Error('Customer order was not found.'); } });
+  await withApi(h.app, async url => {
+    const response = await fetch(`${url}/api/gsc/customer/orders/foreign-order/terms-acceptance`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ requestKey: 'terms-request-123' }),
+    });
+    assert.equal(response.status, 404);
+  });
 });
 
 test('delivery acceptance passes the authenticated Firebase UID, not a body-supplied identity', async () => {
