@@ -223,3 +223,26 @@ The workflow published a debug APK candidate; its artifact checksum was verified
 - Final acceptance audit and owner approval before merge/release remain required.
 
 **Disposition:** Stage 2 remains **NOT COMPLETE**. The customer artifact retrieval implementation gap is remediated in code and covered by tests; real-customer verification and all financial/commercial gates remain open. No customer communication, payment, payout, deployment, merge or release is authorized by this addendum.
+
+
+## Exact-head verification update — 2026-12-29
+
+**Reviewed head:** `039cdec1f8924571759faef5c8873c0ccd40b339` (PR #260).
+
+- Jerry CI run `52424645855`: completed successfully.
+- PostgreSQL schema and migration verification run `52424645851`: completed successfully.
+- The two TypeScript compile errors from the preceding revision were corrected in this head. The successful Jerry CI run is fresh evidence for this exact commit.
+- Android Native Verification run `52424645841` was automatically triggered by the commit; API 29 was in progress and API 35 was queued when this update was recorded. This does not close the final Android gate.
+- PR #260 remains open, draft, and unmerged. No deployment, customer communication, payment, payout, or release occurred.
+
+### Current Stage 2 disposition
+
+- Customer artifact retrieval: implemented and covered by route tests; real customer retrieval and acceptance remain unverified.
+- Sales follow-up: evidence-based draft creation and owner review are implemented; no send adapter or real outreach is authorized or evidenced.
+- Customer checkout: dedicated authenticated route is implemented in test-mode-only code; configured Flutterwave test-account execution remains unverified.
+- Autonomous operating brain: existing worker registry still has only the supported workspace-audit and income-opportunity-review adapters. General operational execution remains incomplete.
+- Real customer, independently confirmed settlement, realized revenue, complete cost capture and positive reconciled contribution: not evidenced.
+- Cross-platform parity for macOS, Android, Windows and iOS: not met by this Android-focused candidate.
+- Owner release approval: outstanding; do not merge or deploy without explicit approval.
+
+**Stage 2 remains NOT COMPLETE.** Exact-head CI and PostgreSQL checks are now verified, but passing automated checks does not replace real-world commercial evidence or the remaining implementation gates.
