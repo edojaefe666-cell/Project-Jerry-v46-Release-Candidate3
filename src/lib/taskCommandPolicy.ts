@@ -9,7 +9,10 @@ export interface CreateTaskInput {
   financialImpactUsd: number;
   requiresApproval: boolean;
   idempotencyKey: string;
-  executionKind?: 'workspace_audit';
+  executionKind?: 'workspace_audit' | 'sales_follow_up_draft';
+  salesFollowUpProspectId?: string;
+  salesFollowUpBusinessName?: string;
+  salesFollowUpRecipientName?: string;
 }
 
 export type CreateTaskParseResult =
@@ -65,9 +68,26 @@ export function parseCreateTaskInput(body: unknown): CreateTaskParseResult {
     expectedRevenueUsd > 0 ||
     financialImpactUsd > 0;
   const executionKind = input.executionKind === undefined ? undefined
-    : input.executionKind === 'workspace_audit' ? 'workspace_audit' : null;
+    : input.executionKind === 'workspace_audit' || input.executionKind === 'sales_follow_up_draft'
+      ? input.executionKind : null;
   if (executionKind === null) {
     return { ok: false, error: 'executionKind must be a supported built-in worker kind.' };
+  }
+  const salesFollowUpProspectId = input.salesFollowUpProspectId === undefined ? undefined
+    : boundedText(input.salesFollowUpProspectId, 1, 80);
+  const salesFollowUpBusinessName = input.salesFollowUpBusinessName === undefined ? undefined
+    : boundedText(input.salesFollowUpBusinessName, 1, 160);
+  const salesFollowUpRecipientName = input.salesFollowUpRecipientName === undefined ? undefined
+    : boundedText(input.salesFollowUpRecipientName, 1, 100);
+  if (executionKind === 'sales_follow_up_draft') {
+    if (input.category !== 'operations' || requiresApproval || expectedRevenueUsd > 0 || financialImpactUsd > 0 ||
+        !salesFollowUpProspectId || !salesFollowUpBusinessName ||
+        (input.salesFollowUpRecipientName !== undefined && !salesFollowUpRecipientName)) {
+      return { ok: false, error: 'sales_follow_up_draft requires operations category, zero spend/revenue, no approval, a valid prospect ID and business name, and an optional valid recipient name.' };
+    }
+  } else if (salesFollowUpProspectId !== undefined || salesFollowUpBusinessName !== undefined ||
+      salesFollowUpRecipientName !== undefined) {
+    return { ok: false, error: 'Sales follow-up fields require the sales_follow_up_draft executor.' };
   }
   if (executionKind === 'workspace_audit' &&
       (input.category !== 'operations' || requiresApproval || expectedRevenueUsd > 0 || financialImpactUsd > 0)) {
@@ -83,6 +103,9 @@ export function parseCreateTaskInput(body: unknown): CreateTaskParseResult {
       requiresApproval,
       idempotencyKey,
       ...(executionKind ? { executionKind } : {}),
+      ...(salesFollowUpProspectId ? { salesFollowUpProspectId } : {}),
+      ...(salesFollowUpBusinessName ? { salesFollowUpBusinessName } : {}),
+      ...(salesFollowUpRecipientName ? { salesFollowUpRecipientName } : {}),
     },
   };
 }
@@ -105,7 +128,10 @@ export function buildQueuedTask(input: CreateTaskInput, id: string, now = new Da
     financialImpactUsd: input.financialImpactUsd,
     ...(input.expectedRevenueUsd > 0 ? { expectedRevenueUsd: input.expectedRevenueUsd } : {}),
     ...(input.executionKind ? { executionKind: input.executionKind } : {}),
-    backgroundEligible: input.executionKind === 'workspace_audit',
+    backgroundEligible: input.executionKind === 'workspace_audit' || input.executionKind === 'sales_follow_up_draft',
+    ...(input.salesFollowUpProspectId ? { salesFollowUpProspectId: input.salesFollowUpProspectId } : {}),
+    ...(input.salesFollowUpBusinessName ? { salesFollowUpBusinessName: input.salesFollowUpBusinessName } : {}),
+    ...(input.salesFollowUpRecipientName ? { salesFollowUpRecipientName: input.salesFollowUpRecipientName } : {}),
     updatedAt: now.toISOString(),
   };
 }
