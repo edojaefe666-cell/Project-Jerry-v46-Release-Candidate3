@@ -321,3 +321,10 @@ PR #260 remains open, draft and unmerged. No installation, merge, deployment, cu
 ### Certificate identity qualification
 
 The APK signature is cryptographically valid, and the signer certificate subject contains the owner name text shown above. However, the subject's country attribute is `C=23`, which is not a valid two-letter ISO country code, and this run's fingerprint has not yet been compared with a separately pinned, owner-confirmed expected fingerprint. Therefore, the evidence proves that the APK is signed by the certificate whose fingerprint is recorded; it does **not by itself prove key ownership or that the certificate metadata is correct**. Before installation, the owner should confirm that the fingerprint above is the intended release key fingerprint through a trusted local keystore/certificate inspection. Do not expose keystore passwords or private key material.
+
+
+### Owner confirmation of release-signing fingerprint — 2026-12-29
+
+The owner explicitly confirmed that signer certificate SHA-256 fingerprint `8aee0040281b8706123dfbde8327603e7f24e289f4f2a665579fe62e2e9aaead` is the intended Jerry release-signing certificate. This is recorded as owner confirmation of the expected fingerprint, in addition to the prior cryptographic APK signature verification and checksum match.
+
+This confirmation does not correct the certificate subject's `C=23` metadata, independently establish custody of the private key, or prove physical-device installation. No private key or password was requested or disclosed. The APK remains a release candidate pending the remaining Stage 2 release-readiness gates and separate owner approval before installation.
