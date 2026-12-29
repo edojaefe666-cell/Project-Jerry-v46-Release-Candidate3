@@ -183,6 +183,20 @@ export class PostgresGscSalesFollowUpDraftRepository {
     }
   }
 
+  async getByIdempotencyKey(idempotencyKeyInput: string): Promise<PersistedSalesFollowUpDraft | null> {
+    const idempotencyKey = bounded(idempotencyKeyInput, 8, 128, 'Idempotency key');
+    const result = await this.pool.query<PersistedSalesFollowUpDraft>(
+      `SELECT draft_id AS id,prospect_id AS "prospectId",subject,body,
+        permission_status AS "permissionStatus",review_status AS "reviewStatus",
+        evidence_fingerprint AS "evidenceFingerprint",created_at AS "createdAt",
+        reviewed_at AS "reviewedAt",review_note AS "reviewNote"
+       FROM jerry_gsc_sales_follow_up_drafts
+       WHERE owner_uid=$1 AND idempotency_key=$2`,
+      [this.ownerUid,idempotencyKey],
+    );
+    return result.rows[0] ?? null;
+  }
+
   async listPending(limit = 100): Promise<PersistedSalesFollowUpDraft[]> {
     if (!Number.isInteger(limit) || limit < 1 || limit > 200) throw new Error('Limit must be between 1 and 200.');
     const result = await this.pool.query<PersistedSalesFollowUpDraft>(
