@@ -75,3 +75,52 @@ test('only an explicitly requested zero-spend operations workspace audit becomes
     ...valid,category:'operations',executionKind:'unknown_worker',
   }).ok,false);
 });
+
+
+test('sales follow-up draft task accepts only bounded zero-spend owner-review inputs', () => {
+  const parsed = parseCreateTaskInput({
+    ...valid,
+    category: 'operations',
+    executionKind: 'sales_follow_up_draft',
+    salesFollowUpProspectId: 'prospect-123',
+    salesFollowUpBusinessName: 'Example Business',
+    salesFollowUpRecipientName: 'Alex',
+    expectedRevenueUsd: 0,
+    financialImpactUsd: 0,
+    requiresApproval: false,
+  });
+  assert.equal(parsed.ok, true);
+  if (!parsed.ok) return;
+  const task = buildQueuedTask(parsed.value, 'task-sales-draft');
+  assert.equal(task.executionKind, 'sales_follow_up_draft');
+  assert.equal(task.backgroundEligible, true);
+  assert.equal(task.requiresApproval, false);
+  assert.equal(task.salesFollowUpProspectId, 'prospect-123');
+  assert.equal(task.salesFollowUpBusinessName, 'Example Business');
+  assert.equal(task.salesFollowUpRecipientName, 'Alex');
+  assert.equal(task.realizedRevenueUsd, undefined);
+});
+
+test('sales follow-up draft task rejects missing or malformed prospect context and any spend/revenue', () => {
+  const base = {
+    ...valid, category: 'operations', executionKind: 'sales_follow_up_draft',
+    salesFollowUpProspectId: 'prospect-123', salesFollowUpBusinessName: 'Example Business',
+  };
+  assert.equal(parseCreateTaskInput({ ...base, salesFollowUpProspectId: '' }).ok, false);
+  assert.equal(parseCreateTaskInput({ ...base, salesFollowUpBusinessName: '  ' }).ok, false);
+  assert.equal(parseCreateTaskInput({ ...base, salesFollowUpRecipientName: 'x'.repeat(101) }).ok, false);
+  assert.equal(parseCreateTaskInput({ ...base, financialImpactUsd: 1 }).ok, false);
+  assert.equal(parseCreateTaskInput({ ...base, expectedRevenueUsd: 1 }).ok, false);
+  assert.equal(parseCreateTaskInput({ ...base, requiresApproval: true }).ok, false);
+  assert.equal(parseCreateTaskInput({
+    ...valid, category: 'research', salesFollowUpProspectId: 'prospect-123',
+    salesFollowUpBusinessName: 'Example Business',
+  }).ok, false);
+});
+
+test('sales follow-up fields cannot be smuggled into another executor', () => {
+  assert.equal(parseCreateTaskInput({
+    ...valid, salesFollowUpProspectId: 'prospect-123',
+    salesFollowUpBusinessName: 'Example Business',
+  }).ok, false);
+});
