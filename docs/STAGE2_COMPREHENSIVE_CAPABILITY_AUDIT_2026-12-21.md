@@ -474,3 +474,19 @@ The latest Android candidate artifact is ID `18187790583`, archive digest `sha25
 **Updated automated evidence disposition:** exact-head Jerry CI, PostgreSQL 16/17 verification (run #1382), Android API 29 and Android API 35 verification are green. This does not prove configured Flutterwave provider test-mode execution, real customer delivery/acceptance, settlement, positive reconciled contribution, owner payout, general autonomous execution, cross-platform release coverage, or physical-device upgrade compatibility.
 
 **Release disposition remains unchanged:** Stage 2 is **NOT COMPLETE**. PR #260 remains open, draft and unmerged. No merge, deployment, customer contact, spending, payment, payout or APK installation occurred. Final owner release approval remains outstanding.
+
+### Exact-head CI and Android candidate verification — 2026-12-30
+
+**Reviewed PR #260 head:** `75bbbb81cb9beac074cdf18d105fa0e8645fa01f`.
+
+A fresh check confirms all three workflows completed successfully on this exact head:
+
+- Jerry CI run #14255, run ID `52627788178`: **success**, including release verification and production backend container build.
+- PostgreSQL run #1383, run ID `52627788268`: **success** on PostgreSQL 16 and 17, including ordered migrations, concurrent customer-delivery acceptance integration and restricted runtime/audit privilege checks.
+- Android Native Verification run #6509, run ID `52627788253`: **success**. API 29 job `162858244542` and API 35 job `162858245092` both passed debug build, unit tests, lint, artifact publication and emulator smoke tests.
+
+**Android candidate artifact:** ID `18191882665`, archive digest `sha256:f6902cfcc6b6da8b3a0749eb4a6018103878838504c79599a9e07a8431ada58a`. The downloaded ZIP was independently hashed and its contents inspected. It contains a debug APK (16,231,096 bytes) and checksum file. The APK SHA-256 independently computed from the extracted APK is `22902779307e780b0ad228ead6f905fc4e5f2ee390e2f9c73667014149ff914b`; it matches the checksum file in the archive.
+
+**Signing disposition:** connected release configuration and signing-keystore preparation were skipped because this was a pull-request workflow, not a manually dispatched connected-release run. No current-head signed release APK or certificate verification is established by this artifact.
+
+**Release disposition:** automated CI and Android API 29/API 35 emulator verification are green on this exact head. Stage 2 remains **NOT COMPLETE**. Real customer acceptance, configured Flutterwave test-account execution, settlement, positive reconciled contribution, owner payout, broader autonomous operations, cross-platform release scope, and final owner release approval remain open. PR #260 remains open, draft and unmerged. No merge, deployment, customer contact, spending, payment, payout or APK installation occurred.
