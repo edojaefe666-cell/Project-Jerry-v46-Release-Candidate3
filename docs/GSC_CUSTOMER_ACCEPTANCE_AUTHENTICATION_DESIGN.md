@@ -1,6 +1,6 @@
 # GSC customer-authenticated delivery acceptance
 
-Status: implementation and latest-head CI verification are present in PR #259; security and operational release gates remain open. This document records the implemented boundary and outstanding verification. It does not authorize customer contact, production use, payment activity, merge, deployment, or release.
+Status: implementation is present in the stacked Stage 2 work on PR #260. Exact-head automated CI is green, but customer-facing production use and operational release gates remain open. This document records the implemented boundary and outstanding verification. It does not authorize customer contact, production use, payment activity, merge, deployment, or release.
 
 ## Implemented boundary (source review)
 
@@ -41,25 +41,24 @@ These results verify CI behavior on the tested revision. They do not prove real 
 No customer invitations or communications, production enablement, payment activity, deployment, merge, or release are authorized by this document. Customer acceptance records only the bound customer's acceptance of the exact delivered artifact; it is not proof of payment, settlement, profitability, or broader customer satisfaction.
 
 
-## Customer artifact-access review (2026-12-29)
+## Customer artifact-access review (2026-12-30)
 
-**Result: not complete; a customer retrieval path is not present in the reviewed code.**
+**Result: customer-authenticated artifact retrieval is now implemented in the current PR #260 head; code-level safeguards are present, while real-customer use remains unverified.**
 
-Evidence reviewed at commit `1b9aa66799effe03f460bed2a35f7311f735d2c2`:
+Evidence reviewed at commit `3c4cd8aa60429d4d348d7ab2f17d2d93ecdb0bed`:
 
-- `src/routes/gscCustomerCommerceRoutes.ts` registers only identity claim, customer order list, customer order detail, and customer acceptance. It has no artifact download or content retrieval route.
-- `src/db/gscCommerceOrderRepository.ts` customer order detail selects order status, amount, currency, terms version, and creation time; it does not return an authenticated artifact retrieval reference or artifact content.
-- `src/lib/gscStoredDeliveryArtifact.ts` resolves private object metadata under the owner, downloads the object server-side, verifies bytes and content type, and persists the digest. It is an owner delivery-verification helper, not a customer retrieval handler.
-- `server.ts` registers owner delivery at `POST /api/gsc/commerce/orders/:orderId/deliver`. The existing storage download URL route is owner-authenticated and requires the requesting owner's storage prefix; it is not a customer-access path.
+- `src/routes/gscCustomerCommerceRoutes.ts` registers `GET /api/gsc/customer/orders/:orderId/artifact`. It derives the customer from the authenticated Firebase UID binding, queries immutable delivery evidence scoped to that customer and order, rejects unsupported artifact versions or malformed SHA-256 values, and does not accept a customer-supplied owner, object key, storage URL, or artifact identifier.
+- `server.ts` resolves the configured owner and owner-scoped storage metadata by the evidence artifact ID, downloads the private object server-side with redirects disabled and a 20-second timeout, enforces an 8 MiB streaming cap, verifies actual bytes and content type, and compares the computed SHA-256 digest to the immutable delivery evidence before returning bytes.
+- The route sets attachment, content length, private/no-store cache, and `nosniff` headers. It does not return the private storage key or provider URL.
+- `src/routes/gscCustomerCommerceRoutes.test.ts` covers unauthenticated denial, absent customer-bound delivery evidence, unsupported artifact versions, malformed digests, and successful retrieval only after resolving the authenticated customer binding.
+- `src/db/gscCommerceOrderAcceptance.pg.integration.test.ts` covers customer-scoped artifact lookup, denial for a foreign customer, concurrent acceptance with distinct idempotency keys, replay behavior, and database immutability of delivery and acceptance evidence.
+- `src/lib/gscDeliveryArtifactVerifier.test.ts` covers byte-size and content-type validation, including oversized and mismatched content.
 
-Therefore, the implementation proves that the owner can verify and record a private artifact as delivered, but the reviewed customer API does not prove that the authenticated customer can retrieve that artifact. Customer acceptance must not be represented as informed acceptance of artifact contents until a customer-scoped retrieval mechanism is implemented and tested, or an independently controlled delivery channel is documented and verified.
+**Remaining verification limits:**
 
-Required remediation before this gate can pass:
+1. The route tests inject a retrieval dependency; they do not themselves exercise the real private-storage download and digest-comparison path. The server wiring and verifier were source-reviewed, and the verifier has focused unit tests.
+2. The PostgreSQL integration test verifies repository scoping and acceptance persistence, not a full HTTP-to-private-storage customer download.
+3. No real consenting customer has authenticated, downloaded an artifact, and accepted it. No external delivery or customer satisfaction claim is established.
+4. The route's rate limiter and customer-auth middleware are wired in production registration, but live deployment configuration and operational behavior remain unverified.
 
-1. Add a customer-authenticated artifact retrieval path that derives the customer from the verified Firebase UID binding and checks the exact owner/order/customer/delivery-artifact relationship server-side.
-2. Resolve storage metadata only under the configured owner; never accept a storage key, object key, owner UID, or arbitrary URL from the customer request.
-3. Proxy private bytes server-side (or use an equivalently scoped, short-lived capability) with strict size/content-type validation, digest verification against immutable delivery evidence, safe download headers, and no leakage of storage keys or provider URLs.
-4. Add route and repository tests for unauthenticated access, cross-customer and cross-order denial, missing/changed artifact, digest mismatch, oversized content, and successful authorized retrieval.
-5. Re-run the relevant CI workflows on the resulting code head before closing this gate.
-
-This review is a code-level finding only. It does not establish whether any customer has received an artifact through an external channel, and it does not authorize customer contact or production changes.
+**Disposition:** the previously recorded missing-route finding is superseded for this commit. The code-level customer retrieval path is implemented and covered by focused route, repository, and verifier tests. Do not mark real customer delivery/acceptance complete until a consenting customer journey is independently evidenced. This review does not authorize customer invitations, production enablement, payment activity, deployment, merge, or release.
