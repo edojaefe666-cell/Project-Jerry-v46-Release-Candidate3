@@ -364,7 +364,7 @@ test('sales follow-up worker persists and verifies an owner-review draft without
     assert.equal(task?.projectedRevenueUsd, 0);
     assert.equal(JSON.parse(String(task?.deliverableOutput)).status, 'pending_owner_review');
   } finally {
-    await pool.end();
+    // createPool() returns the shared integration-test pool; keep it open for the following test.
   }
 });
 
