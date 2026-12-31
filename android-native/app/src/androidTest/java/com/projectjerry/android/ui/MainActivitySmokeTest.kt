@@ -254,13 +254,16 @@ class MainActivitySmokeTest {
 
             // Recreate while the first confirmation dialog is still pending.
             // MainActivity.onDestroy must drain its cancellation registry safely.
-            scenario.recreate()
+            // Recreate the target Activity directly. ActivityScenario.recreate()
+            // starts an AndroidX EmptyActivity host on API 35; that host can reclaim
+            // the foreground immediately after a launcher relaunch and pause Jerry
+            // before the dialog is shown. Calling Activity.recreate() exercises the
+            // same onDestroy/onCreate lifecycle without introducing a second task.
+            scenario.onActivity { activity -> activity.recreate() }
             assertTrue("Jerry's recreated WebView must expose the trusted native bridge", awaitBridge(scenario))
-            // API 35's ActivityScenario recreation helper can temporarily leave its
-            // EmptyActivity in front of the target. Reassert RESUMED before sending
-            // the second request so the owner confirmation is shown by a foreground
-            // Activity rather than being silently queued behind the test host.
-            scenario.moveToState(androidx.lifecycle.Lifecycle.State.RESUMED)
+
+            val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+
             postDuplicateRecoveryRequests(scenario, requestId, ownerUid, deviceId)
             assertTrue(
                 "The recreated Activity must accept a fresh request ID after teardown",
@@ -270,7 +273,6 @@ class MainActivitySmokeTest {
             // Use a real UI-level tap on the visible Cancel button. Instrumentation's
             // synthetic BACK key can be consumed by ActivityScenario's host activity
             // on API 35, leaving the app dialog untouched.
-            val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
             val recoveryDialogTitle = device.wait(
                 Until.findObject(By.text("Create an offline Jerry recovery key?")),
                 10_000L

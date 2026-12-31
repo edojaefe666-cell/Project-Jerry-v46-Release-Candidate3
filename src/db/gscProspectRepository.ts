@@ -356,6 +356,44 @@ export class PostgresGscProspectRepository {
     }
   }
 
+  /** Apply a recipient-originated one-click unsubscribe. Replays are idempotent and never re-enable contact. */
+  async suppressFromRecipient(prospectIdInput: string, evidenceReferenceInput: string): Promise<{ suppressed: boolean; alreadySuppressed: boolean }> {
+    const prospectId = text(prospectIdInput, 1, 80, 'Prospect ID');
+    const evidenceReference = text(evidenceReferenceInput, 1, 256, 'Unsubscribe evidence reference');
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      const current = await client.query<{ suppressed: boolean; contactPermissionStatus: GscContactPermission }>(
+        `SELECT suppressed,contact_permission_status AS "contactPermissionStatus"
+           FROM jerry_gsc_prospects WHERE owner_uid=$1 AND prospect_id=$2 FOR UPDATE`,
+        [this.ownerUid, prospectId],
+      );
+      if (!current.rows[0]) throw new Error('Prospect was not found in this owner account.');
+      if (current.rows[0].suppressed || current.rows[0].contactPermissionStatus === 'opted_out') {
+        await client.query('COMMIT');
+        return { suppressed: true, alreadySuppressed: true };
+      }
+      await client.query(
+        `UPDATE jerry_gsc_prospects SET contact_permission_status='opted_out',suppressed=true,updated_at=now()
+          WHERE owner_uid=$1 AND prospect_id=$2`,
+        [this.ownerUid, prospectId],
+      );
+      await client.query(
+        `INSERT INTO jerry_gsc_prospect_events
+          (event_id,owner_uid,prospect_id,event_type,actor_uid,evidence_reference,details)
+         VALUES ($1,$2,$3,'suppressed','recipient-unsubscribe',$4,'{"permissionStatus":"opted_out","source":"one_click"}'::jsonb)`,
+        [randomUUID(), this.ownerUid, prospectId, evidenceReference],
+      );
+      await client.query('COMMIT');
+      return { suppressed: true, alreadySuppressed: false };
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
+    }
+  }
+
   async suppress(prospectIdInput: string, evidenceReferenceInput: string): Promise<GscProspectRecord> {
     const prospectId = text(prospectIdInput, 1, 80, 'Prospect ID');
     const evidenceReference = text(evidenceReferenceInput, 1, 256, 'Suppression evidence reference');

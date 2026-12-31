@@ -14,6 +14,7 @@ const offer = (): GscCommerceOffer => ({
   currency: 'USD',
   eligibleCountries: ['US'],
   termsVersion: '2026-12-v1',
+  termsText: 'Buyer terms: delivery, refunds and support are governed by this offer version.',
   ownerApprovalRef: 'owner-approval-123',
 });
 const verifiedCountry = {
@@ -40,6 +41,12 @@ test('rejects client-declared, stale, future-dated and ineligible country eviden
   assert.throws(() => resolveGscCheckoutOffer({ offers: [offer()], offerId: 'ebook-us-001', verifiedCountry: { ...verifiedCountry, verifiedAt: '2026-11-01T00:00:00.000Z' }, now }), /stale/);
   assert.throws(() => resolveGscCheckoutOffer({ offers: [offer()], offerId: 'ebook-us-001', verifiedCountry: { ...verifiedCountry, verifiedAt: '2026-12-20T00:00:00.000Z' }, now }), /stale/);
   assert.throws(() => resolveGscCheckoutOffer({ offers: [offer()], offerId: 'ebook-us-001', verifiedCountry: { ...verifiedCountry, countryCode: 'NG' }, now }), /not enabled/);
+});
+
+test('rejects missing or too-short buyer-readable terms', () => {
+  assert.throws(() => resolveGscCheckoutOffer({
+    offers: [{ ...offer(), termsText: '' }], offerId: 'ebook-us-001', verifiedCountry, now,
+  }), /readable buyer-facing terms/);
 });
 
 test('rejects unsupported brand, offer type and sales model values at runtime', () => {

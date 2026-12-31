@@ -408,6 +408,21 @@
       "filename": "0087_gsc_seo_prospect_refresh_queue.sql",
       "sha256": "0c7266a7f82689398d0824965dcc275dd56c3a79c7ccb85430f8fa20e562586c",
       "provenance": "repository_snapshot"
+    },
+    {
+      "filename": "0088_gsc_customer_delivery_acceptance_tokens.sql",
+      "sha256": "d6a013de4ecdc3ac0e7dc71ea04d527e35f7407912f4f11cfb9758900b5ec176",
+      "provenance": "repository_snapshot"
+    },
+    {
+      "filename": "0089_gsc_public_buyer_checkout_tokens.sql",
+      "sha256": "d72557534c5c2edf1a00e0d65d93654006f75b8e294845d9a9adf4a23884a90b",
+      "provenance": "repository_snapshot"
+    },
+    {
+      "filename": "0090_gsc_offer_terms_text.sql",
+      "sha256": "3429203960866f8e9130d2d2434b3b9382aecf31b352db2bc9b2b7fbe84f4079",
+      "provenance": "repository_snapshot"
     }
   ]
 }
