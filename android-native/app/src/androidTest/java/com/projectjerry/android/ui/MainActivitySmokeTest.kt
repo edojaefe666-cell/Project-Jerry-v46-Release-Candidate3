@@ -420,12 +420,11 @@ class MainActivitySmokeTest {
             // Launch through ActivityManager's shell entry point so the app task,
             // rather than the instrumentation runner's task, owns foreground focus.
             device.pressHome()
-            val launchResult = device.executeShellCommand(
-                "am start -W -n ${targetContext.packageName}/.ui.MainActivity"
-            )
-            assertTrue(
-                "ActivityManager must complete the foreground MainActivity launch: $launchResult",
-                launchResult.contains("Status: ok")
+            // Do not use am start -W here: API 35 can time out its synchronous
+            // wait even after ActivityManager has accepted the launch. Lifecycle
+            // observation and the strict window-focus gate below are authoritative.
+            device.executeShellCommand(
+                "am start -n ${targetContext.packageName}/.ui.MainActivity"
             )
             val launchDeadline = SystemClock.uptimeMillis() + 15_000L
             while (SystemClock.uptimeMillis() < launchDeadline &&
@@ -436,9 +435,36 @@ class MainActivitySmokeTest {
             val firstActivity = checkNotNull(activityRef.get()) {
                 "ActivityManager must launch Jerry's MainActivity"
             }
+            val initiallyForeground = awaitForegroundActivity(
+                activityRef,
+                resumedActivityRef,
+                device,
+                targetContext.packageName,
+                timeoutMs = 15_000L
+            )
+            val foregroundReady = initiallyForeground || run {
+                // API 35 can report the shell-launched task as resumed before its
+                // window has focus. Reassert the app task from Home once, then
+                // wait for real focus; keep the focus assertion strict.
+                device.pressHome()
+                // Keep the retry non-blocking for the same API 35 ActivityManager
+                // wait-timeout behavior; awaitForegroundActivity still requires
+                // actual resumed state, package ownership and window focus.
+                device.executeShellCommand(
+                    "am start -n ${targetContext.packageName}/.ui.MainActivity"
+                )
+                awaitForegroundActivity(
+                    activityRef,
+                    resumedActivityRef,
+                    device,
+                    targetContext.packageName,
+                    timeoutMs = 30_000L
+                )
+            }
             assertTrue(
-                "Jerry's initial MainActivity must own foreground window focus",
-                awaitForegroundActivity(activityRef, resumedActivityRef, device, targetContext.packageName)
+                "Jerry's initial MainActivity must own foreground window focus after launch/retry; " +
+                    "package=${device.currentPackageName}, lifecycleEvents=${lifecycleEvents.joinToString(" || ")}",
+                foregroundReady
             )
             assertTrue("Jerry's first WebView must expose the trusted native bridge", awaitBridgeOnActivity(activityRef))
             postDuplicateRecoveryRequestsOnActivity(activityRef, requestId, ownerUid, deviceId)
@@ -471,7 +497,50 @@ class MainActivitySmokeTest {
                 resumedActivityRef,
                 device,
                 targetContext.packageName
-            )
+            ) || run {
+                // API 35 instrumentation may reclaim focus after recreate() while
+                // Jerry remains resumed in its original task. Bring that task forward
+                // without launching another MainActivity or resetting bridge state.
+                val recreatedActivity = checkNotNull(activityRef.get()) {
+                    "Recreated Jerry MainActivity must remain available for task restoration"
+                }
+                val moveTaskResult = device.executeShellCommand(
+                    "am task move-to-front ${recreatedActivity.taskId}"
+                )
+                android.util.Log.i(
+                    "JerryApi35Lifecycle",
+                    "move-to-front task=${recreatedActivity.taskId} result=$moveTaskResult"
+                )
+                val taskMoveRestored = awaitForegroundActivity(
+                    activityRef,
+                    resumedActivityRef,
+                    device,
+                    targetContext.packageName,
+                    timeoutMs = 20_000L
+                )
+                taskMoveRestored || run {
+                    // The instrumentation runner can retain the focused window on
+                    // API 35 even after ActivityManager accepts move-to-front. Send
+                    // Home, then reorder the existing MainActivity instance to the
+                    // front (FLAG_ACTIVITY_REORDER_TO_FRONT) without creating a new
+                    // Activity or discarding the recreated WebView/bridge state.
+                    device.pressHome()
+                    val reorderResult = device.executeShellCommand(
+                        "am start -n ${targetContext.packageName}/.ui.MainActivity -f 0x00020000"
+                    )
+                    android.util.Log.i(
+                        "JerryApi35Lifecycle",
+                        "reorder-existing-task task=${recreatedActivity.taskId} result=$reorderResult"
+                    )
+                    awaitForegroundActivity(
+                        activityRef,
+                        resumedActivityRef,
+                        device,
+                        targetContext.packageName,
+                        timeoutMs = 30_000L
+                    )
+                }
+            }
             if (!foregroundRestored) {
                 val current = activityRef.get()
                 val resumed = resumedActivityRef.get()

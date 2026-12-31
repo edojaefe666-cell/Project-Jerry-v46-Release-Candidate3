@@ -424,6 +424,10 @@ export async function startTaskExecution(
         expectedRevenueUsd: task.expectedRevenueUsd ?? null,
         backgroundEligible: task.backgroundEligible,
         executionKind: task.executionKind,
+        incomeOpportunityId: task.incomeOpportunityId ?? null,
+        salesFollowUpProspectId: task.salesFollowUpProspectId ?? null,
+        salesFollowUpBusinessName: task.salesFollowUpBusinessName ?? null,
+        salesFollowUpRecipientName: task.salesFollowUpRecipientName ?? null,
       },
     })).digest('hex');
 
@@ -454,11 +458,32 @@ export async function startTaskExecution(
       }
       approvals = consumedApprovals;
     }
-    if (task.executionKind !== 'workspace_audit' || task.category !== 'operations' ||
-        task.backgroundEligible !== true || task.requiresApproval ||
-        Number(task.financialImpactUsd ?? 0) !== 0 ||
-        Number(task.expectedRevenueUsd ?? task.projectedRevenueUsd ?? 0) !== 0) {
-      throw new Error('AUTONOMOUS_EXECUTOR_UNAVAILABLE: only explicitly typed, zero-spend, read-only workspace_audit tasks may enter the current worker.');
+    const zeroSpendOperationsTask = task.category === 'operations' &&
+      task.backgroundEligible === true && task.requiresApproval !== true &&
+      Number(task.financialImpactUsd ?? 0) === 0 &&
+      Number(task.expectedRevenueUsd ?? task.projectedRevenueUsd ?? 0) === 0;
+    const supportedExecutor = task.executionKind === 'workspace_audit' ||
+      (task.executionKind === 'income_opportunity_review' &&
+        typeof task.incomeOpportunityId === 'string' &&
+        task.incomeOpportunityId.trim().length > 0 &&
+        task.incomeOpportunityId.trim().length <= 200 &&
+        !/[\u0000-\u001f\u007f]/.test(task.incomeOpportunityId)) ||
+      (task.executionKind === 'sales_follow_up_draft' &&
+        typeof task.salesFollowUpProspectId === 'string' &&
+        task.salesFollowUpProspectId.trim().length > 0 &&
+        task.salesFollowUpProspectId.trim().length <= 80 &&
+        !/[\u0000-\u001f\u007f]/.test(task.salesFollowUpProspectId) &&
+        typeof task.salesFollowUpBusinessName === 'string' &&
+        task.salesFollowUpBusinessName.trim().length > 0 &&
+        task.salesFollowUpBusinessName.trim().length <= 160 &&
+        !/[\u0000-\u001f\u007f]/.test(task.salesFollowUpBusinessName) &&
+        (task.salesFollowUpRecipientName === undefined ||
+          (typeof task.salesFollowUpRecipientName === 'string' &&
+           task.salesFollowUpRecipientName.trim().length > 0 &&
+           task.salesFollowUpRecipientName.trim().length <= 100 &&
+           !/[\u0000-\u001f\u007f]/.test(task.salesFollowUpRecipientName))));
+    if (!zeroSpendOperationsTask || !supportedExecutor) {
+      throw new Error('AUTONOMOUS_EXECUTOR_UNAVAILABLE: only explicitly typed, zero-spend operations tasks with a trusted owner-review executor may enter the current worker.');
     }
 
     const executionId = `exec-${crypto.randomUUID()}`;

@@ -8,6 +8,12 @@ import { createFlutterwaveHostedCheckout } from './src/lib/flutterwaveHostedChec
 import { isFlutterwaveModeEnabled, flutterwaveModeLabel } from './src/lib/flutterwaveModePolicy.ts';
 import { resolveGscCheckoutOffer } from './src/lib/gscCommerceOfferPolicy.ts';
 import { PostgresGscCommerceOrderRepository } from './src/db/gscCommerceOrderRepository.ts';
+import { PostgresGscCustomerIdentityBindingStore } from './src/db/gscCustomerIdentityBindingStore.ts';
+import { deliverVerifiedStoredArtifact } from './src/lib/gscStoredDeliveryArtifact.ts';
+import { verifyGscDeliveryArtifactBytes } from './src/lib/gscDeliveryArtifactVerifier.ts';
+import { createIncomeOpportunityCommerceDraft } from './src/db/incomeOpportunityCommerceDraftStore.ts';
+import { listIncomeOpportunities } from './src/db/incomeOpportunityStore.ts';
+import { parsePersistedIncomeOpportunityQualificationCandidate } from './src/lib/incomeOpportunityQualificationCandidate.ts';
 import { fetchFlutterwaveVerifiedTransaction, validateFlutterwaveVerifiedTransaction, verifyFlutterwaveWebhookSecretHash, type FlutterwaveVerifiedTransaction } from './src/lib/flutterwaveWebhookSecurity.ts';
 import { createOrGetFlutterwavePaymentOrder, claimFlutterwaveCheckoutInitialization, attachFlutterwaveCheckout, markFlutterwaveCheckoutNeedsReview } from './src/db/flutterwavePaymentOrderStore.ts';
 import { reconcileFlutterwaveSettlementForOrder } from './src/db/flutterwaveSettlementStore.ts';
@@ -29,6 +35,9 @@ import { btcToSatoshis } from './src/lib/btcUnits.ts';
 import { validateIncomingBitcoinPayment } from './src/lib/bitcoinSettlement.ts';
 import { resolveSettlementApprovalStatus } from './src/lib/settlementApproval.ts';
 import { requireAuth, type AuthRequest } from './src/middleware/auth.ts';
+import { createSharedOwnerRateLimiter } from './src/db/rateLimitStore.ts';
+import { createRequireCustomerAuth } from './src/middleware/customerAuthCore.ts';
+import { registerGscCustomerCommerceRoutes } from './src/routes/gscCustomerCommerceRoutes.ts';
 import { androidWebViewCors } from './src/middleware/androidWebViewCors.ts';
 import { createNeonStoragePresignedUrl } from './src/lib/neonStorageSigning.ts';
 import { matchesPrivateStorageContentType } from './src/lib/privateFileValidation.ts';
@@ -57,7 +66,6 @@ import { saveMemoryEntryForUser, searchMemoryForUser } from './src/db/memoryStor
 import { generateWithModelFallback, providerConfigurationFromEnvironment } from './src/lib/providerAdapters.ts';
 import { analyzeImageWithModelFallback } from './src/lib/multimodalAdapters.ts';
 import { synthesizeSpeechWithModelFallback, transcribeAudioWithModelFallback } from './src/lib/multimodalAdapters.ts';
-import { createSharedOwnerRateLimiter } from './src/db/rateLimitStore.ts';
 import { requestDeviceRegistrationForUser, listDeviceRegistrationsForUser } from './src/db/deviceRegistrationStore.ts';
 import { users, encryptedMemoryRecords, deviceRegistrations, deviceMemoryKeyEnvelopes } from './src/db/schema.ts';
 import {
@@ -444,6 +452,384 @@ async function startServer() {
     return true;
   };
 
+  // Delivery is owner-authorized, but artifact bytes are resolved and verified server-side.
+  app.post(
+    '/api/gsc/commerce/orders/:orderId/deliver',
+    requireAuth,
+    requireExecutionEnabled,
+    createSharedOwnerRateLimiter('gsc-owner-order-delivery', 5, 15 * 60 * 1000),
+    async (req: AuthRequest, res) => {
+      if (!requireGscOwner(req, res)) return;
+      const ownerUid = req.user!.uid;
+      const ownerEmail = req.user!.email ?? 'owner@jerry.local';
+      const orderId = typeof req.params.orderId === 'string' ? req.params.orderId.trim() : '';
+      const body = req.body as { artifactId?: unknown; artifactVersion?: unknown };
+      if (!orderId || orderId.length > 80 || typeof body?.artifactId !== 'string' ||
+          body.artifactId.trim().length < 1 || body.artifactId.trim().length > 200 ||
+          body.artifactVersion !== 1) {
+        res.status(400).json({ error: 'A valid order ID, private artifact ID and supported artifact version are required.' });
+        return;
+      }
+      try {
+        const repository = new PostgresGscCommerceOrderRepository(
+          pool, ownerUid, process.env.JERRY_GSC_CUSTOMER_EMAIL_HMAC_SECRET ?? '',
+        );
+        const result = await deliverVerifiedStoredArtifact(
+          { ownerUid, orderId, artifactId: body.artifactId.trim(), artifactVersion: 1 },
+          {
+            getOwnerObject: async (uid, objectId) => {
+              const metadata = await getStorageObjectByIdForUser(uid, ownerEmail, objectId);
+              return metadata ? {
+                id: metadata.id, objectKey: metadata.objectKey,
+                contentType: metadata.contentType, byteSize: metadata.byteSize,
+              } : null;
+            },
+            downloadPrivateObject: async (objectKey) => {
+              const signed = createNeonStoragePresignedUrl({
+                method: 'GET', bucket: storageBucket, objectKey, expiresInSeconds: 120,
+              });
+              const response = await fetch(signed.url, {
+                method: 'GET', cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(20_000),
+              });
+              if (!response.ok || !response.body) throw new Error('Private artifact download was not confirmed.');
+              const reader = response.body.getReader();
+              const chunks: Uint8Array[] = [];
+              let total = 0;
+              try {
+                while (true) {
+                  const part = await reader.read();
+                  if (part.done) break;
+                  total += part.value.byteLength;
+                  if (total > 8 * 1024 * 1024) {
+                    await reader.cancel();
+                    throw new Error('Private artifact exceeds the delivery size limit.');
+                  }
+                  chunks.push(part.value);
+                }
+              } finally {
+                reader.releaseLock();
+              }
+              const bytes = new Uint8Array(total);
+              let offset = 0;
+              for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+              return bytes;
+            },
+            persistDelivery: (input) => repository.markDeliveredWithArtifact(
+              input.orderId, ownerUid, input.artifactId, input.artifactVersion, input.artifactSha256,
+            ),
+          },
+        );
+        res.status(200).json({ delivery: result });
+      } catch (error) {
+        const message = error instanceof Error ? error.message : '';
+        const notFound = /not found/i.test(message);
+        const conflict = /order delivery|in_fulfillment|transition|artifact|request is invalid/i.test(message);
+        console.error('GSC private artifact delivery failed:', error);
+        res.status(notFound ? 404 : conflict ? 409 : 503).json({
+          error: notFound ? 'Order or private artifact was not found.' :
+            conflict ? 'The order is not eligible for delivery or artifact verification failed.' :
+            'Private artifact delivery is temporarily unavailable; no delivery was confirmed.',
+        });
+      }
+    },
+  );
+
+  // Customer identity and order endpoints use the shared, independently testable route registration.
+  const requireCustomerAuth = createRequireCustomerAuth(
+    (token, checkRevoked) => adminAuth.verifyIdToken(token, checkRevoked),
+  );
+  registerGscCustomerCommerceRoutes({
+    app,
+    authenticate: requireCustomerAuth,
+    requireExecutionEnabled,
+    rateLimit: createSharedOwnerRateLimiter,
+    getConfiguration: () => ({
+      ownerUid: process.env.JERRY_OWNER_UID?.trim(),
+      emailHmacSecret: process.env.JERRY_GSC_CUSTOMER_EMAIL_HMAC_SECRET ?? '',
+    }),
+    createIdentityStore: (ownerUid, emailHmacSecret) =>
+      new PostgresGscCustomerIdentityBindingStore(pool, ownerUid, emailHmacSecret),
+    createOrdersRepository: (ownerUid, emailHmacSecret) =>
+      new PostgresGscCommerceOrderRepository(pool, ownerUid, emailHmacSecret),
+    retrieveDeliveryArtifact: async (ownerUid, evidence) => {
+      if (evidence.artifactVersion !== 1 || !/^[a-f0-9]{64}$/i.test(evidence.artifactSha256)) return null;
+      const ownerEmail = ownerUid === process.env.JERRY_OWNER_UID?.trim()
+        ? (await pool.query<{ email: string }>('SELECT email FROM users WHERE uid=$1 LIMIT 1', [ownerUid])).rows[0]?.email
+        : undefined;
+      if (!ownerEmail) return null;
+      const metadata = await getStorageObjectByIdForUser(ownerUid, ownerEmail, evidence.artifactId);
+      if (!metadata || metadata.id !== evidence.artifactId) return null;
+      const signed = createNeonStoragePresignedUrl({
+        method: 'GET', bucket: storageBucket, objectKey: metadata.objectKey, expiresInSeconds: 120,
+      });
+      const response = await fetch(signed.url, {
+        method: 'GET', cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(20_000),
+      });
+      if (!response.ok || !response.body) throw new Error('Private customer artifact download was not confirmed.');
+      const reader = response.body.getReader();
+      const chunks: Uint8Array[] = [];
+      let total = 0;
+      try {
+        while (true) {
+          const part = await reader.read();
+          if (part.done) break;
+          total += part.value.byteLength;
+          if (total > 8 * 1024 * 1024) {
+            await reader.cancel();
+            throw new Error('Customer artifact exceeds the delivery size limit.');
+          }
+          chunks.push(part.value);
+        }
+      } finally {
+        reader.releaseLock();
+      }
+      const bytes = new Uint8Array(total);
+      let offset = 0;
+      for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+      const verified = verifyGscDeliveryArtifactBytes(
+        { byteSize: metadata.byteSize, contentType: metadata.contentType }, bytes,
+      );
+      if (verified.sha256 !== evidence.artifactSha256) {
+        throw new Error('Stored customer artifact digest does not match immutable delivery evidence.');
+      }
+      return { fileName: metadata.fileName, contentType: verified.contentType, bytes };
+    },
+    initializeCustomerCheckout: async ({ ownerUid, customerId, firebaseUid, customerEmail, orderId }) => {
+      if (!isFlutterwaveModeEnabled(process.env.JERRY_FLUTTERWAVE_CHECKOUT_ENABLED) ||
+          process.env.FLUTTERWAVE_MODE !== 'test') {
+        throw new Error('Customer checkout is not enabled in provider test mode.');
+      }
+      const secretKey = process.env.FLUTTERWAVE_SECRET_KEY?.trim();
+      const redirectUrl = process.env.FLUTTERWAVE_REDIRECT_URL?.trim();
+      const accountRef = process.env.FLUTTERWAVE_ACCOUNT_REF?.trim();
+      const emailHmacSecret = process.env.JERRY_GSC_CUSTOMER_EMAIL_HMAC_SECRET ?? '';
+      if (!secretKey || !redirectUrl || !accountRef || Buffer.byteLength(emailHmacSecret, 'utf8') < 32) {
+        throw new Error('Customer checkout provider configuration is incomplete.');
+      }
+      const normalizedEmail = customerEmail.trim().toLowerCase();
+      const customerEmailHmac = createHmac('sha256', emailHmacSecret).update(normalizedEmail, 'utf8').digest('hex');
+      const customerEmailSha256 = createHash('sha256').update(normalizedEmail, 'utf8').digest('hex');
+      const [owner, orderResult, countryResult] = await Promise.all([
+        pool.query<{ email: string }>('SELECT email FROM users WHERE uid=$1 LIMIT 1', [ownerUid]),
+        pool.query<{
+          status: string; paymentReference: string | null; offerId: string; amountMinorUnits: string; currency: 'USD' | 'NGN';
+          termsVersion: string; termsSha256: string | null; ownerApprovalRef: string | null;
+          customerEmailHmac: string; termsAccepted: boolean;
+        }>(
+          `SELECT o.status,o.payment_reference AS "paymentReference",
+                  o.offer_id AS "offerId",o.amount_minor_units::text AS "amountMinorUnits",
+                  o.currency,o.terms_version AS "termsVersion",o.terms_sha256 AS "termsSha256",
+                  o.owner_approval_ref AS "ownerApprovalRef",
+                  c.contact_email_hmac_sha256 AS "customerEmailHmac",
+                  EXISTS (
+                    SELECT 1 FROM jerry_gsc_commerce_terms_acceptances a
+                     WHERE a.owner_uid=o.owner_uid AND a.order_id=o.order_id
+                       AND a.customer_id=o.customer_id AND a.firebase_uid=$3
+                       AND a.offer_id=o.offer_id AND a.terms_version=o.terms_version
+                       AND a.terms_sha256=o.terms_sha256
+                  ) AS "termsAccepted"
+             FROM jerry_gsc_commerce_orders o
+             JOIN jerry_gsc_customers c
+               ON c.owner_uid=o.owner_uid AND c.customer_id=o.customer_id
+             JOIN jerry_gsc_customer_identity_bindings b
+               ON b.owner_uid=o.owner_uid AND b.customer_id=o.customer_id
+            WHERE o.owner_uid=$1 AND o.customer_id=$2 AND o.order_id=$4
+              AND b.firebase_uid=$3
+            LIMIT 2`,
+          [ownerUid, customerId, firebaseUid, orderId],
+        ),
+        pool.query<{ countryCode: string; source: 'verified_provider_profile' | 'verified_billing_profile'; verifiedAt: string }>(
+          `SELECT country_code AS "countryCode",source,verified_at AS "verifiedAt"
+             FROM jerry_gsc_customer_country_evidence
+            WHERE owner_uid=$1 AND customer_email_sha256=$2
+              AND verified_at <= now() AND verified_at >= now() - interval '30 days'
+            ORDER BY verified_at DESC`,
+          [ownerUid, customerEmailSha256],
+        ),
+      ]);
+      if (!owner.rows[0]?.email) throw new Error('Configured owner was not found.');
+      const row = orderResult.rows[0];
+      if (orderResult.rows.length !== 1 || !row ||
+          !['proposal_approved', 'awaiting_payment'].includes(row.status) ||
+          (row.status === 'awaiting_payment' && !row.paymentReference) || !row.ownerApprovalRef ||
+          row.customerEmailHmac !== customerEmailHmac || !row.termsSha256 || row.termsAccepted !== true) {
+        throw new Error('Customer order is not bound to this customer, owner-approved, or accepted against exact immutable terms.');
+      }
+      if (countryResult.rows.length < 1 || new Set(countryResult.rows.map(item => item.countryCode)).size !== 1) {
+        throw new Error('Current independently verified customer country evidence is missing, stale, or conflicting.');
+      }
+      const offerResult = await pool.query(
+        `SELECT offer_id AS id,brand,offer_type AS "offerType",sales_model AS "salesModel",
+                title,status,amount_minor_units::text AS "amountMinorUnits",currency,
+                eligible_countries AS "eligibleCountries",terms_version AS "termsVersion",
+                owner_approval_ref AS "ownerApprovalRef"
+           FROM jerry_gsc_commerce_offers
+          WHERE owner_uid=$1 AND offer_id=$2 LIMIT 2`,
+        [ownerUid, row.offerId],
+      );
+      const offer = resolveGscCheckoutOffer({
+        offers: offerResult.rows,
+        offerId: row.offerId,
+        verifiedCountry: {
+          countryCode: countryResult.rows[0].countryCode,
+          source: countryResult.rows[0].source,
+          verifiedAt: new Date(countryResult.rows[0].verifiedAt).toISOString(),
+        },
+      });
+      if (row.amountMinorUnits !== offer.amountMinorUnits || row.currency !== offer.currency ||
+          row.termsVersion !== offer.termsVersion) {
+        throw new Error('Customer order price, currency, or terms do not match the approved offer.');
+      }
+      const order = await createOrGetFlutterwavePaymentOrder({
+        ownerUid, ownerEmail: owner.rows[0].email,
+        idempotencyKey: `gsc-customer:${customerId}:${orderId}:${row.termsSha256}`,
+        offerId: offer.id, acceptedTermsVersion: offer.termsVersion,
+        amountMinorUnits: offer.amountMinorUnits, currency: offer.currency, customerEmail: normalizedEmail,
+      });
+      await new PostgresGscCommerceOrderRepository(pool, ownerUid, emailHmacSecret)
+        .linkPaymentOrder(orderId, order.id, ownerUid);
+      const claim = await claimFlutterwaveCheckoutInitialization({ ownerUid, orderId: order.id });
+      if (claim.kind === 'existing') {
+        return { orderId: order.id, checkoutUrl: claim.order.checkoutReference!, status: 'checkout_pending' as const, reused: true };
+      }
+      try {
+        const checkout = await createFlutterwaveHostedCheckout({
+          secretKey,
+          order: {
+            ownerId: order.userId, orderId: order.id, idempotencyKey: order.idempotencyKey,
+            amountMinorUnits: order.amountMinorUnits, currency: order.currency as 'USD' | 'NGN',
+            customerEmail: normalizedEmail, redirectUrl,
+          },
+        });
+        await attachFlutterwaveCheckout({
+          ownerUid, orderId: order.id, providerPaymentRef: checkout.providerReference,
+          checkoutReference: checkout.checkoutUrl,
+        });
+        return { orderId: order.id, checkoutUrl: checkout.checkoutUrl, status: 'checkout_pending' as const, reused: false };
+      } catch (providerError) {
+        await markFlutterwaveCheckoutNeedsReview({ ownerUid, orderId: order.id }).catch(error => {
+          console.error('Customer Flutterwave checkout recovery state could not be recorded:', error);
+        });
+        throw providerError;
+      }
+    }
+  });
+
+  app.get('/api/gsc/income-opportunities', requireAuth, async (req: AuthRequest, res) => {
+    if (!requireGscOwner(req, res)) return;
+    try {
+      const opportunities = await listIncomeOpportunities(req.user!.uid);
+      res.json({ opportunities });
+    } catch {
+      res.status(503).json({ error: 'Income opportunities are temporarily unavailable.' });
+    }
+  });
+
+  app.get('/api/gsc/income-opportunities/:opportunityId/qualification-candidates', requireAuth, async (req: AuthRequest, res) => {
+    if (!requireGscOwner(req, res)) return;
+    const opportunityId = typeof req.params.opportunityId === 'string' ? req.params.opportunityId.trim() : '';
+    if (!opportunityId) {
+      res.status(400).json({ error: 'An opportunity ID is required.' });
+      return;
+    }
+    try {
+      const result = await pool.query(
+        `SELECT q.candidate_index,q.candidate_json,q.source_sha256,
+                c.capture_id,c.content_sha256,c.captured_at,c.final_url
+           FROM jerry_income_opportunity_qualification_candidates q
+           JOIN jerry_income_opportunity_source_captures c
+             ON c.owner_uid=q.owner_uid AND c.capture_id=q.capture_id
+           JOIN jerry_income_opportunities o
+             ON o.owner_uid=q.owner_uid AND o.opportunity_id=q.opportunity_id
+          WHERE q.owner_uid=$1 AND q.opportunity_id=$2
+            AND c.capture_id=(
+              SELECT latest.capture_id FROM jerry_income_opportunity_source_captures latest
+               WHERE latest.owner_uid=q.owner_uid AND latest.opportunity_id=q.opportunity_id
+               ORDER BY latest.captured_at DESC,latest.created_at DESC LIMIT 1
+            )
+          ORDER BY q.candidate_index ASC LIMIT 500`,
+        [req.user!.uid, opportunityId],
+      );
+      const candidates = result.rows.map(row => {
+        const qualification = parsePersistedIncomeOpportunityQualificationCandidate(row.candidate_json);
+        if (qualification.applicantCountryEvidence.ownerUid !== req.user!.uid ||
+            qualification.sourceCapture.captureId !== String(row.capture_id) ||
+            qualification.sourceCapture.contentSha256 !== String(row.content_sha256).trim() ||
+            qualification.sourceCapture.contentSha256 !== String(row.source_sha256).trim() ||
+            new Date(qualification.sourceCapture.capturedAt).toISOString() !== new Date(row.captured_at).toISOString() ||
+            qualification.sourceCapture.finalUrl !== String(row.final_url)) {
+          throw new Error('Persisted qualification candidate failed canonical evidence verification.');
+        }
+        return {
+          candidateIndex: Number(row.candidate_index),
+          qualification,
+        };
+      });
+      res.json({ candidates });
+    } catch {
+      res.status(503).json({ error: 'Current qualification evidence could not be verified.' });
+    }
+  });
+
+  app.post('/api/gsc/income-opportunities/:opportunityId/commerce-offer-draft', requireAuth, requireExecutionEnabled, async (req: AuthRequest, res) => {
+    if (!requireGscOwner(req, res)) return;
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    if (
+      typeof req.params.opportunityId !== 'string' || !req.params.opportunityId.trim() ||
+      typeof body.captureId !== 'string' || typeof body.sourceSha256 !== 'string' ||
+      typeof body.candidateIndex !== 'number' || !Number.isInteger(body.candidateIndex) ||
+      body.action !== 'create_commerce_offer_draft' || body.confirmDraftCreation !== true ||
+      typeof body.offerTitle !== 'string' || typeof body.amountMinorUnits !== 'string' ||
+      (body.currency !== 'USD' && body.currency !== 'NGN') ||
+      !Array.isArray(body.eligibleCountries) ||
+      typeof body.termsVersion !== 'string' || typeof body.termsText !== 'string' ||
+      (body.brand !== 'personal' && body.brand !== 'company') ||
+      !['direct_digital','affiliate','reseller','dropshipping'].includes(String(body.salesModel))
+    ) {
+      res.status(400).json({ error: 'An explicit owner-approved draft action and complete offer details are required.' });
+      return;
+    }
+    try {
+      const result = await createIncomeOpportunityCommerceDraft({
+        pool,
+        authenticatedOwnerUid: req.user!.uid,
+        opportunityId: req.params.opportunityId,
+        captureId: body.captureId,
+        sourceSha256: body.sourceSha256,
+        candidateIndex: body.candidateIndex,
+        action: 'create_commerce_offer_draft',
+        confirmDraftCreation: true,
+        offerTitle: body.offerTitle,
+        amountMinorUnits: body.amountMinorUnits,
+        currency: body.currency,
+        eligibleCountries: body.eligibleCountries as string[],
+        termsVersion: body.termsVersion,
+        termsText: body.termsText,
+        brand: body.brand,
+        salesModel: body.salesModel as 'direct_digital' | 'affiliate' | 'reseller' | 'dropshipping',
+      });
+      res.status(result.created ? 201 : 200).json({
+        offer: result.offer,
+        created: result.created,
+        sourceTrust: result.sourceTrust,
+        sourceClaimsVerified: result.sourceClaimsVerified,
+        offerApproved: false,
+        buyerContacted: false,
+        orderCreated: false,
+        checkoutStarted: false,
+        paymentRequested: false,
+        revenueRecognized: false,
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      const conflict = /ALREADY_HAS_DIFFERENT|OWNER_SOURCE_REVIEW_REQUIRED|CURRENT_OWNER_SOURCE_CANDIDATE_NOT_FOUND/.test(message);
+      const invalid = /_INVALID|REQUIRED|NOT_SUPPORTED|MISMATCH|NOT_FOUND/.test(message);
+      res.status(conflict ? 409 : invalid ? 400 : 503).json({
+        error: message.slice(0, 240) || 'Income opportunity could not be converted into a commerce draft.',
+      });
+    }
+  });
+
   app.get('/api/gsc/commerce/offers', requireAuth, async (req: AuthRequest, res) => {
     if (!requireGscOwner(req, res)) return;
     try {
@@ -452,6 +838,11 @@ async function startServer() {
                 sales_model AS "salesModel", title, status,
                 amount_minor_units::text AS "amountMinorUnits", currency,
                 eligible_countries AS "eligibleCountries", terms_version AS "termsVersion",
+                terms_text AS "termsText",
+                source_opportunity_id AS "sourceOpportunityId",
+                source_capture_id AS "sourceCaptureId",
+                source_sha256 AS "sourceSha256",
+                source_candidate_index AS "sourceCandidateIndex",
                 owner_approval_ref AS "ownerApprovalRef", approved_at AS "approvedAt",
                 created_at AS "createdAt", updated_at AS "updatedAt"
            FROM jerry_gsc_commerce_offers
@@ -470,7 +861,7 @@ async function startServer() {
     const countries = body.eligibleCountries;
     if (
       typeof body.brand !== 'string' || !['personal', 'company'].includes(body.brand) ||
-      typeof body.offerType !== 'string' || !['digital_product', 'software'].includes(body.offerType) ||
+      typeof body.offerType !== 'string' || !['digital_product', 'software', 'productized_service'].includes(body.offerType) ||
       typeof body.salesModel !== 'string' || !['direct_digital', 'affiliate', 'reseller', 'dropshipping'].includes(body.salesModel) ||
       typeof body.title !== 'string' || !body.title.trim() || body.title.trim().length > 200 ||
       typeof body.amountMinorUnits !== 'string' || !/^[1-9][0-9]*$/.test(body.amountMinorUnits) ||
@@ -479,7 +870,8 @@ async function startServer() {
       !Array.isArray(countries) || countries.length < 1 || countries.length > 100 ||
       countries.some((country) => typeof country !== 'string' || !/^[A-Z]{2}$/.test(country)) ||
       new Set(countries).size !== countries.length ||
-      typeof body.termsVersion !== 'string' || !body.termsVersion.trim() || body.termsVersion.trim().length > 80
+      typeof body.termsVersion !== 'string' || !body.termsVersion.trim() || body.termsVersion.trim().length > 80 ||
+      typeof body.termsText !== 'string' || body.termsText.trim().length < 20 || body.termsText.trim().length > 20000
     ) {
       res.status(400).json({ error: 'A valid draft offer with explicit price, currency, country allowlist and terms version is required.' });
       return;
@@ -491,11 +883,11 @@ async function startServer() {
       const inserted = await client.query(
         `INSERT INTO jerry_gsc_commerce_offers
           (owner_uid, offer_id, brand, offer_type, sales_model, title, status,
-           amount_minor_units, currency, eligible_countries, terms_version)
-         VALUES ($1,$2,$3,$4,$5,$6,'draft',$7::bigint,$8,$9::text[],$10)
+           amount_minor_units, currency, eligible_countries, terms_version, terms_text)
+         VALUES ($1,$2,$3,$4,$5,$6,'draft',$7::bigint,$8,$9::text[],$10,$11)
          RETURNING offer_id AS id, status, title, amount_minor_units::text AS "amountMinorUnits", currency`,
         [req.user!.uid, offerId, body.brand, body.offerType, body.salesModel,
-         body.title.trim(), body.amountMinorUnits, body.currency, countries, body.termsVersion.trim()],
+         body.title.trim(), body.amountMinorUnits, body.currency, countries, body.termsVersion.trim(), body.termsText.trim()],
       );
       await client.query(
         `INSERT INTO jerry_gsc_commerce_offer_events
@@ -525,8 +917,8 @@ async function startServer() {
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
-      const current = await client.query<{ status: string }>(
-        'SELECT status FROM jerry_gsc_commerce_offers WHERE owner_uid=$1 AND offer_id=$2 FOR UPDATE',
+      const current = await client.query<{ status: string; termsText: string | null }>(
+        'SELECT status,terms_text AS "termsText" FROM jerry_gsc_commerce_offers WHERE owner_uid=$1 AND offer_id=$2 FOR UPDATE',
         [req.user!.uid, offerId],
       );
       if (!current.rows[0]) {
@@ -535,6 +927,11 @@ async function startServer() {
         return;
       }
       const prior = current.rows[0].status;
+      if (action === 'approve' && (typeof current.rows[0].termsText !== 'string' || current.rows[0].termsText.trim().length < 20)) {
+        await client.query('ROLLBACK');
+        res.status(409).json({ error: 'Complete buyer-facing terms are required before an offer can be approved.' });
+        return;
+      }
       let next: string;
       let event: string;
       let approvalRef: string | null = null;
@@ -841,11 +1238,19 @@ async function startServer() {
       const customerEmailHmac = createHmac('sha256', customerEmailHmacSecret).update(customerEmail, 'utf8').digest('hex');
       const commerceOrder = await pool.query<{
         status: string; offerId: string; amountMinorUnits: string; currency: 'USD' | 'NGN';
-        termsVersion: string; ownerApprovalRef: string | null; customerEmailHmac: string;
+        termsVersion: string; termsSha256: string | null; ownerApprovalRef: string | null;
+        customerEmailHmac: string; termsAccepted: boolean;
       }>(
         `SELECT o.status,o.offer_id AS "offerId",o.amount_minor_units::text AS "amountMinorUnits",
-                o.currency,o.terms_version AS "termsVersion",o.owner_approval_ref AS "ownerApprovalRef",
-                c.contact_email_hmac_sha256 AS "customerEmailHmac"
+                o.currency,o.terms_version AS "termsVersion",o.terms_sha256 AS "termsSha256",
+                o.owner_approval_ref AS "ownerApprovalRef",
+                c.contact_email_hmac_sha256 AS "customerEmailHmac",
+                EXISTS (
+                  SELECT 1 FROM jerry_gsc_commerce_terms_acceptances a
+                   WHERE a.owner_uid=o.owner_uid AND a.order_id=o.order_id
+                     AND a.customer_id=o.customer_id AND a.offer_id=o.offer_id
+                     AND a.terms_version=o.terms_version AND a.terms_sha256=o.terms_sha256
+                ) AS "termsAccepted"
            FROM jerry_gsc_commerce_orders o
            JOIN jerry_gsc_customers c
              ON c.owner_uid=o.owner_uid AND c.customer_id=o.customer_id
@@ -861,8 +1266,9 @@ async function startServer() {
           approvedCommerceOrder.offerId !== offer.id ||
           approvedCommerceOrder.amountMinorUnits !== offer.amountMinorUnits ||
           approvedCommerceOrder.currency !== offer.currency ||
-          approvedCommerceOrder.termsVersion !== offer.termsVersion) {
-        res.status(409).json({ error: 'Checkout is blocked: the approved GSC order, customer identity, offer price, currency and terms must match exactly.' });
+          approvedCommerceOrder.termsVersion !== offer.termsVersion ||
+          !approvedCommerceOrder.termsSha256 || approvedCommerceOrder.termsAccepted !== true) {
+        res.status(409).json({ error: 'Checkout is blocked: the approved GSC order, customer identity, offer price, currency and exact customer terms acceptance must match.' });
         return;
       }
       const order = await createOrGetFlutterwavePaymentOrder({
@@ -4321,8 +4727,7 @@ const deviceApprovalRateLimit = createSharedOwnerRateLimiter('device-approval', 
     }
   });
 
-  // Only the built-in read-only workspace audit executor is currently supported.
-  // Other task kinds remain blocked until their typed adapter and independent verifier exist.
+  // Only explicitly typed, zero-spend task kinds admitted by the durable worker registry can execute.
   app.post('/api/jerry/execute-task', requireAuth, requireExecutionEnabled, async (req: AuthRequest, res) => {
     const body = req.body as { taskId?: unknown; idempotencyKey?: unknown; approvalId?: unknown };
     if (typeof body.taskId !== 'string' || typeof body.idempotencyKey !== 'string' ||
@@ -4341,7 +4746,7 @@ const deviceApprovalRateLimit = createSharedOwnerRateLimiter('device-approval', 
         executionId: result.executionId,
         taskId: body.taskId,
         replayed: result.replayed,
-        worker: 'durable_read_only_workspace_audit',
+        worker: 'durable_task_worker',
         note: 'Queue admission is durable; completion is reported only after independent verification by the worker.',
       });
     } catch (error) {

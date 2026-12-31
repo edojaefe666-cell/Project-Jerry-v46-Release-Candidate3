@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { createPool } from './index.ts';
 import { recoverStaleTaskExecutions, startTaskExecution } from './users.ts';
+import { upsertIncomeOpportunity } from './incomeOpportunityStore.ts';
+import { appendIncomeOpportunityQualificationCandidate } from './incomeOpportunityQualificationStore.ts';
+import type { PersistedIncomeOpportunityQualificationCandidate } from '../lib/incomeOpportunityQualificationCandidate.ts';
 import {
   claimNextWorkspaceAuditTask,
   completeClaimedWorkspaceAuditTask,
@@ -11,6 +14,8 @@ import {
   getOwnerTaskExecutionStatus,
   readWorkspaceForClaimedTask,
   runNextWorkspaceAuditTask,
+  runNextIncomeOpportunityReviewTask,
+  runNextSalesFollowUpDraftTask,
   readOwnerGscCommercialPipelineSnapshot,
   verifyWorkspaceAudit,
 } from './autonomousTaskWorkerStore.ts';
@@ -252,6 +257,230 @@ test('durable task queue claims atomically, retries safely, verifies independent
     assert.deepEqual(staleEvents.rows.map(x=>x.event_type),['enqueued','blocked']);
   } finally {
     // Queue and audit events are append-only. The uniquely scoped fixture is retained only in disposable CI.
+    // Shared test pool remains open for the following income-review integration test.
+
+  }
+});
+
+
+
+test('sales follow-up worker persists and verifies an owner-review draft without contacting the prospect', {
+  skip: !enabled ? 'Set JERRY_TASK_EXECUTION_TEST_DATABASE=1 for disposable PostgreSQL only.' : false,
+}, async () => {
+  assert.notEqual(process.env.NODE_ENV, 'production');
+  assert.ok(process.env.SQL_HOST && process.env.SQL_USER && /test|tenant/i.test(databaseName),
+    'A disposable PostgreSQL database is required.');
+  const pool = createPool();
+  const suffix = randomUUID();
+  const ownerUid = `sales-draft-owner-${suffix}`;
+  const email = `${suffix}@sales-draft.invalid`;
+  const taskId = `sales-draft-task-${suffix}`;
+  const prospectId = `sales-draft-prospect-${suffix}`;
+  try {
+    await pool.query('INSERT INTO users(uid,email) VALUES($1,$2)', [ownerUid, email]);
+    await pool.query(
+      `INSERT INTO jerry_gsc_prospects
+        (owner_uid,prospect_id,source_type,source_reference,source_observed_at,evidence_summary,
+         confidence_score,country_code,customer_segment,buyer_problem,stage,
+         contact_permission_status,suppressed)
+       VALUES($1,$2,'public_web',$3,now(),
+         'The public source describes a manual enquiry and booking process.',
+         80,'US','Small agencies','Manual client intake delays customer onboarding.',
+         'researched','unknown',false)`,
+      [ownerUid, prospectId, `https://example.invalid/sales-draft/${suffix}`],
+    );
+    await pool.query(
+      'INSERT INTO workspaces(user_id,state_json) SELECT id,$2::jsonb FROM users WHERE uid=$1',
+      [ownerUid, JSON.stringify({
+        goals: [],
+        approvals: [],
+        tasks: [{
+          id: taskId,
+          goalId: 'sales-draft-goal',
+          title: 'Prepare an owner-reviewed sales follow-up draft',
+          description: 'Prepare a factual draft from retained prospect evidence; do not contact anyone.',
+          category: 'operations',
+          executionKind: 'sales_follow_up_draft',
+          salesFollowUpProspectId: prospectId,
+          salesFollowUpBusinessName: 'Northstar Bookkeeping',
+          status: 'queued',
+          idempotencyKey: `sales-draft-${suffix}`,
+          attempts: 0,
+          lastCheckpoint: 'created',
+          requiresApproval: false,
+          financialImpactUsd: 0,
+          expectedRevenueUsd: 0,
+          backgroundEligible: true,
+          updatedAt: new Date().toISOString(),
+        }],
+      })],
+    );
+    const started = await startTaskExecution(ownerUid, email, taskId, `sales-draft-key-${suffix}`);
+    assert.equal(started.status, 'running');
+    assert.equal(await runNextSalesFollowUpDraftTask(`sales-draft-worker-${suffix}`), true);
+    const completed = await pool.query(
+      `SELECT q.status AS queue_status,q.execution_kind,
+              q.result_json->>'draftId' AS result_draft_id,
+              q.verification_json->>'status' AS verification_status,
+              e.status AS execution_status,e.result_json AS execution_result
+         FROM jerry_task_execution_queue q
+         JOIN task_executions e ON e.user_id=q.owner_id AND e.execution_id=q.execution_id
+        WHERE q.owner_id=(SELECT id FROM users WHERE uid=$1) AND q.execution_id=$2`,
+      [ownerUid, started.executionId],
+    );
+    assert.deepEqual([
+      completed.rows[0]?.queue_status,
+      completed.rows[0]?.execution_kind,
+      completed.rows[0]?.verification_status,
+      completed.rows[0]?.execution_status,
+    ], ['completed', 'sales_follow_up_draft', 'passed', 'completed']);
+    assert.ok(completed.rows[0]?.result_draft_id);
+    const executionResult = completed.rows[0]?.execution_result as {
+      salesFollowUpDraft?: { sendAllowed?: boolean; contactAttempted?: boolean };
+      projectedRevenueUsd?: number;
+    };
+    assert.equal(executionResult.salesFollowUpDraft?.sendAllowed, false);
+    assert.equal(executionResult.salesFollowUpDraft?.contactAttempted, false);
+    assert.equal(executionResult.projectedRevenueUsd, 0);
+    const drafts = await pool.query(
+      `SELECT review_status,permission_status FROM jerry_gsc_sales_follow_up_drafts
+        WHERE owner_uid=$1 AND prospect_id=$2`,
+      [ownerUid, prospectId],
+    );
+    assert.deepEqual([drafts.rows[0]?.review_status, drafts.rows[0]?.permission_status], ['pending', 'unknown']);
+    const events = await pool.query(
+      `SELECT event_type FROM jerry_gsc_sales_follow_up_draft_events
+        WHERE owner_uid=$1 ORDER BY created_at,event_id`,
+      [ownerUid],
+    );
+    assert.deepEqual(events.rows.map(row => row.event_type), ['created']);
+    const workspace = await pool.query(
+      'SELECT state_json FROM workspaces WHERE user_id=(SELECT id FROM users WHERE uid=$1)',
+      [ownerUid],
+    );
+    const task = (workspace.rows[0]?.state_json as { tasks: Array<Record<string, unknown>> }).tasks
+      .find(candidate => candidate.id === taskId);
+    assert.equal(task?.status, 'completed');
+    assert.equal(task?.projectedRevenueUsd, 0);
+    assert.equal(JSON.parse(String(task?.deliverableOutput)).status, 'pending_owner_review');
+  } finally {
+    // createPool() returns the shared integration-test pool; keep it open for the following test.
+  }
+});
+
+test('income opportunity review worker claims only zero-spend tasks and completes as pending owner review', {
+  skip: !enabled ? 'Set JERRY_TASK_EXECUTION_TEST_DATABASE=1 for disposable PostgreSQL only.' : false,
+}, async () => {
+  assert.notEqual(process.env.NODE_ENV, 'production');
+  assert.ok(process.env.SQL_HOST && process.env.SQL_USER && /test|tenant/i.test(databaseName),
+    'A disposable PostgreSQL database is required.');
+  const pool = createPool();
+  const suffix = randomUUID();
+  const ownerUid = `income-review-owner-${suffix}`;
+  const email = `${suffix}@income-review.invalid`;
+  const taskId = `income-review-task-${suffix}`;
+  const sourceUrl = `https://example.org/income-review/${suffix}`;
+  const capturedAt = new Date().toISOString();
+  const digest = 'c'.repeat(64);
+  try {
+    await pool.query('INSERT INTO users(uid,email) VALUES($1,$2)', [ownerUid, email]);
+    const opportunity = await upsertIncomeOpportunity({
+      uid: ownerUid,
+      channel: 'paid_research_and_evaluation',
+      sourceUrl,
+      operatorName: 'Example research provider',
+      listingTitle: 'Remote evaluation opportunity',
+    });
+    const captureId = randomUUID();
+    await pool.query(
+      `INSERT INTO jerry_income_opportunity_source_captures
+        (capture_id,owner_uid,opportunity_id,requested_url,final_url,content_sha256,captured_at,capture_json)
+       VALUES($1,$2,$3,$4,$4,$5,$6,$7::jsonb)`,
+      [captureId, ownerUid, opportunity.opportunityId, sourceUrl, digest, capturedAt,
+       JSON.stringify({ sourceTrust: 'unknown', claimVerification: 'not_performed' })],
+    );
+    const qualification = {
+      schemaVersion: 1,
+      candidate: {
+        title: 'Remote evaluation project',
+        channel: 'paid_research_and_evaluation',
+        sourceUrl,
+        sourceTitle: 'Official opportunity listing',
+        sourceTrust: 'unknown',
+        discoveredAt: capturedAt,
+        eligibleCountries: ['Worldwide'],
+        evidence: ['The retained official listing describes a remote evaluation opportunity.'],
+        payoutTermsKnown: false,
+        applicationOrContactRequired: true,
+      },
+      sourceCapture: { captureId, contentSha256: digest, capturedAt, finalUrl: sourceUrl },
+      applicantCountryEvidence: {
+        countryCode: 'NG', source: 'owner_declared', ownerUid, declaredAt: capturedAt,
+      },
+      verification: { sourceTrust: 'unknown', claims: 'not_verified', status: 'pending_owner_review' },
+    } satisfies PersistedIncomeOpportunityQualificationCandidate;
+    await appendIncomeOpportunityQualificationCandidate({
+      uid: ownerUid,
+      opportunityId: opportunity.opportunityId,
+      candidateIndex: 0,
+      qualification,
+    });
+    await pool.query(
+      'INSERT INTO workspaces(user_id,state_json) SELECT id,$2::jsonb FROM users WHERE uid=$1',
+      [ownerUid, JSON.stringify({
+        goals: [],
+        approvals: [],
+        tasks: [{
+          id: taskId,
+          goalId: 'income-review-goal',
+          title: 'Review retained income opportunity evidence',
+          description: 'Assess persisted evidence and prepare an owner-review summary only.',
+          category: 'operations',
+          executionKind: 'income_opportunity_review',
+          incomeOpportunityId: opportunity.opportunityId,
+          status: 'queued',
+          idempotencyKey: `income-review-${suffix}`,
+          attempts: 0,
+          lastCheckpoint: 'created',
+          requiresApproval: false,
+          financialImpactUsd: 0,
+          expectedRevenueUsd: 0,
+          backgroundEligible: true,
+          updatedAt: capturedAt,
+        }],
+      })],
+    );
+    const started = await startTaskExecution(ownerUid, email, taskId, `income-review-key-${suffix}`);
+    assert.equal(started.status, 'running');
+    assert.equal(await runNextIncomeOpportunityReviewTask(`income-review-worker-${suffix}`), true);
+    const completed = await pool.query(
+      `SELECT q.status AS queue_status,q.execution_kind,
+              q.result_json->>'opportunityId' AS result_opportunity_id,
+              q.verification_json->>'status' AS verification_status,
+              e.status AS execution_status,e.result_json AS execution_result
+         FROM jerry_task_execution_queue q
+         JOIN task_executions e ON e.user_id=q.owner_id AND e.execution_id=q.execution_id
+        WHERE q.owner_id=(SELECT id FROM users WHERE uid=$1) AND q.execution_id=$2`,
+      [ownerUid, started.executionId],
+    );
+    assert.deepEqual([
+      completed.rows[0]?.queue_status,
+      completed.rows[0]?.execution_kind,
+      completed.rows[0]?.result_opportunity_id,
+      completed.rows[0]?.verification_status,
+      completed.rows[0]?.execution_status,
+    ], ['completed', 'income_opportunity_review', opportunity.opportunityId, 'passed', 'completed']);
+    const workspace = await pool.query(
+      'SELECT state_json FROM workspaces WHERE user_id=(SELECT id FROM users WHERE uid=$1)',
+      [ownerUid],
+    );
+    const task = (workspace.rows[0]?.state_json as { tasks: Array<Record<string, unknown>> }).tasks
+      .find(candidate => candidate.id === taskId);
+    assert.equal(task?.status, 'completed');
+    assert.equal(task?.projectedRevenueUsd, 0);
+    assert.equal(JSON.parse(String(task?.deliverableOutput)).status, 'pending_owner_review');
+    assert.equal(JSON.parse(String(task?.deliverableOutput)).opportunityId, opportunity.opportunityId);
+  } finally {
     await pool.end();
   }
 });

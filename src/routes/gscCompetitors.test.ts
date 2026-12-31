@@ -13,19 +13,27 @@ class FakePool {
   readonly transactionQueries: QueryRecord[] = [];
   nextRows: Record<string, unknown>[] = [];
   approvalRows: Record<string, unknown>[] = [];
+  termsRows: Record<string, unknown>[] = [{ termsSha256: 'b'.repeat(64) }];
+  prospectRows: Record<string, unknown>[] = [];
+  draftRows: Record<string, unknown>[] = [];
 
   async query<Row = Record<string, unknown>>(sql: string, values: unknown[] = []): Promise<{ rows: Row[] }> {
     this.queries.push({ sql, values });
     if (sql.includes('FROM jerry_gsc_seo_crawl_approvals')) return { rows: this.approvalRows as Row[] };
+    if (sql.includes('FROM jerry_gsc_sales_follow_up_drafts')) return { rows: this.draftRows as Row[] };
     return { rows: this.nextRows as Row[] };
   }
 
   async connect() {
+    const pool = this;
     return {
       query: async <Row = Record<string, unknown>>(sql: string, values: unknown[] = []): Promise<{ rows: Row[] }> => {
         this.transactionQueries.push({ sql, values });
         if (sql.includes('INSERT INTO jerry_gsc_seo_prospect_refresh_jobs')) return { rows: [{ job_id: values[0], status: 'queued' }] as Row[] };
-        if (sql.startsWith('SELECT status FROM jerry_gsc_commerce_offers')) return { rows: this.nextRows as Row[] };
+        if (sql.includes('FROM jerry_gsc_prospects')) return { rows: pool.prospectRows as Row[] };
+        if (sql.startsWith('INSERT INTO jerry_gsc_sales_follow_up_drafts')) return { rows: [{ id: 'draft-1', prospectId: 'prospect-1', subject: 'A thought about Northstar', body: 'Evidence-based follow-up', permissionStatus: 'unknown', reviewStatus: 'pending', evidenceFingerprint: 'a'.repeat(64), createdAt: '2026-12-29T00:00:00.000Z', reviewedAt: null, reviewNote: null }] as Row[] };
+        if (sql.startsWith('SELECT status, terms_version')) return { rows: this.nextRows as Row[] };
+        if (sql.includes('FROM jerry_gsc_commerce_offer_terms')) return { rows: pool.termsRows as Row[] };
         if (sql.startsWith('UPDATE jerry_gsc_commerce_offers')) {
           return { rows: [{ offerId: values[1], status: 'approved', ownerApprovalRef: values[2], approvedAt: '2026-12-01T12:00:00.000Z' }] as Row[] };
         }
@@ -512,7 +520,7 @@ test('Global Sales offer catalog returns the client contract shape and remains o
     id: '00000000-0000-4000-8000-000000000001',
     brand: 'personal', offerType: 'digital_product', salesModel: 'direct_digital',
     title: 'Jerry guide', status: 'draft', amountMinorUnits: '1250', currency: 'USD',
-    eligibleCountries: ['US'], termsVersion: 'v1',
+    eligibleCountries: ['US'], termsVersion: 'v1', termsContent: 'These are the canonical offer terms for this test.',
     createdAt: '2026-12-01T12:00:00.000Z', updatedAt: '2026-12-01T12:00:00.000Z'
   }];
   await withApi(pool, verifiedOwnerAuth, async baseUrl => {
@@ -550,7 +558,7 @@ test('Global Sales offer creation persists a draft using authenticated owner sco
         amountMinorUnits: '125000',
         currency: 'NGN',
         eligibleCountries: ['NG'],
-        termsVersion: '2026-12-v1'
+        termsVersion: '2026-12-v1', termsContent: 'These are the canonical offer terms for this test.'
       })
     });
     assert.equal(response.status, 201);
@@ -590,9 +598,21 @@ test('Global Sales offer creation rejects client-controlled prices with decimals
   }
 });
 
+test('Global Sales offer approval fails closed when immutable terms are missing', async () => {
+  const pool = new FakePool();
+  pool.nextRows = [{ status: 'draft', termsVersion: 'v1' }];
+  pool.termsRows = [];
+  await withApi(pool, verifiedOwnerAuth, async baseUrl => {
+    const response = await fetch(`${baseUrl}/api/gsc/commerce/offers/00000000-0000-4000-8000-000000000001/approve`, { method: 'POST' });
+    assert.equal(response.status, 409);
+  });
+  assert.ok(pool.transactionQueries.some(query => query.sql === 'ROLLBACK'));
+  assert.ok(!pool.transactionQueries.some(query => query.sql.includes('UPDATE jerry_gsc_commerce_offers')));
+});
+
 test('Global Sales offer approval records a separate explicit owner action', async () => {
   const pool = new FakePool();
-  pool.nextRows = [{ status: 'draft' }];
+  pool.nextRows = [{ status: 'draft', termsVersion: 'v1', termsContent: 'These are the canonical offer terms for this test.' }];
   await withApi(pool, verifiedOwnerAuth, async baseUrl => {
     const response = await fetch(`${baseUrl}/api/gsc/commerce/offers/00000000-0000-4000-8000-000000000001/approve`, { method: 'POST' });
     assert.equal(response.status, 200);
@@ -620,7 +640,7 @@ test('Global Sales offer catalog denies a different authenticated Firebase UID',
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ brand: 'personal', offerType: 'digital_product', salesModel: 'direct_digital',
-        title: 'Guide', amountMinorUnits: '100', currency: 'NGN', eligibleCountries: ['NG'], termsVersion: 'v1' })
+        title: 'Guide', amountMinorUnits: '100', currency: 'NGN', eligibleCountries: ['NG'], termsVersion: 'v1', termsContent: 'These are the canonical offer terms for this test.' })
     });
     assert.equal(response.status, 403);
   });
@@ -643,7 +663,7 @@ test('Global Sales offer creation stores a draft under the authenticated owner a
         amountMinorUnits: '1250',
         currency: 'USD',
         eligibleCountries: ['US'],
-        termsVersion: 'v1'
+        termsVersion: 'v1', termsContent: 'These are the canonical offer terms for this test.'
       })
     });
     assert.equal(response.status, 201);
@@ -664,9 +684,9 @@ test('Global Sales offer creation stores a draft under the authenticated owner a
 
 test('Global Sales offer creation rejects invalid price, currency and non-explicit country eligibility', async () => {
   const invalidOffers = [
-    { brand: 'personal', offerType: 'digital_product', salesModel: 'direct_digital', title: 'Guide', amountMinorUnits: '1.25', currency: 'USD', eligibleCountries: ['US'], termsVersion: 'v1' },
-    { brand: 'personal', offerType: 'digital_product', salesModel: 'direct_digital', title: 'Guide', amountMinorUnits: '125', currency: 'BTC', eligibleCountries: ['US'], termsVersion: 'v1' },
-    { brand: 'personal', offerType: 'digital_product', salesModel: 'direct_digital', title: 'Guide', amountMinorUnits: '125', currency: 'USD', eligibleCountries: ['Worldwide'], termsVersion: 'v1' }
+    { brand: 'personal', offerType: 'digital_product', salesModel: 'direct_digital', title: 'Guide', amountMinorUnits: '1.25', currency: 'USD', eligibleCountries: ['US'], termsVersion: 'v1', termsContent: 'These are the canonical offer terms for this test.' },
+    { brand: 'personal', offerType: 'digital_product', salesModel: 'direct_digital', title: 'Guide', amountMinorUnits: '125', currency: 'BTC', eligibleCountries: ['US'], termsVersion: 'v1', termsContent: 'These are the canonical offer terms for this test.' },
+    { brand: 'personal', offerType: 'digital_product', salesModel: 'direct_digital', title: 'Guide', amountMinorUnits: '125', currency: 'USD', eligibleCountries: ['Worldwide'], termsVersion: 'v1', termsContent: 'These are the canonical offer terms for this test.' }
   ];
   for (const offer of invalidOffers) {
     const pool = new FakePool();
@@ -684,7 +704,7 @@ test('Global Sales offer creation rejects invalid price, currency and non-explic
 
 test('Global Sales offer approval requires the configured owner and records an explicit approval', async () => {
   const pool = new FakePool();
-  pool.nextRows = [{ status: 'draft' }];
+  pool.nextRows = [{ status: 'draft', termsVersion: 'v1' }];
   await withApi(pool, verifiedOwnerAuth, async baseUrl => {
     const response = await fetch(`${baseUrl}/api/gsc/commerce/offers/00000000-0000-4000-8000-000000000001/approve`, { method: 'POST' });
     assert.equal(response.status, 200);
@@ -724,4 +744,48 @@ test('GSC prospect acquisition routes deny non-owner access before persistence',
   });
   assert.equal(pool.queries.length, 0);
   assert.equal(pool.transactionQueries.length, 0);
+});
+
+test('sales follow-up draft creation is owner-only, persisted for review and never sends', async () => {
+  const pool = new FakePool();
+  pool.prospectRows = [{
+    prospectId: 'prospect-1',
+    buyerProblem: 'Manual client intake delays customer onboarding.',
+    evidenceSummary: 'The company website describes a manual enquiry and booking process.',
+    contactPermissionStatus: 'unknown',
+    suppressed: false
+  }];
+  await withApi(pool, verifiedOwnerAuth, async baseUrl => {
+    const response = await fetch(`${baseUrl}/api/gsc/commerce/prospects/prospect-1/follow-up-drafts`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'Idempotency-Key': 'sales-draft-0001' },
+      body: JSON.stringify({ businessName: 'Northstar Bookkeeping', recipientName: 'Alex' })
+    });
+    assert.equal(response.status, 201);
+    const payload = await response.json() as { draft: { reviewStatus: string }; sendAllowed: boolean; contactAttempted: boolean };
+    assert.equal(payload.draft.reviewStatus, 'pending');
+    assert.equal(payload.sendAllowed, false);
+    assert.equal(payload.contactAttempted, false);
+  });
+  assert.ok(pool.transactionQueries.some(query => query.sql.includes('INSERT INTO jerry_gsc_sales_follow_up_drafts')));
+  assert.ok(pool.transactionQueries.some(query => query.sql.includes('INSERT INTO jerry_gsc_sales_follow_up_draft_events')));
+  assert.ok(!pool.transactionQueries.some(query => /UPDATE jerry_gsc_prospects|sendMail|sendMessage/i.test(query.sql)));
+});
+
+test('sales follow-up draft API rejects a non-owner before touching the database', async () => {
+  const pool = new FakePool();
+  const otherOwner: RequestHandler = (request, _response, next) => {
+    (request as AuthRequest).user = { uid: 'firebase-other-user' } as NonNullable<AuthRequest['user']>;
+    next();
+  };
+  await withApi(pool, otherOwner, async baseUrl => {
+    const response = await fetch(`${baseUrl}/api/gsc/commerce/prospects/prospect-1/follow-up-drafts`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'Idempotency-Key': 'sales-draft-0002' },
+      body: JSON.stringify({ businessName: 'Northstar Bookkeeping' })
+    });
+    assert.equal(response.status, 403);
+  });
+  assert.equal(pool.transactionQueries.length, 0);
+  assert.equal(pool.queries.length, 0);
 });

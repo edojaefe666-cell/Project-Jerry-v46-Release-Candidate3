@@ -102,7 +102,15 @@ export type TaskExecutionStatus =
 
 export interface AutonomousTask {
   /** Explicit built-in executor; unknown or absent kinds are never auto-dispatched. */
-  executionKind?: 'workspace_audit';
+  executionKind?: 'workspace_audit' | 'income_opportunity_review' | 'sales_follow_up_draft';
+  /** Required only for an owner-review-only income opportunity assessment task. */
+  incomeOpportunityId?: string;
+  /** Exact owner-scoped prospect to prepare a draft for; never authorizes contact. */
+  salesFollowUpProspectId?: string;
+  /** Explicit business label used in the owner-review draft. */
+  salesFollowUpBusinessName?: string;
+  /** Optional recipient name; no address or contact channel is stored here. */
+  salesFollowUpRecipientName?: string;
   id: string;
   goalId: string;
   title: string;
