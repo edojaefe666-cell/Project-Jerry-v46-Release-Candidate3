@@ -15,11 +15,15 @@ test('Flutterwave payment order creation is owner-scoped and idempotent', {
   const { getOrCreateUser } = await import('./users.ts');
   const { createOrGetFlutterwavePaymentOrder, claimFlutterwaveCheckoutInitialization, attachFlutterwaveCheckout, markFlutterwaveCheckoutNeedsReview } = await import('./flutterwavePaymentOrderStore.ts');
   const previousAccountRef = process.env.FLUTTERWAVE_ACCOUNT_REF;
+  const previousMode = process.env.FLUTTERWAVE_MODE;
+  process.env.FLUTTERWAVE_MODE = 'test';
   const suffix = randomUUID();
   process.env.FLUTTERWAVE_ACCOUNT_REF = `test-account-${suffix}`;
   t.after(() => {
     if (previousAccountRef === undefined) delete process.env.FLUTTERWAVE_ACCOUNT_REF;
     else process.env.FLUTTERWAVE_ACCOUNT_REF = previousAccountRef;
+    if (previousMode === undefined) delete process.env.FLUTTERWAVE_MODE;
+    else process.env.FLUTTERWAVE_MODE = previousMode;
   });
   const uid = `flutterwave-order-${suffix}`;
   const otherUid = `flutterwave-order-other-${suffix}`;
@@ -39,6 +43,11 @@ test('Flutterwave payment order creation is owner-scoped and idempotent', {
   const replay = await createOrGetFlutterwavePaymentOrder(input);
   assert.equal(first.id, replay.id);
   assert.equal(replay.status, 'created');
+  const persistedEnvironment = await pool.query('SELECT environment FROM payment_orders WHERE user_id=$1 AND id=$2', [owner.id, first.id]);
+  assert.equal(persistedEnvironment.rows[0].environment, 'test');
+  process.env.FLUTTERWAVE_MODE = 'live';
+  await assert.rejects(createOrGetFlutterwavePaymentOrder(input), /different payment provider or provider account/);
+  process.env.FLUTTERWAVE_MODE = 'test';
   process.env.FLUTTERWAVE_ACCOUNT_REF = `different-account-${suffix}`;
   await assert.rejects(
     createOrGetFlutterwavePaymentOrder(input),

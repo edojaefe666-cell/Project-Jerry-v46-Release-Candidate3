@@ -5,7 +5,9 @@ import { resolveBrainWorkforcePlan, buildBrainWorkforceInstruction } from './src
 import { parseCreateTaskInput, buildQueuedTask } from './src/lib/taskCommandPolicy.ts';
 import { gscCompetitorRouter } from './src/routes/gscCompetitorsRuntime.ts';
 import { createFlutterwaveHostedCheckout } from './src/lib/flutterwaveHostedCheckout.ts';
+import { isFlutterwaveModeEnabled, flutterwaveModeLabel } from './src/lib/flutterwaveModePolicy.ts';
 import { resolveGscCheckoutOffer } from './src/lib/gscCommerceOfferPolicy.ts';
+import { PostgresGscCommerceOrderRepository } from './src/db/gscCommerceOrderRepository.ts';
 import { fetchFlutterwaveVerifiedTransaction, validateFlutterwaveVerifiedTransaction, verifyFlutterwaveWebhookSecretHash, type FlutterwaveVerifiedTransaction } from './src/lib/flutterwaveWebhookSecurity.ts';
 import { createOrGetFlutterwavePaymentOrder, claimFlutterwaveCheckoutInitialization, attachFlutterwaveCheckout, markFlutterwaveCheckoutNeedsReview } from './src/db/flutterwavePaymentOrderStore.ts';
 import { reconcileFlutterwaveSettlementForOrder } from './src/db/flutterwaveSettlementStore.ts';
@@ -16,7 +18,7 @@ import { classifyFlutterwaveTransferStatus, classifyPayoutSubmissionFailure } fr
 import { preparePayoutTransfer, recordPayoutTransferOutcome, getPayoutTransferIntent } from './src/db/payoutTransferStore.ts';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { createHash, randomBytes, randomUUID, scryptSync, createCipheriv, createDecipheriv } from 'node:crypto';
+import { createHash, createHmac, randomBytes, randomUUID, scryptSync, createCipheriv, createDecipheriv } from 'node:crypto';
 import dotenv from 'dotenv';
 import { GoogleGenAI, Type } from '@google/genai';
 import { createServer as createViteServer } from 'vite';
@@ -603,35 +605,37 @@ async function startServer() {
         return;
       }
       const userId = Number(owner.rows[0].id);
-      const [orders, settlements, cash, costs, payouts, withdrawals] = await Promise.all([
+      const [orders, settlements, cash, costs, payouts, withdrawals, commercePipeline, sponsorships, airdrops] = await Promise.all([
         pool.query(
-          `SELECT status, currency, count(*)::text AS count,
+          `SELECT environment,status,currency,count(*)::text AS count,
                   COALESCE(sum(amount_minor_units),0)::text AS amount_minor_units
              FROM payment_orders WHERE user_id=$1
-            GROUP BY status,currency ORDER BY currency,status`,
+            GROUP BY environment,status,currency ORDER BY environment,currency,status`,
           [userId],
         ),
         pool.query(
-          `SELECT currency,status,count(*)::text AS count,
-                  COALESCE(sum(gross_minor_units),0)::text AS gross_minor_units,
-                  COALESCE(sum(fee_minor_units),0)::text AS fee_minor_units,
-                  COALESCE(sum(refund_minor_units),0)::text AS refund_minor_units,
-                  COALESCE(sum(chargeback_minor_units),0)::text AS chargeback_minor_units,
-                  COALESCE(sum(net_minor_units),0)::text AS net_minor_units,
-                  count(*) FILTER (WHERE journal_entry_id IS NOT NULL)::text AS journal_linked_count,
-                  count(*) FILTER (WHERE status='ledger_posted' AND journal_entry_id IS NOT NULL)::text AS reconciled_ledger_count
-             FROM payment_settlement_allocations WHERE user_id=$1
-            GROUP BY currency,status ORDER BY currency,status`,
+          `SELECT p.environment,a.currency,a.status,count(*)::text AS count,
+                  COALESCE(sum(a.gross_minor_units),0)::text AS gross_minor_units,
+                  COALESCE(sum(a.fee_minor_units),0)::text AS fee_minor_units,
+                  COALESCE(sum(a.refund_minor_units),0)::text AS refund_minor_units,
+                  COALESCE(sum(a.chargeback_minor_units),0)::text AS chargeback_minor_units,
+                  COALESCE(sum(a.net_minor_units),0)::text AS net_minor_units,
+                  count(*) FILTER (WHERE a.journal_entry_id IS NOT NULL)::text AS journal_linked_count,
+                  count(*) FILTER (WHERE a.status='ledger_posted' AND a.journal_entry_id IS NOT NULL)::text AS reconciled_ledger_count
+             FROM payment_settlement_allocations a
+             JOIN payment_orders p ON p.user_id=a.user_id AND p.id=a.payment_order_id
+            WHERE a.user_id=$1
+            GROUP BY p.environment,a.currency,a.status ORDER BY p.environment,a.currency,a.status`,
           [userId],
         ),
         pool.query(
-          `SELECT a.asset AS currency,
+          `SELECT a.asset AS currency,a.account_code,
                   (COALESCE(sum(l.debit_units),0)-COALESCE(sum(l.credit_units),0))::text AS settled_cash_minor_units
              FROM journal_accounts a
              JOIN journal_lines l ON l.user_id=a.user_id AND l.account_id=a.id
              JOIN journal_entries e ON e.user_id=l.user_id AND e.id=l.journal_entry_id AND e.status='posted'
             WHERE a.user_id=$1 AND a.account_code LIKE 'asset:cash:flutterwave:settlement:%'
-            GROUP BY a.asset ORDER BY a.asset`,
+            GROUP BY a.asset,a.account_code ORDER BY a.asset,a.account_code`,
           [userId],
         ),
         pool.query(
@@ -647,32 +651,72 @@ async function startServer() {
           [userId],
         ),
         pool.query(
-          `SELECT currency,status,count(*)::text AS count,
+          `SELECT environment,currency,status,count(*)::text AS count,
                   COALESCE(sum(amount_minor_units),0)::text AS amount_minor_units
              FROM payout_requests WHERE user_id=$1
-            GROUP BY currency,status ORDER BY currency,status`,
+            GROUP BY environment,currency,status ORDER BY environment,currency,status`,
           [userId],
         ),
         pool.query(
-          `SELECT p.currency,count(*)::text AS count,
+          `SELECT p.environment,p.currency,count(*)::text AS count,
                   COALESCE(sum(p.amount_minor_units),0)::text AS amount_minor_units
              FROM payout_requests p
              JOIN payout_transfer_attempts t
                ON t.user_id=p.user_id AND t.payout_request_id=p.id
             WHERE p.user_id=$1 AND p.status='paid' AND t.status='successful'
               AND t.provider_evidence_sha256 IS NOT NULL AND t.journal_entry_id IS NOT NULL
-            GROUP BY p.currency ORDER BY p.currency`,
+            GROUP BY p.environment,p.currency ORDER BY p.environment,p.currency`,
+          [userId],
+        ),
+        pool.query(
+          `SELECT 'customers' AS entity,'registered' AS status,count(*)::text AS count
+             FROM jerry_gsc_customers WHERE owner_uid=$1
+           UNION ALL
+           SELECT 'offers',status,count(*)::text
+             FROM jerry_gsc_commerce_offers WHERE owner_uid=$1 GROUP BY status
+           UNION ALL
+           SELECT 'orders',status,count(*)::text
+             FROM jerry_gsc_commerce_orders WHERE owner_uid=$1 GROUP BY status
+           ORDER BY entity,status`,
+          [ownerUid],
+        ),
+        pool.query(
+          `SELECT status,currency,count(*)::text AS count,
+                  COALESCE(sum(amount_minor_units),0)::text AS amount_minor_units,
+                  count(*) FILTER (WHERE receipt_evidence_sha256 IS NOT NULL)::text AS receipt_evidence_count,
+                  count(*) FILTER (WHERE settlement_evidence_sha256 IS NOT NULL AND journal_entry_ref IS NOT NULL)::text AS settled_and_journal_linked_count
+             FROM sponsorship_opportunities WHERE user_id=$1
+            GROUP BY status,currency ORDER BY currency,status`,
+          [userId],
+        ),
+        pool.query(
+          `SELECT c.status AS campaign_status,cl.status AS claim_status,count(*)::text AS count,
+                  COALESCE(sum(cl.token_amount_numeric),0)::text AS token_atomic_units,
+                  count(*) FILTER (WHERE cl.token_evidence_sha256 IS NOT NULL AND cl.finality_verified_at IS NOT NULL)::text AS independently_verified_claims,
+                  count(*) FILTER (WHERE cl.journal_entry_ref IS NOT NULL)::text AS journal_linked_claims
+             FROM airdrop_claims cl
+             JOIN airdrop_campaigns c ON c.user_id=cl.user_id AND c.id=cl.campaign_id
+            WHERE cl.user_id=$1
+            GROUP BY c.status,cl.status ORDER BY c.status,cl.status`,
           [userId],
         ),
       ]);
-      const liveMode = process.env.FLUTTERWAVE_MODE === 'live';
+      const liveMode = flutterwaveModeLabel() === 'live';
+      const verifiedLiveSettlements = settlements.rows.filter((row: {
+        environment: string; status: string; count: string;
+        journal_linked_count: string; reconciled_ledger_count: string;
+      }) => row.environment === 'live' && row.status === 'ledger_posted' &&
+        Number(row.count) > 0 && Number(row.count) === Number(row.journal_linked_count) &&
+        Number(row.count) === Number(row.reconciled_ledger_count));
+      const actualRevenueEligible = liveMode && verifiedLiveSettlements.length > 0;
       res.status(200).json({
         source: 'existing_global_sales_flutterwave_journal_and_payout_records',
-        environment: liveMode ? 'live_configured_but_not_independently_environment_tagged' : 'test_or_non_live',
+        environment: flutterwaveModeLabel(),
         actualRevenue: {
-          eligible: false,
-          status: 'blocked_until_each_payment_persists_and_proves_its_environment',
-          explanation: 'The existing canonical payment-order records do not yet persist an immutable test/live environment marker. Therefore this report refuses to classify any amount as production actual revenue.',
+          eligible: actualRevenueEligible,
+          status: actualRevenueEligible ? 'live_settled_receipts_reconciled' : 'no_verified_live_settled_receipts',
+          explanation: 'Only live-environment settlement allocations with a ledger-posted status and complete journal links qualify as verified actual receipts. This is collected revenue evidence, not proof of net profit.',
+          verifiedLiveSettlements,
           orders: orders.rows,
           settlementAllocations: settlements.rows,
         },
@@ -680,6 +724,14 @@ async function startServer() {
         recordedCostsAndContraRevenue: costs.rows,
         payoutsByStatus: payouts.rows,
         ownerWithdrawalsWithProviderAndLedgerEvidence: withdrawals.rows,
+        customerAcquisitionAndSalesPipeline: commercePipeline.rows,
+        sponsorshipAndGrantPipeline: sponsorships.rows,
+        airdropPipeline: { claims: airdrops.rows, countedAsCashRevenue: false, explanation: 'Token-denominated claims remain separate from USD/NGN cash revenue; valuation is not a realized cash receipt.' },
+        dailyNetIncomeTarget: {
+          currency: 'USD', amountMinorUnits: '10000', period: 'per_calendar_day',
+          status: 'not_proven', actualNetIncomeMinorUnits: null,
+          explanation: 'The $100/day target is measured only against verified net profit after all captured costs, refunds, chargebacks, taxes, reserves and liabilities.'
+        },
         profitability: {
           status: 'not_proven',
           netProfitMinorUnits: null,
@@ -716,22 +768,22 @@ async function startServer() {
         res.status(403).json({ error: 'A verified Firebase owner email is required to create the canonical payment order.' });
         return;
       }
-      if (process.env.JERRY_FLUTTERWAVE_CHECKOUT_ENABLED !== '1' ||
-          process.env.FLUTTERWAVE_MODE !== 'test') {
-        res.status(503).json({ error: 'Flutterwave checkout is disabled until test-mode configuration is explicitly enabled.' });
+      if (!isFlutterwaveModeEnabled(process.env.JERRY_FLUTTERWAVE_CHECKOUT_ENABLED)) {
+        res.status(503).json({ error: 'Flutterwave checkout is disabled. Configure the operation flag and, for live mode, the separate owner-controlled live gate.' });
         return;
       }
       const secretKey = process.env.FLUTTERWAVE_SECRET_KEY?.trim();
       const redirectUrl = process.env.FLUTTERWAVE_REDIRECT_URL?.trim();
-      const body = (req.body ?? {}) as { idempotencyKey?: unknown; offerId?: unknown; customerEmail?: unknown; acceptedTermsVersion?: unknown };
+      const body = (req.body ?? {}) as { idempotencyKey?: unknown; offerId?: unknown; commerceOrderId?: unknown; customerEmail?: unknown; acceptedTermsVersion?: unknown };
       if (!secretKey || !redirectUrl ||
           typeof body.idempotencyKey !== 'string' || body.idempotencyKey.trim().length < 8 ||
           body.idempotencyKey.length > 128 ||
           typeof body.offerId !== 'string' || !/^[0-9a-f-]{36}$/i.test(body.offerId) ||
+          typeof body.commerceOrderId !== 'string' || !/^[0-9a-f-]{36}$/i.test(body.commerceOrderId) ||
           typeof body.customerEmail !== 'string' ||
           typeof body.acceptedTermsVersion !== 'string' || !body.acceptedTermsVersion.trim() || body.acceptedTermsVersion.length > 80 ||
           !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(body.customerEmail.trim())) {
-        res.status(400).json({ error: 'A test merchant, idempotency key, approved offer ID, accepted terms version and valid customer email are required.' });
+        res.status(400).json({ error: 'A configured merchant, idempotency key, approved offer ID, approved commerce order ID, accepted terms version and valid customer email are required.' });
         return;
       }
       const customerEmail = body.customerEmail.trim().toLowerCase();
@@ -778,6 +830,38 @@ async function startServer() {
         res.status(409).json({ error: 'Checkout is blocked: the customer must accept the current version of the offer terms.' });
         return;
       }
+      const customerEmailHmacSecret = process.env.JERRY_GSC_CUSTOMER_EMAIL_HMAC_SECRET ?? '';
+      if (Buffer.byteLength(customerEmailHmacSecret, 'utf8') < 32) {
+        res.status(503).json({ error: 'Secure GSC customer identity matching is not configured; checkout is disabled.' });
+        return;
+      }
+      const customerEmailHmac = createHmac('sha256', customerEmailHmacSecret).update(customerEmail, 'utf8').digest('hex');
+      const commerceOrder = await pool.query<{
+        status: string; offerId: string; amountMinorUnits: string; currency: 'USD' | 'NGN';
+        termsVersion: string; ownerApprovalRef: string | null; customerEmailHmac: string;
+      }>(
+        `SELECT o.status,o.offer_id AS "offerId",o.amount_minor_units::text AS "amountMinorUnits",
+                o.currency,o.terms_version AS "termsVersion",o.owner_approval_ref AS "ownerApprovalRef",
+                c.contact_email_hmac_sha256 AS "customerEmailHmac"
+           FROM jerry_gsc_commerce_orders o
+           JOIN jerry_gsc_customers c
+             ON c.owner_uid=o.owner_uid AND c.customer_id=o.customer_id
+          WHERE o.owner_uid=$1 AND o.order_id=$2
+          LIMIT 2`,
+        [ownerUid, body.commerceOrderId],
+      );
+      const approvedCommerceOrder = commerceOrder.rows[0];
+      if (commerceOrder.rows.length !== 1 || !approvedCommerceOrder ||
+          approvedCommerceOrder.status !== 'proposal_approved' ||
+          !approvedCommerceOrder.ownerApprovalRef ||
+          approvedCommerceOrder.customerEmailHmac !== customerEmailHmac ||
+          approvedCommerceOrder.offerId !== offer.id ||
+          approvedCommerceOrder.amountMinorUnits !== offer.amountMinorUnits ||
+          approvedCommerceOrder.currency !== offer.currency ||
+          approvedCommerceOrder.termsVersion !== offer.termsVersion) {
+        res.status(409).json({ error: 'Checkout is blocked: the approved GSC order, customer identity, offer price, currency and terms must match exactly.' });
+        return;
+      }
       const order = await createOrGetFlutterwavePaymentOrder({
         ownerUid,
         ownerEmail,
@@ -789,6 +873,8 @@ async function startServer() {
         customerEmail,
       });
       orderId = order.id;
+      await new PostgresGscCommerceOrderRepository(pool, ownerUid, customerEmailHmacSecret)
+        .linkPaymentOrder(body.commerceOrderId, order.id, ownerUid);
       const claim = await claimFlutterwaveCheckoutInitialization({ ownerUid, orderId: order.id });
       if (claim.kind === 'existing') {
         res.status(200).json({ orderId: order.id, checkoutUrl: claim.order.checkoutReference, status: 'checkout_pending', reused: true });
@@ -840,6 +926,7 @@ async function startServer() {
   // verify the transaction, then confirm only the canonical payment order.
   // Settlement and ledger posting are deliberately separate later steps.
   app.post('/api/payments/flutterwave/webhook', async (req: AuthRequest, res) => {
+    if (flutterwaveModeLabel() === 'disabled') { res.status(503).json({ error: 'Flutterwave webhook processing is disabled until the provider environment and required live-mode gate are configured.' }); return; }
     const secretHash = process.env.FLUTTERWAVE_SECRET_HASH;
     if (!verifyFlutterwaveWebhookSecretHash(req.get('verif-hash') ?? undefined, secretHash)) {
       res.status(401).end();
@@ -872,14 +959,14 @@ async function startServer() {
     let userId: number | undefined;
     try {
       const matched = await pool.query<{
-        id: string; userId: number; amountMinorUnits: string; currency: 'USD' | 'NGN'; status: string;
+        id: string; userId: number; amountMinorUnits: string; currency: 'USD' | 'NGN'; status: string; environment: string;
       }>(
-        `SELECT id, user_id AS "userId", amount_minor_units::text AS "amountMinorUnits", currency, status
+        `SELECT id, user_id AS "userId", amount_minor_units::text AS "amountMinorUnits", currency, status, environment
            FROM payment_orders
           WHERE provider='flutterwave' AND provider_account_ref=$1
-            AND provider_payment_ref=$2
+            AND provider_payment_ref=$2 AND environment=$3
           LIMIT 2`,
-        [accountRef, txRef],
+        [accountRef, txRef, process.env.FLUTTERWAVE_MODE],
       );
       if (matched.rows.length > 1) throw new Error('Flutterwave transaction reference is ambiguous.');
       const order = matched.rows[0];
@@ -993,12 +1080,14 @@ async function startServer() {
       const client = await pool.connect();
       try {
         await client.query('BEGIN');
-        const locked = await client.query<{ status: string }>(
-          'SELECT status FROM payment_orders WHERE id=$1 AND user_id=$2 FOR UPDATE',
+        const locked = await client.query<{ status: string; environment: string }>(
+          'SELECT status,environment FROM payment_orders WHERE id=$1 AND user_id=$2 FOR UPDATE',
           [paymentOrderId, userId],
         );
         const currentStatus = locked.rows[0]?.status;
-        if (currentStatus === 'checkout_pending') {
+        if (locked.rows[0]?.environment !== process.env.FLUTTERWAVE_MODE) {
+          await client.query(`UPDATE payment_provider_events SET processing_status='review', rejection_reason='Payment environment does not match active provider environment', processed_at=now() WHERE id=$1 AND processing_status='received'`, [eventId]);
+        } else if (currentStatus === 'checkout_pending') {
           await client.query(
             `UPDATE payment_orders SET status='provider_confirmed', updated_at=now()
               WHERE id=$1 AND user_id=$2 AND status='checkout_pending'`,
@@ -1037,15 +1126,15 @@ async function startServer() {
     }
   });
 
-  // Test-mode-only beneficiary creation followed by an independent provider fetch.
+  // Beneficiary creation followed by an independent provider fetch; live mode has a separate owner-controlled gate.
   // Raw bank details are passed to Flutterwave but never persisted by Jerry.
   app.post('/api/payments/flutterwave/payout-destinations/verify', requireAuth, requireExecutionEnabled, async (req: AuthRequest, res) => {
     const ownerUid = req.user!.uid;
     if (!process.env.JERRY_OWNER_UID?.trim() || ownerUid !== process.env.JERRY_OWNER_UID.trim()) {
       res.status(403).json({ error: 'Only the configured Jerry owner may register a payout destination.' }); return;
     }
-    if (process.env.FLUTTERWAVE_MODE !== 'test' || process.env.JERRY_FLUTTERWAVE_PAYOUT_REQUESTS_ENABLED !== '1') {
-      res.status(503).json({ error: 'Beneficiary verification is disabled outside the explicitly enabled Flutterwave test-mode workflow.' }); return;
+    if (!isFlutterwaveModeEnabled(process.env.JERRY_FLUTTERWAVE_PAYOUT_REQUESTS_ENABLED)) {
+      res.status(503).json({ error: 'Beneficiary verification is disabled until the operation flag and any required live-mode gate are enabled.' }); return;
     }
     const secretKey = process.env.FLUTTERWAVE_SECRET_KEY?.trim();
     const accountRef = process.env.FLUTTERWAVE_ACCOUNT_REF?.trim();
@@ -1083,7 +1172,7 @@ async function startServer() {
         evidenceSha256: persisted.verificationEvidenceSha256,
         rawBankDetailsStored: false,
         transferSubmitted: false,
-        livePayoutEnabled: false,
+        livePayoutEnabled: flutterwaveModeLabel() === 'live',
       });
     } catch (error) {
       console.error('Flutterwave beneficiary verification failed:', error);
@@ -1098,8 +1187,8 @@ async function startServer() {
     if (!process.env.JERRY_OWNER_UID?.trim() || ownerUid !== process.env.JERRY_OWNER_UID.trim()) {
       res.status(403).json({ error: 'Only the configured Jerry owner may request a withdrawal.' }); return;
     }
-    if (process.env.FLUTTERWAVE_MODE !== 'test' || process.env.JERRY_FLUTTERWAVE_PAYOUT_REQUESTS_ENABLED !== '1') {
-      res.status(503).json({ error: 'Withdrawal requests are disabled outside the explicitly enabled Flutterwave test-mode workflow.' }); return;
+    if (!isFlutterwaveModeEnabled(process.env.JERRY_FLUTTERWAVE_PAYOUT_REQUESTS_ENABLED)) {
+      res.status(503).json({ error: 'Withdrawal requests are disabled until the operation flag and any required live-mode gate are enabled.' }); return;
     }
     const body = (req.body ?? {}) as { idempotencyKey?: unknown; destinationTokenRef?: unknown; amountMinorUnits?: unknown; currency?: unknown };
     if (typeof body.idempotencyKey !== 'string' || typeof body.destinationTokenRef !== 'string' ||
@@ -1112,7 +1201,7 @@ async function startServer() {
         destinationTokenRef: body.destinationTokenRef,
         amountMinorUnits: body.amountMinorUnits, currency: body.currency,
       });
-      res.status(result.replayed ? 200 : 201).json({ ...result, transferSubmitted: false, livePayoutEnabled: false });
+      res.status(result.replayed ? 200 : 201).json({ ...result, transferSubmitted: false, livePayoutEnabled: flutterwaveModeLabel() === 'live' });
     } catch (error) {
       const message = error instanceof Error ? error.message : '';
       const conflict = /exceeds|currency|verified destination|idempotency|manual review|positive|BIGINT|cross-currency/i.test(message);
@@ -1142,19 +1231,19 @@ async function startServer() {
     }
   });
 
-  // Explicit owner action submits a previously approved transfer in test mode only.
+  // Explicit owner action submits a previously approved transfer; live mode has a separate owner-controlled gate.
   // A durable unique reference is committed before the network call; ambiguous calls are never resent.
-  app.post('/api/payments/flutterwave/payout-requests/:payoutRequestId/submit-test-transfer',
+  app.post(['/api/payments/flutterwave/payout-requests/:payoutRequestId/submit-test-transfer', '/api/payments/flutterwave/payout-requests/:payoutRequestId/submit-transfer'],
     requireAuth, requireExecutionEnabled, async (req: AuthRequest, res) => {
       const ownerUid = req.user!.uid;
       if (!process.env.JERRY_OWNER_UID?.trim() || ownerUid !== process.env.JERRY_OWNER_UID.trim()) {
-        res.status(403).json({ error: 'Only the configured Jerry owner may submit a test transfer.' }); return;
+        res.status(403).json({ error: 'Only the configured Jerry owner may submit a transfer.' }); return;
       }
-      if (process.env.FLUTTERWAVE_MODE !== 'test' || process.env.JERRY_FLUTTERWAVE_PAYOUT_REQUESTS_ENABLED !== '1') {
-        res.status(503).json({ error: 'Transfer submission is disabled outside the explicitly enabled Flutterwave test-mode workflow.' }); return;
+      if (!isFlutterwaveModeEnabled(process.env.JERRY_FLUTTERWAVE_PAYOUT_REQUESTS_ENABLED)) {
+        res.status(503).json({ error: 'Transfer submission is disabled until the operation flag and any required live-mode gate are enabled.' }); return;
       }
       const secretKey = process.env.FLUTTERWAVE_SECRET_KEY?.trim();
-      if (!secretKey) { res.status(503).json({ error: 'Flutterwave test secret is not configured.' }); return; }
+      if (!secretKey) { res.status(503).json({ error: 'Flutterwave server secret is not configured.' }); return; }
       let intent: Awaited<ReturnType<typeof preparePayoutTransfer>> | undefined;
       let transferSubmissionMayHaveStarted = false;
       let providerTransferIndependentlyVerified = false;
@@ -1304,24 +1393,25 @@ async function startServer() {
         }
         const message = error instanceof Error ? error.message : '';
         const conflict = /only an explicitly owner-approved|already exists|not found/i.test(message);
-        res.status(conflict ? 409 : 503).json({ error: conflict ? message : 'Test transfer could not be safely prepared.' });
+        res.status(conflict ? 409 : 503).json({ error: conflict ? message : 'Transfer could not be safely prepared.' });
       }
     });
 
-  app.get('/api/payments/flutterwave/payout-requests/:payoutRequestId/verify-test-transfer',
+  app.get(['/api/payments/flutterwave/payout-requests/:payoutRequestId/verify-test-transfer', '/api/payments/flutterwave/payout-requests/:payoutRequestId/verify-transfer'],
     requireAuth, requireExecutionEnabled, async (req: AuthRequest, res) => {
       const ownerUid = req.user!.uid;
       if (!process.env.JERRY_OWNER_UID?.trim() || ownerUid !== process.env.JERRY_OWNER_UID.trim()) {
-        res.status(403).json({ error: 'Only the configured Jerry owner may verify a test transfer.' }); return;
+        res.status(403).json({ error: 'Only the configured Jerry owner may verify a transfer.' }); return;
       }
-      if (process.env.FLUTTERWAVE_MODE !== 'test' || process.env.JERRY_FLUTTERWAVE_PAYOUT_REQUESTS_ENABLED !== '1') {
-        res.status(503).json({ error: 'Transfer verification is disabled outside the explicitly enabled Flutterwave test-mode workflow.' }); return;
+      if (!isFlutterwaveModeEnabled(process.env.JERRY_FLUTTERWAVE_PAYOUT_REQUESTS_ENABLED)) {
+        res.status(503).json({ error: 'Transfer verification is disabled until the operation flag and any required live-mode gate are enabled.' }); return;
       }
       const secretKey = process.env.FLUTTERWAVE_SECRET_KEY?.trim();
       if (!secretKey) { res.status(503).json({ error: 'Flutterwave test secret is not configured.' }); return; }
       try {
         const intent = await getPayoutTransferIntent({ ownerUid, payoutRequestId: req.params.payoutRequestId });
         if (!intent) { res.status(404).json({ error: 'No transfer intent exists for this payout request.' }); return; }
+        if (intent.environment !== process.env.FLUTTERWAVE_MODE) { res.status(409).json({ error: 'Transfer verification environment differs from the immutable payout intent.' }); return; }
         const client = new FlutterwavePayoutClient({ secretKey });
         const expected = {
           reference: intent.providerTransferRef, currency: intent.currency,

@@ -21,6 +21,15 @@ import {
   type GscCheckoutReadiness,
 } from '../lib/gscCommerceOffersClient';
 import {
+  approveGscCommerceProposal,
+  createGscCommerceCustomer,
+  createGscCommerceOrder,
+  listGscCommerceCustomers,
+  listGscCommerceOrders,
+  type GscCommerceCustomer,
+  type GscCommerceOrder,
+} from '../lib/gscCommerceSalesClient';
+import {
   BarChart,
   Bar,
   ComposedChart,
@@ -109,6 +118,12 @@ export function BusinessLab({
   const [selectedOfferId, setSelectedOfferId] = useState<string | null>(null);
   const [offerHistory, setOfferHistory] = useState<GscOfferEvent[]>([]);
   const [checkoutReadiness, setCheckoutReadiness] = useState<GscCheckoutReadiness | null>(null);
+  const [commerceCustomers, setCommerceCustomers] = useState<GscCommerceCustomer[]>([]);
+  const [commerceOrders, setCommerceOrders] = useState<GscCommerceOrder[]>([]);
+  const [customerDraft, setCustomerDraft] = useState({ displayName: '', email: '', countryCode: 'US', consentReference: '' });
+  const [orderDraft, setOrderDraft] = useState({ customerId: '', offerId: '' });
+  const [deliverableReference, setDeliverableReference] = useState('');
+
   const [offerDraft, setOfferDraft] = useState<CreateGscOfferInput>({
     brand: 'company',
     offerType: 'software',
@@ -124,9 +139,14 @@ export function BusinessLab({
     setCommerceLoading(true);
     setCommerceError(null);
     try {
-      const [result, readiness] = await Promise.all([listGscCommerceOffers(), getGscCheckoutReadiness()]);
+      const [result, readiness, customersResult, ordersResult] = await Promise.all([
+        listGscCommerceOffers(), getGscCheckoutReadiness(),
+        listGscCommerceCustomers(), listGscCommerceOrders(),
+      ]);
       setCommerceOffers(result.offers);
       setCheckoutReadiness(readiness);
+      setCommerceCustomers(customersResult.customers);
+      setCommerceOrders(ordersResult.orders);
     } catch (error) {
       setCommerceError(error instanceof Error ? error.message : 'Unable to load Global Sales offers.');
     } finally {
@@ -157,6 +177,62 @@ export function BusinessLab({
       await refreshCommerceOffers();
     } catch (error) {
       setCommerceError(error instanceof Error ? error.message : 'Unable to create draft offer.');
+    } finally {
+      setCommerceSaving(false);
+    }
+  };
+
+  const handleCreateCustomer = async (event: FormEvent) => {
+    event.preventDefault();
+    if (commerceSaving) return;
+    setCommerceSaving(true);
+    setCommerceError(null);
+    setCommerceNotice(null);
+    try {
+      await createGscCommerceCustomer({
+        ...customerDraft,
+        displayName: customerDraft.displayName.trim(),
+        email: customerDraft.email.trim(),
+        countryCode: customerDraft.countryCode.trim().toUpperCase(),
+        consentReference: customerDraft.consentReference.trim(),
+      });
+      setCustomerDraft({ displayName: '', email: '', countryCode: 'US', consentReference: '' });
+      setCommerceNotice('Customer record saved. This consent reference does not authorize marketing outreach or customer contact.');
+      await refreshCommerceOffers();
+    } catch (error) {
+      setCommerceError(error instanceof Error ? error.message : 'Unable to create customer record.');
+    } finally {
+      setCommerceSaving(false);
+    }
+  };
+
+  const handleCreateOrder = async (event?: FormEvent) => {
+    event?.preventDefault();
+    if (commerceSaving || !orderDraft.customerId || !orderDraft.offerId) return;
+    setCommerceSaving(true);
+    setCommerceError(null);
+    setCommerceNotice(null);
+    try {
+      await createGscCommerceOrder(orderDraft);
+      setCommerceNotice('Draft order created. It is not a payment request and cannot be counted as revenue.');
+      await refreshCommerceOffers();
+    } catch (error) {
+      setCommerceError(error instanceof Error ? error.message : 'Unable to create draft order.');
+    } finally {
+      setCommerceSaving(false);
+    }
+  };
+
+  const handleApproveCommerceOrder = async (order: GscCommerceOrder) => {
+    setCommerceSaving(true);
+    setCommerceError(null);
+    setCommerceNotice(null);
+    try {
+      await approveGscCommerceProposal(order.id);
+      setCommerceNotice('Owner approval recorded. Checkout remains a separate verified step.');
+      await refreshCommerceOffers();
+    } catch (error) {
+      setCommerceError(error instanceof Error ? error.message : 'Proposal approval failed.');
     } finally {
       setCommerceSaving(false);
     }
@@ -1357,7 +1433,7 @@ export function BusinessLab({
               </div>
             )}
             <p className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
-              Approval is not payment readiness. This screen does not start checkout. Flutterwave remains test-mode-only and requires fresh, independently verified customer-country evidence, accepted current terms and server-side merchant configuration.
+              Approval is not payment readiness. This screen does not start checkout. Flutterwave live mode is separately owner-gated and remains unverified until live merchant onboarding, credentials, fresh customer-country evidence and a real settled pilot are independently confirmed.
             </p>
             {commerceError && <p role="alert" className="text-xs text-rose-700">{commerceError}</p>}
             {commerceNotice && <p role="status" className="text-xs text-emerald-700">{commerceNotice}</p>}
@@ -1386,7 +1462,7 @@ export function BusinessLab({
               </label>
               <label className="text-xs text-slate-600">Offer type
                 <select value={offerDraft.offerType} onChange={e => setOfferDraft(v => ({ ...v, offerType: e.target.value as CreateGscOfferInput['offerType'] }))}
-                  className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm"><option value="software">Software</option><option value="digital_product">Digital product</option></select>
+                  className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm"><option value="software">Software</option><option value="digital_product">Digital product</option><option value="productized_service">Productized service</option></select>
               </label>
               <label className="text-xs text-slate-600">Sales model
                 <select value={offerDraft.salesModel} onChange={e => setOfferDraft(v => ({ ...v, salesModel: e.target.value as CreateGscOfferInput['salesModel'] }))}
@@ -1404,6 +1480,57 @@ export function BusinessLab({
                 </button>
               </div>
             </form>
+          </section>
+
+          <section className="bg-white border border-slate-200 rounded-xl p-6 space-y-4" data-testid="global-sales-customer-pipeline">
+            <div>
+              <h3 className="text-sm font-semibold text-slate-900">Customer acquisition and order pipeline</h3>
+              <p className="text-xs text-slate-500 mt-1">Owner-scoped customer records, approved offers, proposals and fulfilment. No customer outreach or payment is sent from these controls.</p>
+            </div>
+            <form onSubmit={handleCreateCustomer} className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-5 gap-3">
+              <label className="text-xs text-slate-600">Customer / organization
+                <input required maxLength={160} value={customerDraft.displayName} onChange={e => setCustomerDraft(v => ({ ...v, displayName: e.target.value }))} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm" />
+              </label>
+              <label className="text-xs text-slate-600">Email (stored as keyed hash)
+                <input required type="email" maxLength={254} value={customerDraft.email} onChange={e => setCustomerDraft(v => ({ ...v, email: e.target.value }))} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm" />
+              </label>
+              <label className="text-xs text-slate-600">Country code
+                <input required pattern="[A-Z]{2}" maxLength={2} value={customerDraft.countryCode} onChange={e => setCustomerDraft(v => ({ ...v, countryCode: e.target.value.toUpperCase() }))} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm" />
+              </label>
+              <label className="text-xs text-slate-600">Contact-record consent reference
+                <input required maxLength={256} value={customerDraft.consentReference} onChange={e => setCustomerDraft(v => ({ ...v, consentReference: e.target.value }))} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm" />
+              </label>
+              <div className="flex items-end"><button type="submit" disabled={commerceSaving} className="w-full px-3 py-2 text-xs font-medium text-white bg-slate-900 rounded-lg disabled:opacity-50">Save customer</button></div>
+            </form>
+            <p className="text-xs text-slate-500">Customer record consent is not marketing consent. Jerry must not contact a customer unless a separate lawful contact basis and permission are recorded.</p>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3 border-t border-slate-200 pt-4">
+              <label className="text-xs text-slate-600">Customer
+                <select required value={orderDraft.customerId} onChange={e => setOrderDraft(v => ({ ...v, customerId: e.target.value }))} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm">
+                  <option value="">Select customer</option>
+                  {commerceCustomers.map(customer => <option key={customer.id} value={customer.id}>{customer.displayName} · {customer.countryCode}</option>)}
+                </select>
+              </label>
+              <label className="text-xs text-slate-600">Approved offer
+                <select required value={orderDraft.offerId} onChange={e => setOrderDraft(v => ({ ...v, offerId: e.target.value }))} className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm">
+                  <option value="">Select approved offer</option>
+                  {commerceOffers.filter(offer => offer.status === 'approved').map(offer => <option key={offer.id} value={offer.id}>{offer.title} · {offer.currency} {(Number(offer.amountMinorUnits) / 100).toFixed(2)}</option>)}
+                </select>
+              </label>
+              <div className="flex items-end"><button type="button" onClick={() => void handleCreateOrder()} disabled={commerceSaving || !orderDraft.customerId || !orderDraft.offerId} className="w-full px-3 py-2 text-xs font-medium text-white bg-slate-900 rounded-lg disabled:opacity-50">Create draft proposal</button></div>
+            </div>
+            <div className="space-y-2">
+              <h4 className="text-xs font-semibold text-slate-800">Orders and fulfilment</h4>
+              {commerceOrders.length === 0 && <p className="text-xs text-slate-500">No customer orders recorded yet.</p>}
+              {commerceOrders.map(order => (
+                <article key={order.id} className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-slate-200 p-3">
+                  <div>
+                    <p className="text-xs font-semibold text-slate-800">{order.id}</p>
+                    <p className="text-xs text-slate-500">{order.status.replaceAll('_', ' ')} · {order.currency} {(Number(order.amountMinorUnits) / 100).toFixed(2)} · terms {order.termsVersion}</p>
+                  </div>
+                  {order.status === 'proposal_draft' && <button type="button" disabled={commerceSaving} onClick={() => void handleApproveCommerceOrder(order)} className="px-3 py-1.5 text-xs border border-slate-300 rounded-md disabled:opacity-50">Approve proposal</button>}
+                </article>
+              ))}
+            </div>
           </section>
 
           <section className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">

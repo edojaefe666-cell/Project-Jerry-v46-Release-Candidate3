@@ -33,6 +33,8 @@ export async function createOrGetFlutterwavePaymentOrder(
   input: CreateFlutterwaveOrderInput,
 ): Promise<StoredFlutterwaveOrder> {
   if (!input.ownerUid.trim() || !input.ownerEmail.includes('@')) throw new Error('Authenticated owner identity is required.');
+  const environment = process.env.FLUTTERWAVE_MODE;
+  if (environment !== 'test' && environment !== 'live') throw new Error('Flutterwave environment must be explicitly configured as test or live.');
   const providerAccountRef = process.env.FLUTTERWAVE_ACCOUNT_REF?.trim();
   if (!providerAccountRef) throw new Error('Flutterwave merchant account reference must be explicitly configured before checkout orders can be created.');
   if (!input.idempotencyKey.trim() || input.idempotencyKey.length > 256) throw new Error('A valid idempotency key is required.');
@@ -49,9 +51,9 @@ export async function createOrGetFlutterwavePaymentOrder(
     const inserted = await client.query<StoredFlutterwaveOrder>(
       `INSERT INTO payment_orders
         (id, user_id, idempotency_key, deliverable_reference, provider,
-         provider_account_ref, amount_minor_units, currency, metadata_json, status)
+         provider_account_ref, amount_minor_units, currency, metadata_json, environment, status)
        VALUES ($1, $2, $3, $4, 'flutterwave',
-         $5, $6::bigint, $7, $8::jsonb, 'created')
+         $5, $6::bigint, $7, $8::jsonb, $9, 'created')
        ON CONFLICT (user_id, idempotency_key) DO NOTHING
        RETURNING id, user_id AS "userId", idempotency_key AS "idempotencyKey",
          amount_minor_units::text AS "amountMinorUnits", currency, status,
@@ -65,18 +67,19 @@ export async function createOrGetFlutterwavePaymentOrder(
         input.amountMinorUnits,
         input.currency,
         JSON.stringify({ customerEmail: input.customerEmail, offerId: input.offerId, acceptedTermsVersion: input.acceptedTermsVersion }),
+        environment,
       ],
     );
 
     let order = inserted.rows[0];
     if (!order) {
-      const existing = await client.query<StoredFlutterwaveOrder & { metadata: { customerEmail?: string; offerId?: string; acceptedTermsVersion?: string }; provider: string; providerAccountRef: string | null; deliverableReference: string }>(
+      const existing = await client.query<StoredFlutterwaveOrder & { metadata: { customerEmail?: string; offerId?: string; acceptedTermsVersion?: string }; provider: string; providerAccountRef: string | null; deliverableReference: string; environment: string }>(
         `SELECT id, user_id AS "userId", idempotency_key AS "idempotencyKey",
            amount_minor_units::text AS "amountMinorUnits", currency, status,
            provider, provider_account_ref AS "providerAccountRef",
            deliverable_reference AS "deliverableReference",
            provider_payment_ref AS "providerPaymentRef", checkout_reference AS "checkoutReference",
-           metadata_json AS metadata
+           metadata_json AS metadata, environment
          FROM payment_orders
          WHERE user_id = $1 AND idempotency_key = $2
          FOR UPDATE`,
@@ -85,7 +88,7 @@ export async function createOrGetFlutterwavePaymentOrder(
       const row = existing.rows[0];
       if (!row) throw new Error('Idempotent payment order could not be recovered.');
       const expectedAccountRef = providerAccountRef;
-      if (row.provider !== 'flutterwave' || row.providerAccountRef !== expectedAccountRef) {
+      if (row.provider !== 'flutterwave' || row.providerAccountRef !== expectedAccountRef || row.environment !== environment) {
         throw new Error('Idempotency key is already bound to a different payment provider or provider account.');
       }
       if (

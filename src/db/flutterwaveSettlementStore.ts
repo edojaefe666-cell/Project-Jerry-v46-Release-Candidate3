@@ -2,28 +2,80 @@ import { randomUUID } from 'node:crypto';
 import { createPool } from './index.ts';
 import { postJournalEntry } from './journal.ts';
 import { fetchFlutterwaveSettlement, validateFlutterwaveSettlementAllocation } from '../lib/flutterwaveSettlement.ts';
+import { flutterwaveModeLabel } from '../lib/flutterwaveModePolicy.ts';
+import { validateGscOrderTransition, type GscOrderStatus } from '../lib/gscCommerceOrderPolicy.ts';
+
+async function markLinkedCommerceOrderPaid(input: {
+  ownerUid: string; paymentOrderId: string; journalEntryId: string;
+}): Promise<void> {
+  const client = await createPool().connect();
+  try {
+    await client.query('BEGIN');
+    const linked = await client.query<{
+      order_id: string; status: GscOrderStatus; owner_approval_ref: string | null;
+    }>(
+      `SELECT order_id,status,owner_approval_ref
+         FROM jerry_gsc_commerce_orders
+        WHERE owner_uid=$1 AND payment_reference=$2
+        FOR UPDATE`,
+      [input.ownerUid, input.paymentOrderId],
+    );
+    const order = linked.rows[0];
+    if (!order) {
+      await client.query('COMMIT');
+      return; // Older standalone payment orders have no GSC commerce-order link.
+    }
+    if (order.status === 'paid') {
+      await client.query('COMMIT');
+      return;
+    }
+    validateGscOrderTransition(order.status, 'paid', {
+      ownerUid: input.ownerUid, actorUid: input.ownerUid,
+      paymentReference: input.paymentOrderId, paymentVerified: true,
+    });
+    await client.query(
+      `UPDATE jerry_gsc_commerce_orders SET status='paid',updated_at=now()
+        WHERE owner_uid=$1 AND order_id=$2 AND payment_reference=$3 AND status='awaiting_payment'`,
+      [input.ownerUid, order.order_id, input.paymentOrderId],
+    );
+    await client.query(
+      `INSERT INTO jerry_gsc_commerce_order_events
+        (event_id,owner_uid,order_id,event_type,actor_uid,approval_reference,details)
+       VALUES ($1,$2,$3,'payment_settled',$4,$5,$6::jsonb)`,
+      [randomUUID(), input.ownerUid, order.order_id, input.ownerUid,
+       order.owner_approval_ref,
+       JSON.stringify({ canonicalPaymentOrderId: input.paymentOrderId, journalEntryId: input.journalEntryId })],
+    );
+    await client.query('COMMIT');
+  } catch (error) {
+    await client.query('ROLLBACK').catch(() => undefined);
+    throw error;
+  } finally {
+    client.release();
+  }
+}
 
 export async function reconcileFlutterwaveSettlementForOrder(input: {
   ownerUid: string;
   orderId: string;
   settlementId: string;
 }): Promise<{ allocationId: string; journalEntryId: string; currency: 'USD' | 'NGN'; grossMinorUnits: string; feeMinorUnits: string; netMinorUnits: string; replayed: boolean }> {
-  if (process.env.FLUTTERWAVE_MODE !== 'test') throw new Error('Settlement reconciliation is restricted to Flutterwave test mode.');
+  if (flutterwaveModeLabel() === 'disabled') throw new Error('Settlement reconciliation requires an explicitly configured test mode or the separately owner-enabled live mode.');
   if (!/^[0-9a-f-]{36}$/i.test(input.orderId) || !/^[1-9][0-9]*$/.test(input.settlementId)) {
     throw new Error('A valid canonical payment order and Flutterwave settlement ID are required.');
   }
   const accountRef = process.env.FLUTTERWAVE_ACCOUNT_REF?.trim();
   const accountId = process.env.FLUTTERWAVE_ACCOUNT_ID?.trim();
   const secretKey = process.env.FLUTTERWAVE_SECRET_KEY?.trim();
-  if (!accountRef || !accountId || !secretKey) throw new Error('Flutterwave test merchant account identity and secret are required.');
+  if (!accountRef || !accountId || !secretKey) throw new Error('Flutterwave merchant account identity and server secret are required.');
 
   const pool = createPool();
   const orderResult = await pool.query<{
     id: string; userId: number; amountMinorUnits: string; currency: 'USD' | 'NGN';
-    status: string; providerPaymentRef: string | null;
+    status: string; providerPaymentRef: string | null; environment: string;
   }>(
     `SELECT p.id, p.user_id AS "userId", p.amount_minor_units::text AS "amountMinorUnits",
-            p.currency, p.status, p.provider_payment_ref AS "providerPaymentRef"
+            p.currency, p.status, p.provider_payment_ref AS "providerPaymentRef", p.environment
        FROM payment_orders p JOIN users u ON u.id=p.user_id
       WHERE p.id=$1 AND u.uid=$2 AND p.provider='flutterwave'
         AND p.provider_account_ref=$3
@@ -32,6 +84,7 @@ export async function reconcileFlutterwaveSettlementForOrder(input: {
   );
   const order = orderResult.rows[0];
   if (!order) throw new Error('Flutterwave payment order was not found for this owner and merchant account.');
+  if (order.environment !== process.env.FLUTTERWAVE_MODE) throw new Error('Payment order environment differs from the active Flutterwave environment; settlement reconciliation is blocked.');
   if (!['provider_confirmed','settled','ledger_posted'].includes(order.status) || !order.providerPaymentRef) {
     throw new Error('Only an independently provider-confirmed payment can enter settlement reconciliation.');
   }
@@ -104,6 +157,9 @@ export async function reconcileFlutterwaveSettlementForOrder(input: {
   }
   if (stored.status === 'review') throw new Error('Settlement allocation is held for manual review.');
   if (stored.status === 'ledger_posted' && stored.journalEntryId) {
+    await markLinkedCommerceOrderPaid({
+      ownerUid: input.ownerUid, paymentOrderId: order.id, journalEntryId: stored.journalEntryId,
+    });
     return {
       allocationId: stored.id, journalEntryId: stored.journalEntryId, currency: stored.currency,
       grossMinorUnits: stored.grossMinorUnits, feeMinorUnits: stored.feeMinorUnits,
@@ -122,7 +178,7 @@ export async function reconcileFlutterwaveSettlementForOrder(input: {
 
   const asset = allocation.currency;
   const lines = [
-    { accountCode: `asset:cash:flutterwave:settlement:${asset}`, asset, debitUnits: allocation.netMinorUnits },
+    { accountCode: `asset:cash:flutterwave:settlement:${process.env.FLUTTERWAVE_MODE}:${asset}`, asset, debitUnits: allocation.netMinorUnits },
     ...(BigInt(allocation.feeMinorUnits) > 0n ? [{ accountCode: `expense:payment-fees:flutterwave:${asset}`, asset, debitUnits: allocation.feeMinorUnits }] : []),
     ...(BigInt(allocation.chargebackMinorUnits) > 0n ? [{ accountCode: `expense:chargebacks:flutterwave:${asset}`, asset, debitUnits: allocation.chargebackMinorUnits }] : []),
     ...(BigInt(allocation.refundMinorUnits) > 0n ? [{ accountCode: `contra-revenue:refunds:flutterwave:${asset}`, asset, debitUnits: allocation.refundMinorUnits }] : []),
@@ -165,6 +221,9 @@ export async function reconcileFlutterwaveSettlementForOrder(input: {
   } finally {
     client.release();
   }
+  await markLinkedCommerceOrderPaid({
+    ownerUid: input.ownerUid, paymentOrderId: order.id, journalEntryId: journal.id,
+  });
   return {
     allocationId: stored.id, journalEntryId: journal.id, currency: asset,
     grossMinorUnits: allocation.grossMinorUnits, feeMinorUnits: allocation.feeMinorUnits,
