@@ -1,5 +1,5 @@
 import { Router, type Request, type Response, type RequestHandler } from 'express';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import type { AuthRequest } from '../middleware/authCore.ts';
 import {
   PostgresGscCompetitorObservationRepository,
@@ -16,6 +16,7 @@ import { validateGscSeoCrawlTarget } from '../lib/gscSeoAuditEngine.ts';
 import { validateGscCountryEvidence, type GscCountryEvidenceEnvelope } from '../lib/gscCustomerCountryEvidence.ts';
 import { PostgresGscCommerceOrderRepository } from '../db/gscCommerceOrderRepository.ts';
 import { PostgresGscProspectRepository } from '../db/gscProspectRepository.ts';
+import { PostgresGscSalesFollowUpDraftRepository } from '../db/gscSalesFollowUpDraftRepository.ts';
 import { getGscDailyNetProfitReport } from '../db/gscDailyNetProfitReportStore.ts';
 import { createSponsorshipProposalVersion, appendSponsorshipReviewEvent, listSponsorshipReviewHistory, listSponsorshipProposalVersions, listSponsorshipReceiptJournalLinks, listSponsorshipOpportunities, createSponsorshipOpportunity, recordSponsorshipRecognitionOwnerDecision, buildSponsorshipRecognitionReviewFromPersistedEvidence } from '../db/sponsorshipReviewStore.ts';
 import { prepareOwnerSubmittedSponsorshipDraft } from '../lib/sponsorshipReviewPolicy.ts';
@@ -121,10 +122,15 @@ export function createGscCompetitorRouter(dependencies: GscCompetitorRouterDepen
                 sales_model AS "salesModel", title, status,
                 amount_minor_units::text AS "amountMinorUnits", currency,
                 eligible_countries AS "eligibleCountries", terms_version AS "termsVersion",
-                owner_approval_ref AS "ownerApprovalRef", approved_at AS "approvedAt",
-                created_at AS "createdAt", updated_at AS "updatedAt"
-           FROM jerry_gsc_commerce_offers WHERE owner_uid=$1
-          ORDER BY updated_at DESC, offer_id LIMIT 200`,
+                terms.terms_content AS "termsContent", terms.terms_sha256 AS "termsSha256",
+                offers.owner_approval_ref AS "ownerApprovalRef", offers.approved_at AS "approvedAt",
+                offers.created_at AS "createdAt", offers.updated_at AS "updatedAt"
+           FROM jerry_gsc_commerce_offers offers
+           LEFT JOIN jerry_gsc_commerce_offer_terms terms
+             ON terms.owner_uid=offers.owner_uid AND terms.offer_id=offers.offer_id
+            AND terms.terms_version=offers.terms_version
+          WHERE offers.owner_uid=$1
+          ORDER BY offers.updated_at DESC, offers.offer_id LIMIT 200`,
         [ownerUid]
       );
       response.json({ offers: result.rows, checkoutEnabled: false });
@@ -141,7 +147,7 @@ export function createGscCompetitorRouter(dependencies: GscCompetitorRouterDepen
     if (ownerUid !== configuredOwnerUid) { response.status(403).json({ error: 'Only the configured Jerry owner may create commerce offers.' }); return; }
     const body = request.body as {
       brand?: unknown; offerType?: unknown; salesModel?: unknown; title?: unknown;
-      amountMinorUnits?: unknown; currency?: unknown; eligibleCountries?: unknown; termsVersion?: unknown;
+      amountMinorUnits?: unknown; currency?: unknown; eligibleCountries?: unknown; termsVersion?: unknown; termsContent?: unknown;
     } | null;
     const brands = ['personal', 'company'];
     const offerTypes = ['digital_product', 'software', 'productized_service'];
@@ -156,11 +162,14 @@ export function createGscCompetitorRouter(dependencies: GscCompetitorRouterDepen
         body.eligibleCountries.length > 100 ||
         !body.eligibleCountries.every(country => typeof country === 'string' && /^[A-Z]{2}$/.test(country)) ||
         new Set(body.eligibleCountries).size !== body.eligibleCountries.length ||
-        typeof body.termsVersion !== 'string' || !body.termsVersion.trim() || body.termsVersion.length > 80) {
-      response.status(400).json({ error: 'Provide a valid brand, offer type, sales model, title, integer price, USD/NGN currency, explicit country allowlist and terms version.' });
+        typeof body.termsVersion !== 'string' || !body.termsVersion.trim() || body.termsVersion.length > 80 ||
+        typeof body.termsContent !== 'string' || body.termsContent.trim().length < 20 || body.termsContent.trim().length > 50000) {
+      response.status(400).json({ error: 'Provide valid offer details, a terms version, and canonical terms text between 20 and 50000 characters.' });
       return;
     }
     const offerId = randomUUID();
+    const canonicalTerms = body.termsContent.trim();
+    const termsSha256 = createHash('sha256').update(canonicalTerms, 'utf8').digest('hex');
     const client = await dependencies.pool.connect();
     try {
       await client.query('BEGIN');
@@ -174,13 +183,19 @@ export function createGscCompetitorRouter(dependencies: GscCompetitorRouterDepen
          body.eligibleCountries, body.termsVersion.trim()]
       );
       await client.query(
+        `INSERT INTO jerry_gsc_commerce_offer_terms
+          (owner_uid,offer_id,terms_version,terms_content,terms_sha256,created_by_uid)
+         VALUES ($1,$2,$3,$4,$5,$1)`,
+        [ownerUid, offerId, body.termsVersion.trim(), canonicalTerms, termsSha256]
+      );
+      await client.query(
         `INSERT INTO jerry_gsc_commerce_offer_events
           (event_id, owner_uid, offer_id, event_type, actor_uid, details)
          VALUES ($1,$2,$3,'created',$2,$4::jsonb)`,
         [randomUUID(), ownerUid, offerId, JSON.stringify({
           currency: body.currency,
           eligibleCountries: body.eligibleCountries,
-          termsVersion: body.termsVersion.trim()
+          termsVersion: body.termsVersion.trim(), termsSha256
         })]
       );
       await client.query('COMMIT');
@@ -189,7 +204,7 @@ export function createGscCompetitorRouter(dependencies: GscCompetitorRouterDepen
           id: offerId, brand: body.brand, offerType: body.offerType,
           salesModel: body.salesModel, title: body.title.trim(), status: 'draft',
           amountMinorUnits: body.amountMinorUnits, currency: body.currency,
-          eligibleCountries: body.eligibleCountries, termsVersion: body.termsVersion.trim()
+          eligibleCountries: body.eligibleCountries, termsVersion: body.termsVersion.trim(), termsSha256
         },
         checkoutEnabled: false
       });
@@ -216,13 +231,23 @@ export function createGscCompetitorRouter(dependencies: GscCompetitorRouterDepen
     const approvalRef = randomUUID();
     try {
       await client.query('BEGIN');
-      const current = await client.query<{ status: string }>(
-        'SELECT status FROM jerry_gsc_commerce_offers WHERE owner_uid=$1 AND offer_id=$2 FOR UPDATE',
+      const current = await client.query<{ status: string; termsVersion: string }>(
+        'SELECT status, terms_version AS "termsVersion" FROM jerry_gsc_commerce_offers WHERE owner_uid=$1 AND offer_id=$2 FOR UPDATE',
         [ownerUid, offerId]
       );
       if (current.rows[0]?.status !== 'draft') {
         await client.query('ROLLBACK');
         response.status(409).json({ error: 'Offer not found, not in draft state, or already approved.' });
+        return;
+      }
+      const terms = await client.query<{ termsSha256: string }>(
+        `SELECT terms_sha256 AS "termsSha256" FROM jerry_gsc_commerce_offer_terms
+          WHERE owner_uid=$1 AND offer_id=$2 AND terms_version=$3`,
+        [ownerUid, offerId, current.rows[0].termsVersion]
+      );
+      if (!terms.rows[0]?.termsSha256) {
+        await client.query('ROLLBACK');
+        response.status(409).json({ error: 'Offer cannot be approved without its immutable canonical terms artifact.' });
         return;
       }
       const result = await client.query(
@@ -243,7 +268,7 @@ export function createGscCompetitorRouter(dependencies: GscCompetitorRouterDepen
         `INSERT INTO jerry_gsc_commerce_offer_events
           (event_id, owner_uid, offer_id, event_type, actor_uid, approval_reference, details)
          VALUES ($1,$2,$3,'approved',$2,$4,$5::jsonb)`,
-        [randomUUID(), ownerUid, offerId, approvalRef, JSON.stringify({ previousStatus: 'draft', newStatus: 'approved' })]
+        [randomUUID(), ownerUid, offerId, approvalRef, JSON.stringify({ previousStatus: 'draft', newStatus: 'approved', termsVersion: current.rows[0].termsVersion, termsSha256: terms.rows[0].termsSha256 })]
       );
       await client.query('COMMIT');
       response.json({ offer: result.rows[0], checkoutEnabled: false });
@@ -326,6 +351,73 @@ export function createGscCompetitorRouter(dependencies: GscCompetitorRouterDepen
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Prospect could not be suppressed.';
       response.status(/not found/i.test(message) ? 404 : 400).json({ error: message });
+    }
+  });
+
+  // Sales follow-up drafts are durable owner-review items, never outbound messages.
+  router.post('/commerce/prospects/:prospectId/follow-up-drafts', async (request: Request, response: Response): Promise<void> => {
+    const ownerUid = authenticatedOwnerUid(request);
+    const configuredOwnerUid = dependencies.configuredOwnerUid?.trim();
+    if (!ownerUid) { response.status(401).json({ error: 'Authenticated owner identity is required.' }); return; }
+    if (!configuredOwnerUid) { response.status(503).json({ error: 'Jerry owner identity is not configured.' }); return; }
+    if (ownerUid !== configuredOwnerUid) { response.status(403).json({ error: 'Only the configured Jerry owner may create sales follow-up drafts.' }); return; }
+    const body = request.body as { businessName?: unknown; recipientName?: unknown } | null;
+    const idempotencyKey = String(request.header('Idempotency-Key') ?? '').trim();
+    if (!idempotencyKey) { response.status(400).json({ error: 'Idempotency-Key header is required.' }); return; }
+    try {
+      if (typeof body?.businessName !== 'string') throw new Error('Business name is required.');
+      if (body.recipientName !== undefined && typeof body.recipientName !== 'string') throw new Error('Recipient name must be text.');
+      const draft = await new PostgresGscSalesFollowUpDraftRepository(dependencies.pool, ownerUid).createPending({
+        prospectId: request.params.prospectId,
+        businessName: body.businessName,
+        recipientName: typeof body.recipientName === 'string' ? body.recipientName : undefined,
+        idempotencyKey,
+      });
+      response.status(201).json({ draft, sendAllowed: false, contactAttempted: false });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Sales follow-up draft could not be created.';
+      response.status(/not found/i.test(message) ? 404 : /idempotency key/i.test(message) ? 409 : 400).json({ error: message });
+    }
+  });
+
+  router.get('/commerce/follow-up-drafts', async (request: Request, response: Response): Promise<void> => {
+    const ownerUid = authenticatedOwnerUid(request);
+    const configuredOwnerUid = dependencies.configuredOwnerUid?.trim();
+    if (!ownerUid) { response.status(401).json({ error: 'Authenticated owner identity is required.' }); return; }
+    if (!configuredOwnerUid) { response.status(503).json({ error: 'Jerry owner identity is not configured.' }); return; }
+    if (ownerUid !== configuredOwnerUid) { response.status(403).json({ error: 'Only the configured Jerry owner may view sales follow-up drafts.' }); return; }
+    try {
+      const limit = request.query.limit === undefined ? 100 : Number(request.query.limit);
+      const drafts = await new PostgresGscSalesFollowUpDraftRepository(dependencies.pool, ownerUid).listPending(limit);
+      response.json({ drafts, sendAllowed: false });
+    } catch (error) {
+      response.status(400).json({ error: error instanceof Error ? error.message : 'Sales follow-up review queue is unavailable.' });
+    }
+  });
+
+  router.post('/commerce/follow-up-drafts/:draftId/review', async (request: Request, response: Response): Promise<void> => {
+    const ownerUid = authenticatedOwnerUid(request);
+    const configuredOwnerUid = dependencies.configuredOwnerUid?.trim();
+    if (!ownerUid) { response.status(401).json({ error: 'Authenticated owner identity is required.' }); return; }
+    if (!configuredOwnerUid) { response.status(503).json({ error: 'Jerry owner identity is not configured.' }); return; }
+    if (ownerUid !== configuredOwnerUid) { response.status(403).json({ error: 'Only the configured Jerry owner may review sales follow-up drafts.' }); return; }
+    const body = request.body as { decision?: unknown; reviewNote?: unknown } | null;
+    if (body?.decision !== 'approved' && body?.decision !== 'rejected') {
+      response.status(400).json({ error: 'Decision must be approved or rejected.' }); return;
+    }
+    if (body.reviewNote !== undefined && typeof body.reviewNote !== 'string') {
+      response.status(400).json({ error: 'Review note must be text.' }); return;
+    }
+    try {
+      const draft = await new PostgresGscSalesFollowUpDraftRepository(dependencies.pool, ownerUid).decideReview({
+        draftId: request.params.draftId,
+        decision: body.decision,
+        reviewNote: typeof body.reviewNote === 'string' ? body.reviewNote : undefined,
+      });
+      response.json({ draft, sendAllowed: false, contactAttempted: false });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Sales follow-up review could not be recorded.';
+      response.status(/not found/i.test(message) ? 404 : /already reviewed|race/i.test(message) ? 409 : 400).json({ error: message });
     }
   });
 

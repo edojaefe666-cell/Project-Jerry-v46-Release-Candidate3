@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { runNextWorkspaceAuditTask, runNextIncomeOpportunityReviewTask } from '../db/autonomousTaskWorkerStore.ts';
+import { runNextWorkspaceAuditTask, runNextIncomeOpportunityReviewTask, runNextSalesFollowUpDraftTask } from '../db/autonomousTaskWorkerStore.ts';
 import { runNextTaskFairly } from '../lib/durableTaskWorkerScheduler.ts';
 
 const POLL_INTERVAL_MS = 2_000;
@@ -25,6 +25,7 @@ export async function runTaskWorkerLoop(options: {
   const runners = [
     () => runNextWorkspaceAuditTask(workerId),
     () => runNextIncomeOpportunityReviewTask(workerId),
+    () => runNextSalesFollowUpDraftTask(workerId),
   ] as const;
   let schedulerCursor = 0;
   do {
