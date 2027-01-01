@@ -15,6 +15,7 @@ import { validateGscSeoCrawlTarget } from '../lib/gscSeoAuditEngine.ts';
 import { validateGscCountryEvidence, type GscCountryEvidenceEnvelope } from '../lib/gscCustomerCountryEvidence.ts';
 import { PostgresGscCommerceOrderRepository } from '../db/gscCommerceOrderRepository.ts';
 import { PostgresGscProspectRepository } from '../db/gscProspectRepository.ts';
+import { getGscDailyNetProfitReport } from '../db/gscDailyNetProfitReportStore.ts';
 import { createSponsorshipProposalVersion, appendSponsorshipReviewEvent, listSponsorshipReviewHistory, listSponsorshipProposalVersions, listSponsorshipReceiptJournalLinks, listSponsorshipOpportunities, createSponsorshipOpportunity, recordSponsorshipRecognitionOwnerDecision, buildSponsorshipRecognitionReviewFromPersistedEvidence } from '../db/sponsorshipReviewStore.ts';
 import { prepareOwnerSubmittedSponsorshipDraft } from '../lib/sponsorshipReviewPolicy.ts';
 import { verifySponsorshipOfficialSource } from '../lib/sponsorshipOfficialSourceVerification.ts';
@@ -459,6 +460,27 @@ export function createGscCompetitorRouter(dependencies: GscCompetitorRouterDepen
       response.json({ orders });
     } catch (error) {
       response.status(400).json({ error: error instanceof Error ? error.message : 'Order list is unavailable.' });
+    }
+  });
+
+
+  // Read-only daily net-profit report. The store queries Jerry's existing GSC,
+  // Flutterwave settlement-allocation and journal tables; missing cost coverage
+  // deliberately returns NOT_PROVEN instead of treating unknown costs as zero.
+  router.get('/commerce/net-profit/daily', async (request: Request, response: Response): Promise<void> => {
+    const ownerUid = authenticatedOwnerUid(request);
+    const configuredOwnerUid = dependencies.configuredOwnerUid?.trim();
+    if (!ownerUid) { response.status(401).json({ error: 'Authenticated owner identity is required.' }); return; }
+    if (!configuredOwnerUid) { response.status(503).json({ error: 'Jerry owner identity is not configured.' }); return; }
+    if (ownerUid !== configuredOwnerUid) { response.status(403).json({ error: 'Only the configured Jerry owner may view net-profit evidence.' }); return; }
+    const date = typeof request.query.date === 'string' ? request.query.date : '';
+    const currency = request.query.currency === 'NGN' ? 'NGN' : request.query.currency === 'USD' ? 'USD' : null;
+    if (!currency) { response.status(400).json({ error: 'Specify currency=USD or currency=NGN.' }); return; }
+    try {
+      const report = await getGscDailyNetProfitReport({ ownerUid, date, currency });
+      response.json({ report, targetAchieved: report.status === 'TARGET_MET', evidenceOnly: true, withdrawalsAuthorized: false });
+    } catch (error) {
+      response.status(400).json({ error: error instanceof Error ? error.message : 'Daily net-profit report is unavailable.' });
     }
   });
 

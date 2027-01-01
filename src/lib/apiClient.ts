@@ -1,4 +1,5 @@
 import { auth } from './firebase';
+import { createPlatformApiClient } from './platformApiContract';
 import { getIdentityBoundIdToken } from './authIdentity';
 import { mergeRequestHeaders, resolveRequestForFetch } from './apiRequestHeaders';
 
@@ -52,6 +53,36 @@ export async function apiFetch(input: RequestInfo | URL, init: RequestInit = {})
   const headers = mergeRequestHeaders(input, init.headers);
   const method = (init.method ?? (input instanceof Request ? input.method : 'GET')).toUpperCase();
   const user = auth.currentUser;
+  const resolvedInput = resolveApiInput(input);
+  const fetchInput = resolveRequestForFetch(input, resolvedInput);
+
+  if (user && !(input instanceof Request)) {
+    const raw = typeof input === 'string' ? input : input instanceof URL ? input.toString() : '';
+    if (raw.startsWith('/api/')) {
+      const target = new URL(String(resolvedInput), typeof window !== 'undefined' ? window.location.origin : undefined);
+      if (target.protocol === 'https:' && target.hostname !== 'localhost' && !target.hostname.endsWith('.localhost')) {
+        const platformFetch = createPlatformApiClient({
+          apiOrigin: target.origin,
+          getCurrentSession: () => {
+            const activeUser = auth.currentUser;
+            return activeUser ? {
+              uid: activeUser.uid,
+              getIdToken: (forceRefresh?: boolean) => activeUser.getIdToken(forceRefresh),
+            } : null;
+          },
+          getCurrentUid: () => auth.currentUser?.uid ?? null,
+          fetchImpl: fetch,
+          createIdempotencyKey,
+        });
+        return platformFetch(`${target.pathname}${target.search}`, {
+          ...init,
+          method,
+          headers,
+        });
+      }
+    }
+  }
+
   if (user && !headers.has('Authorization')) {
     const token = await getIdentityBoundIdToken(user, () => auth.currentUser?.uid);
     headers.set('Authorization', `Bearer ${token}`);
@@ -62,8 +93,6 @@ export async function apiFetch(input: RequestInfo | URL, init: RequestInit = {})
   if (init.body && !headers.has('Content-Type') && typeof init.body === 'string') {
     headers.set('Content-Type', 'application/json');
   }
-  const resolvedInput = resolveApiInput(input);
-  const fetchInput = resolveRequestForFetch(input, resolvedInput);
   return fetch(fetchInput, { ...init, headers });
 }
 

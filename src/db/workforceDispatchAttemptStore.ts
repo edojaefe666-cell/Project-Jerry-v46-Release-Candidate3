@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import { withSharedExecutionLease } from './executionControl.ts';
 import { resolveOwnerIdentity } from './ownerIdentity.ts';
-import { listVerifiedOwnerCapabilityKeys } from './workforceRegistryStore.ts';
+import { listVerifiedOwnerCapabilityKeys, verifyOwnerCapabilityVerification } from './workforceRegistryStore.ts';
 
 export interface PrepareWorkforceDispatchInput {
   taskId: string;
@@ -101,7 +101,7 @@ export async function prepareWorkforceDispatchAttempt(
       })).digest('hex');
 
       const existing = await client.query(
-        `SELECT attempt_id, request_hash, status, execution_epoch
+        `SELECT attempt_id, request_hash, status, execution_epoch, capability_verification_id, activation_authorization_epoch
            FROM jerry_workforce_dispatch_attempts
           WHERE owner_id = $1 AND task_id = $2 AND idempotency_key = $3
           LIMIT 1 FOR UPDATE`,
@@ -114,6 +114,52 @@ export async function prepareWorkforceDispatchAttempt(
         }
         if (row.status !== 'prepared') {
           throw new Error('DISPATCH_ATTEMPT_NOT_RETRYABLE: an existing attempt is no longer in the prepared state; reconcile its recorded outcome.');
+        }
+        // A prepared attempt is not a durable grant of execution authority.
+        // Re-check the agent and the exact persisted capability evidence on
+        // every idempotent replay so revocation/expiry cannot be bypassed.
+        if (Number(row.execution_epoch) !== lease.epoch) {
+          throw new Error('DISPATCH_STALE_EPOCH: prepared attempt belongs to a different STOP epoch.');
+        }
+        const replayAgent = await client.query(
+          `SELECT status, execution_mode FROM jerry_agents
+            WHERE owner_id = $1 AND agent_id = $2 FOR SHARE`,
+          [owner.userId, agentId],
+        );
+        if (replayAgent.rows.length !== 1 ||
+            replayAgent.rows[0].status !== 'available' ||
+            replayAgent.rows[0].execution_mode !== 'execution') {
+          throw new Error('DISPATCH_AGENT_UNAVAILABLE: replay requires an owner-scoped available execution-mode agent.');
+        }
+        // Hold a row lock through COMMIT so a concurrent evidence revocation
+        // cannot race between verification and returning the prepared attempt.
+        const replayEvidence = await client.query(
+          `SELECT verification_id
+             FROM jerry_agent_capability_verifications
+            WHERE owner_id = $1 AND agent_id = $2 AND verification_id = $3
+              AND capability_id = $4
+            FOR SHARE`,
+          [owner.userId, agentId, row.capability_verification_id, capabilityId],
+        );
+        if (replayEvidence.rows.length !== 1) {
+          throw new Error('DISPATCH_CAPABILITY_UNVERIFIED: the exact capability evidence record no longer exists.');
+        }
+        const exactCapabilityStillValid = await verifyOwnerCapabilityVerification(
+          client, owner.ownerUid, String(row.capability_verification_id), verifierSecret, new Date(),
+        );
+        if (!exactCapabilityStillValid) {
+          throw new Error('DISPATCH_CAPABILITY_UNVERIFIED: the exact capability evidence attached to this prepared attempt is expired, revoked or invalid.');
+        }
+        const replayGrant = await client.query(
+          `SELECT authorization_id, authorization_epoch FROM jerry_workforce_activation_authorizations
+            WHERE owner_id=$1 AND agent_id=$2 AND revoked_at IS NULL
+              AND stop_epoch=$3 AND capability_verification_ids ? $4
+            FOR SHARE`,
+          [owner.userId, agentId, lease.epoch, String(row.capability_verification_id)],
+        );
+        if (replayGrant.rows.length !== 1 ||
+            Number(row.activation_authorization_epoch) !== Number(replayGrant.rows[0].authorization_epoch)) {
+          throw new Error('DISPATCH_ACTIVATION_REVOKED: the exact activation authorization used to prepare this attempt is no longer current.');
         }
         await client.query('COMMIT');
         return {
@@ -130,8 +176,8 @@ export async function prepareWorkforceDispatchAttempt(
         [owner.userId, agentId],
       );
       const agent = agentResult.rows[0];
-      if (!agent || agent.status !== 'available' || agent.execution_mode !== 'advisory') {
-        throw new Error('DISPATCH_AGENT_UNAVAILABLE: only an owner-scoped available advisory agent can be prepared.');
+      if (!agent || agent.status !== 'available' || agent.execution_mode !== 'execution') {
+        throw new Error('DISPATCH_AGENT_UNAVAILABLE: dispatch requires an owner-scoped available agent explicitly enabled for execution. Advisory agents cannot be dispatched.');
       }
 
       const now = new Date();
@@ -151,15 +197,29 @@ export async function prepareWorkforceDispatchAttempt(
       );
       const verificationId = evidenceResult.rows[0]?.verification_id;
       if (!verificationId) throw new Error('DISPATCH_CAPABILITY_UNVERIFIED: capability evidence expired or was revoked during admission.');
+      const activationGrant = await client.query(
+        `SELECT authorization_id, authorization_epoch FROM jerry_workforce_activation_authorizations
+          WHERE owner_id=$1 AND agent_id=$2 AND revoked_at IS NULL
+            AND stop_epoch=$3 AND capability_verification_ids ? $4
+          FOR SHARE`,
+        [owner.userId, agentId, lease.epoch, String(verificationId)],
+      );
+      if (activationGrant.rows.length !== 1) {
+        throw new Error('DISPATCH_ACTIVATION_REQUIRED: a current owner-approved activation grant for this exact capability and STOP epoch is required.');
+      }
+      const activationAuthorizationEpoch = Number(activationGrant.rows[0].authorization_epoch);
+      if (!Number.isSafeInteger(activationAuthorizationEpoch) || activationAuthorizationEpoch < 1) {
+        throw new Error('DISPATCH_ACTIVATION_REQUIRED: the activation authorization epoch is invalid.');
+      }
 
       const attemptId = `dispatch-${randomUUID()}`;
       await client.query(
         `INSERT INTO jerry_workforce_dispatch_attempts
           (owner_id, attempt_id, task_id, execution_id, agent_id, capability_verification_id,
-           idempotency_key, request_hash, execution_epoch, status, updated_at)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'prepared',$10)`,
+           idempotency_key, request_hash, execution_epoch, activation_authorization_epoch, status, updated_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'prepared',$11)`,
         [owner.userId, attemptId, taskId, executionId, agentId, verificationId,
-         idempotencyKey, requestHash, lease.epoch, now],
+         idempotencyKey, requestHash, lease.epoch, activationAuthorizationEpoch, now],
       );
       await client.query(
         `INSERT INTO jerry_workforce_dispatch_events
