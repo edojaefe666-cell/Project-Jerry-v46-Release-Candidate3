@@ -186,10 +186,11 @@ test('shared STOP fencing blocks stale queue rows and returns domain projection 
     rows: [{ owner_id: 17, queue_id: 'queue-1', execution_id: 'execution-1', task_id: 'task-1', stop_epoch: 3 }],
     rowCount: 1,
   }));
-  const rows = await blockStaleDurableTaskQueueItems(client, 4);
+  const rows = await blockStaleDurableTaskQueueItems(client, 4, 'workspace_audit');
   assert.equal(rows.length, 1);
   assert.match(calls[0].sql, /stop_epoch<>\$1/);
-  assert.deepEqual(calls[0].values, [4]);
+  assert.match(calls[0].sql, /execution_kind=\$2/);
+  assert.deepEqual(calls[0].values, [4, 'workspace_audit']);
 });
 
 test('shared expired-lease scan locks only exhausted claims without skipping competing workers', async () => {
@@ -200,9 +201,11 @@ test('shared expired-lease scan locks only exhausted claims without skipping com
     }],
     rowCount: 1,
   }));
-  const rows = await lockExpiredDurableTaskQueueItems(client);
+  const rows = await lockExpiredDurableTaskQueueItems(client, 'workspace_audit');
   assert.equal(rows[0]?.lease_owner, 'worker-a');
   assert.match(calls[0].sql, /attempt_count>=q\.max_attempts/);
+  assert.match(calls[0].sql, /q\.execution_kind=\$1/);
+  assert.deepEqual(calls[0].values, ['workspace_audit']);
   assert.match(calls[0].sql, /FOR UPDATE OF q SKIP LOCKED/);
 });
 
