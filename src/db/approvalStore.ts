@@ -253,6 +253,31 @@ export async function releaseSharedApprovalReservation(id: string, ownerUid: str
   });
 }
 
+/** Consume a workforce activation approval inside the caller's transaction and append its hash-chained audit event. */
+export async function consumeWorkforceActivationApprovalInTransaction(
+  client: PoolClient,
+  id: string,
+  ownerUid: string,
+  expectedScope: Record<string, unknown>,
+): Promise<boolean> {
+  await ensureSchema(client);
+  const result = await client.query(
+    `UPDATE jerry_security_approvals SET consumed_at=now()
+      WHERE id=$1 AND owner_uid=$2 AND action='high_impact_change'
+        AND status='approved' AND decided_by=$2 AND consumed_at IS NULL
+        AND reservation_id IS NULL AND created_at >= $3
+        AND scope_hash=$4 AND scope_json=$5::jsonb
+      RETURNING id,consumed_at`,
+    [id,ownerUid,new Date(Date.now()-TTL_MS),scopeHash(expectedScope) ?? null,JSON.stringify(canonicalize(expectedScope))],
+  );
+  if (result.rowCount !== 1) return false;
+  await audit(client, ownerUid, ownerUid, 'approval.consumed', {
+    id, operation: expectedScope.operation ?? 'agent_activation',
+    consumedAt: result.rows[0].consumed_at,
+  });
+  return true;
+}
+
 export async function consumeSharedApproval(
   id: string, action: SharedHighImpactAction, ownerUid: string, expectedScope?: Record<string, unknown>,
 ): Promise<SharedApproval | null> {
