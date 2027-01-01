@@ -464,7 +464,7 @@ export async function startTaskExecution(
         typeof task.incomeOpportunityId === 'string' &&
         task.incomeOpportunityId.trim().length > 0 &&
         task.incomeOpportunityId.trim().length <= 200 &&
-        !/[\\u0000-\\u001f\\u007f]/.test(task.incomeOpportunityId));
+        !/[\u0000-\u001f\u007f]/.test(task.incomeOpportunityId));
     if (!zeroSpendOperationsTask || !supportedExecutor) {
       throw new Error('AUTONOMOUS_EXECUTOR_UNAVAILABLE: only explicitly typed, zero-spend operations tasks with a trusted read-only executor may enter the current worker.');
     }
