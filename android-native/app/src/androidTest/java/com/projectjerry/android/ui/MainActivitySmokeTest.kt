@@ -436,10 +436,35 @@ class MainActivitySmokeTest {
             val firstActivity = checkNotNull(activityRef.get()) {
                 "ActivityManager must launch Jerry's MainActivity"
             }
-            assertTrue(
-                "Jerry's initial MainActivity must own foreground window focus",
-                awaitForegroundActivity(activityRef, resumedActivityRef, device, targetContext.packageName)
+            val initialForegroundRestored = awaitForegroundActivity(
+                activityRef,
+                resumedActivityRef,
+                device,
+                targetContext.packageName
             )
+            if (!initialForegroundRestored) {
+                val current = activityRef.get()
+                val resumed = resumedActivityRef.get()
+                val currentState = current?.let {
+                    "instance=${System.identityHashCode(it)}, task=${it.taskId}, " +
+                        "finishing=${it.isFinishing}, destroyed=${it.isDestroyed}"
+                } ?: "null"
+                val resumedState = resumed?.let {
+                    "instance=${System.identityHashCode(it)}, task=${it.taskId}, " +
+                        "finishing=${it.isFinishing}, destroyed=${it.isDestroyed}"
+                } ?: "null"
+                val focus = AtomicBoolean(false)
+                InstrumentationRegistry.getInstrumentation().runOnMainSync {
+                    if (current != null && !current.isFinishing && !current.isDestroyed) {
+                        focus.set(current.hasWindowFocus())
+                    }
+                }
+                throw AssertionError(
+                    "Initial foreground restoration timed out. package=${device.currentPackageName}, " +
+                        "current={$currentState}, resumed={$resumedState}, " +
+                        "currentWindowFocus=${focus.get()}, lifecycleEvents=${lifecycleEvents.joinToString(" || ")}"
+                )
+            }
             assertTrue("Jerry's first WebView must expose the trusted native bridge", awaitBridgeOnActivity(activityRef))
             postDuplicateRecoveryRequestsOnActivity(activityRef, requestId, ownerUid, deviceId)
             assertTrue(
