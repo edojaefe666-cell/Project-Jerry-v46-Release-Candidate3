@@ -376,7 +376,7 @@ test('income opportunity review worker claims only zero-spend tasks and complete
     assert.equal(JSON.parse(String(task?.deliverableOutput)).status, 'pending_owner_review');
     assert.equal(JSON.parse(String(task?.deliverableOutput)).opportunityId, opportunity.opportunityId);
   } finally {
-    await pool.end();
+    // createPool() is a process-wide singleton shared by the following brain-analysis test.
   }
 });
 
