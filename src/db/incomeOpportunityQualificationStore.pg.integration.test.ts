@@ -7,7 +7,8 @@ import { appendIncomeOpportunityQualificationCandidate, readIncomeOpportunityQua
 import { upsertIncomeOpportunity } from './incomeOpportunityStore.ts';
 import { INCOME_OPPORTUNITY_QUALIFICATION_SCHEMA_VERSION, type PersistedIncomeOpportunityQualificationCandidate } from '../lib/incomeOpportunityQualificationCandidate.ts';
 const migrationPath=new URL('../../drizzle/0092_income_opportunity_qualification_candidates.sql',import.meta.url);
-test('PostgreSQL qualification candidates enforce owner isolation, current capture and immutability',async()=>{
+const enabled=process.env.JERRY_TASK_EXECUTION_TEST_DATABASE==='1';
+test('PostgreSQL qualification candidates enforce owner isolation, current capture and immutability',{skip:!enabled},async()=>{
  const pool=createPool(),ownerA=`qualification-owner-a-${randomUUID()}`,ownerB=`qualification-owner-b-${randomUUID()}`,opportunityUrl='https://example.org/opportunity/qualification-integration',capturedAt='2026-12-26T10:00:00.000Z',captureId=randomUUID(),digest='a'.repeat(64);let opportunityId='';
  try{
   await pool.query('INSERT INTO users(uid,email) VALUES($1,$2),($3,$4)',[ownerA,`${ownerA}@example.invalid`,ownerB,`${ownerB}@example.invalid`]);
