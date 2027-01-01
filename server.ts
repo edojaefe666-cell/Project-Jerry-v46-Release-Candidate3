@@ -4,6 +4,7 @@ import { selectBrainSpecialist } from './src/lib/brainSpecialists.ts';
 import { resolveBrainWorkforcePlan, buildBrainWorkforceInstruction } from './src/lib/brainWorkforcePlan.ts';
 import { parseCreateTaskInput, buildQueuedTask } from './src/lib/taskCommandPolicy.ts';
 import { gscCompetitorRouter } from './src/routes/gscCompetitorsRuntime.ts';
+import { incomeOpportunityReviewRouter } from './src/routes/incomeOpportunityReviewRuntime.ts';
 import { createGscCommerceRouter } from './src/routes/gscCommerceRuntime.ts';
 import type { GscBuyerCheckoutClaim } from './src/db/gscBuyerCheckoutTokenStore.ts';
 import { createFlutterwaveHostedCheckout } from './src/lib/flutterwaveHostedCheckout.ts';
@@ -315,6 +316,7 @@ async function startServer() {
 
   // Authenticated Global Sales Command APIs share Jerry's singleton PostgreSQL pool and Firebase owner identity.
   app.use('/api/gsc', gscCompetitorRouter);
+  app.use('/api', incomeOpportunityReviewRouter);
   app.use('/api/gsc', createGscCommerceRouter({
     pool,
     requireAuth,
