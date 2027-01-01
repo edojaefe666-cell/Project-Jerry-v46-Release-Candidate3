@@ -46,6 +46,24 @@ export function parseOpportunityScan(options: OpportunityScanParseOptions): Oppo
     if (item.kind !== 'Business' && item.kind !== 'Investment') {
       throw new Error('Research model returned an invalid opportunity kind.');
     }
+    const allowedOpportunityTypes = ['paid_work', 'productized_service', 'sponsorship', 'grant', 'affiliate', 'free_airdrop', 'other'] as const;
+    if (typeof item.opportunityType !== 'string' || !allowedOpportunityTypes.includes(item.opportunityType as typeof allowedOpportunityTypes[number])) {
+      throw new Error('Research model returned an invalid opportunity type.');
+    }
+    if (!Array.isArray(item.countryAvailability) || item.countryAvailability.length > 20 ||
+        item.countryAvailability.some((country) => typeof country !== 'string' || !/^[A-Z]{2}$/.test(country))) {
+      throw new Error('Research model returned invalid country availability; use source-supported ISO alpha-2 codes.');
+    }
+    const countryAvailability = [...new Set(item.countryAvailability as string[])];
+    if (item.upfrontCostUsd !== null &&
+        (typeof item.upfrontCostUsd !== 'number' || !Number.isFinite(item.upfrontCostUsd) || item.upfrontCostUsd < 0)) {
+      throw new Error('Research model returned an invalid upfront cost.');
+    }
+    const upfrontCostUsd = item.upfrontCostUsd as number | null;
+    if (item.opportunityType === 'free_airdrop' && upfrontCostUsd !== null && upfrontCostUsd > 0) {
+      throw new Error('A fee-gated token claim cannot be classified as a free airdrop.');
+    }
+    const eligibilityEvidence = textField('eligibilityEvidence', 800);
     const listField = (key: string): string[] => Array.isArray(item[key])
       ? (item[key] as unknown[]).filter((value): value is string => typeof value === 'string')
         .map((value) => value.trim().slice(0, 500)).filter(Boolean).slice(0, 8)
@@ -60,6 +78,12 @@ export function parseOpportunityScan(options: OpportunityScanParseOptions): Oppo
       profitabilityAnalysis: textField('profitabilityAnalysis'),
       riskAnalysis: textField('riskAnalysis'),
       estimatedCapitalUsd: item.estimatedCapitalUsd,
+      opportunityType: item.opportunityType as typeof allowedOpportunityTypes[number],
+      countryAvailability,
+      upfrontCostUsd,
+      eligibilityEvidence,
+      eligibilityStatus: 'not_verified',
+      executionReadiness: 'research_only',
       capitalFit: item.estimatedCapitalUsd <= availableCapitalUsd ? 'within_budget' : 'above_budget',
       verifiedSources: [],
       sourceReferences,

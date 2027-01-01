@@ -290,6 +290,13 @@ export interface OpportunityAlert {
   profitabilityAnalysis: string;
   riskAnalysis: string;
   estimatedCapitalUsd: number;
+  opportunityType?: 'paid_work' | 'productized_service' | 'sponsorship' | 'grant' | 'affiliate' | 'free_airdrop' | 'other';
+  /** Source-reported only; country eligibility remains unverified until authoritative checks. */
+  countryAvailability?: string[];
+  upfrontCostUsd?: number | null;
+  eligibilityEvidence?: string;
+  eligibilityStatus?: 'not_verified';
+  executionReadiness?: 'research_only';
   /** Empty unless independently verified; sourceReferences are retrieved references only. */
   verifiedSources: Array<{ title: string; uri: string }>;
   sourceReferences?: Array<{ title: string; uri: string; publishedDate: string | null }>;
