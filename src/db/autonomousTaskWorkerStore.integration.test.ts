@@ -1,4 +1,4 @@
-import test from 'node:test';
+import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { createPool } from './index.ts';
@@ -21,6 +21,8 @@ import {
 
 const enabled=process.env.JERRY_TASK_EXECUTION_TEST_DATABASE==='1';
 const databaseName=process.env.SQL_DB_NAME??'';
+let sharedTestPool: ReturnType<typeof createPool> | undefined;
+after(async () => { await sharedTestPool?.end(); });
 
 function task(id:string) {
   return {
@@ -37,7 +39,7 @@ test('durable task queue claims atomically, retries safely, verifies independent
   assert.notEqual(process.env.NODE_ENV,'production');
   assert.ok(process.env.SQL_HOST&&process.env.SQL_USER&&/test|tenant/i.test(databaseName),
     'A disposable PostgreSQL database is required.');
-  const pool=createPool();
+  const pool=sharedTestPool ??= createPool();
   const suffix=randomUUID();
   const ownerUid=`worker-owner-${suffix}`;
   const email=`${suffix}@worker.invalid`;
@@ -256,7 +258,6 @@ test('durable task queue claims atomically, retries safely, verifies independent
     assert.deepEqual(staleEvents.rows.map(x=>x.event_type),['enqueued','blocked']);
   } finally {
     // Queue and audit events are append-only. The uniquely scoped fixture is retained only in disposable CI.
-    await pool.end();
   }
 });
 
@@ -373,6 +374,5 @@ test('income opportunity review worker claims only zero-spend tasks and complete
     assert.equal(JSON.parse(String(task?.deliverableOutput)).status, 'pending_owner_review');
     assert.equal(JSON.parse(String(task?.deliverableOutput)).opportunityId, opportunity.opportunityId);
   } finally {
-    await pool.end();
   }
 });
