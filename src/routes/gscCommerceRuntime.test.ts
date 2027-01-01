@@ -181,7 +181,7 @@ test('public buyer preview returns exact approved offer terms without requiring 
   const pool = new FakePool();
   pool.nextRows = [{
     ownerUid: 'firebase-owner-123', orderId: 'order-1', tokenStatus: 'issued',
-    expiresAt: '2026-12-30T12:00:00.000Z', orderStatus: 'proposal_approved',
+    expiresAt: '2027-01-02T12:00:00.000Z', orderStatus: 'proposal_approved',
     offerId: 'offer-1', amountMinorUnits: '2500', currency: 'USD', termsVersion: 'v1',
     ownerApprovalRef: 'approval-1', offerStatus: 'approved', offerOwnerApprovalRef: 'offer-approval-1',
     title: 'Test offer', termsText: 'Full buyer terms covering delivery, refunds and support.',
@@ -222,7 +222,7 @@ test('public buyer checkout validates identity, terms and country before provide
   const emailHmac = createHmac('sha256', 'test-gsc-email-hmac-secret-at-least-32-bytes').update(email).digest('hex');
   pool.claimRows = [{
     ownerUid: 'firebase-owner-123', orderId: 'order-1', tokenStatus: 'issued',
-    expiresAt: '2026-12-30T12:00:00.000Z', paymentOrderId: null,
+    expiresAt: '2027-01-02T12:00:00.000Z', paymentOrderId: null,
     orderStatus: 'proposal_approved', offerId: 'offer-1', amountMinorUnits: '2500',
     currency: 'USD', termsVersion: 'v1', ownerApprovalRef: 'approval-1',
     offerStatus: 'approved', customerEmailHmac: emailHmac, eligibleCountries: ['US'],
@@ -255,7 +255,7 @@ test('public buyer checkout rejects a customer identity mismatch without invokin
   const pool = new FakePool();
   pool.claimRows = [{
     ownerUid: 'firebase-owner-123', orderId: 'order-1', tokenStatus: 'issued',
-    expiresAt: '2026-12-30T12:00:00.000Z', paymentOrderId: null,
+    expiresAt: '2027-01-02T12:00:00.000Z', paymentOrderId: null,
     orderStatus: 'proposal_approved', offerId: 'offer-1', amountMinorUnits: '2500',
     currency: 'USD', termsVersion: 'v1', ownerApprovalRef: 'approval-1',
     offerStatus: 'approved', customerEmailHmac: 'a'.repeat(64), eligibleCountries: ['US'],
