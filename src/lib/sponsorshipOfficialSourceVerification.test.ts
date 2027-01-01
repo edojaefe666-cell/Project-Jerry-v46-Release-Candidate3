@@ -67,3 +67,31 @@ test('fails closed when no official domains are configured', async () => {
     programmeName: 'Jerry Innovation Pilot', approvedDomains: [], transport, resolve,
   }), /No owner-approved/);
 });
+
+test('official source capture returns claim excerpts bound to the fetched page hash and timestamp', async () => {
+  const claimHtml = '<html><head><title>Funding</title></head><body><p>Eligible Nigerian startups may apply.</p><p>Applications close on 30 January 2027.</p><p>The grant provides USD 5,000 in cloud credits.</p><p>No application fee is charged.</p></body></html>';
+  const result = await verifySponsorshipOfficialSource({
+    url: 'https://programmes.example.org/jerry',
+    sponsorName: 'Example Foundation',
+    programmeName: 'Jerry Innovation Pilot',
+    approvedDomains: ['example.org'],
+    transport: async () => ({
+      status: 200,
+      headers: { get: (name: string) => name === 'content-type' ? 'text/html; charset=utf-8' : null },
+      body: claimHtml,
+    }),
+    resolve,
+    now: () => new Date('2026-12-21T15:00:00.000Z'),
+  });
+  assert.equal(result.claimEvidence.sourceUrl, 'https://programmes.example.org/jerry');
+  assert.equal(result.claimEvidence.fetchedAt, result.fetchedAt);
+  assert.equal(result.claimEvidence.sourceContentSha256, result.contentSha256);
+  assert.ok(result.claimEvidence.candidates.some(item => item.category === 'eligibility'));
+  assert.ok(result.claimEvidence.candidates.some(item => item.category === 'geography'));
+  assert.ok(result.claimEvidence.candidates.some(item => item.category === 'deadline'));
+  assert.ok(result.claimEvidence.candidates.some(item => item.category === 'funding'));
+  assert.ok(result.claimEvidence.candidates.some(item => item.category === 'fees'));
+  assert.ok(result.claimEvidence.candidates.every(item =>
+    item.verificationStatus === 'not_verified' && item.reviewStatus === 'human_verification_required'
+  ));
+});

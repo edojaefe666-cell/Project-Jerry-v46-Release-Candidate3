@@ -33,6 +33,10 @@ function requiredText(value: string, label: string, max = 200): string {
   return normalized;
 }
 
+function databaseDate(value: unknown): Date {
+  return value instanceof Date ? value : new Date(String(value));
+}
+
 function verifierSecret(secret: string): Buffer {
   if (typeof secret !== 'string' || Buffer.byteLength(secret, 'utf8') < 32) {
     throw new Error('Capability verifier secret must contain at least 32 bytes.');
@@ -159,8 +163,8 @@ export async function verifyOwnerCapabilityVerification(
   const row = result.rows[0];
   if (Number(row.owner_id) !== owner.userId || row.status !== 'current' ||
       row.outcome !== 'passed' || row.revoked_at !== null) return false;
-  const issuedAt = new Date(String(row.issued_at));
-  const expiresAt = new Date(String(row.expires_at));
+  const issuedAt = databaseDate(row.issued_at);
+  const expiresAt = databaseDate(row.expires_at);
   if (!Number.isFinite(issuedAt.getTime()) || !Number.isFinite(expiresAt.getTime()) ||
       issuedAt > now || expiresAt <= now || expiresAt <= issuedAt) return false;
   const evidence: SignedEvidence = {
@@ -175,6 +179,68 @@ export async function verifyOwnerCapabilityVerification(
   };
   if (!/^[a-f0-9]{64}$/.test(evidence.evidenceDigest)) return false;
   return signatureMatches(evidence, String(row.signature), secret);
+}
+
+export interface OwnerCapabilityEvidenceProjection {
+  verificationId: string;
+  agentId: string;
+  capabilityId: string;
+  verifierVersion: string;
+  evidenceDigest: string;
+  issuedAt: string;
+  expiresAt: string;
+}
+
+/** List exact verification IDs safe to bind into a one-time activation approval. */
+export async function listVerifiedOwnerCapabilityEvidence(
+  queryable: WorkforceRegistryQueryable,
+  authenticatedOwnerUid: string,
+  agentIdInput: string,
+  secret: string,
+  now = new Date(),
+): Promise<OwnerCapabilityEvidenceProjection[]> {
+  const owner = await resolveOwnerIdentity(queryable, authenticatedOwnerUid);
+  const agentId = requiredText(agentIdInput, 'agent ID', 128);
+  verifierSecret(secret);
+  if (!(now instanceof Date) || !Number.isFinite(now.getTime())) return [];
+  const result = await queryable.query(
+    `SELECT v.verification_id
+       FROM jerry_agent_capability_verifications v
+       JOIN jerry_agents a
+         ON a.owner_id=v.owner_id AND a.agent_id=v.agent_id
+      WHERE v.owner_id=$1 AND v.agent_id=$2
+        AND a.status <> 'disabled'
+        AND v.status='current' AND v.outcome='passed'
+        AND v.issued_at <= $3 AND v.expires_at > $3
+        AND v.revoked_at IS NULL
+      ORDER BY v.verification_id LIMIT 100`,
+    [owner.userId,agentId,now],
+  );
+  const verified: OwnerCapabilityEvidenceProjection[] = [];
+  for (const row of result.rows) {
+    const verificationId = String(row.verification_id);
+    if (!await verifyOwnerCapabilityVerification(queryable, authenticatedOwnerUid, verificationId, secret, now)) continue;
+    const exact = await queryable.query(
+      `SELECT verification_id,agent_id,capability_id,verifier_version,evidence_digest,issued_at,expires_at
+         FROM jerry_agent_capability_verifications
+        WHERE owner_id=$1 AND agent_id=$2 AND verification_id=$3
+          AND status='current' AND outcome='passed' AND revoked_at IS NULL
+          AND issued_at <= $4 AND expires_at > $4`,
+      [owner.userId,agentId,verificationId,now],
+    );
+    if (exact.rows.length !== 1) continue;
+    const evidence = exact.rows[0];
+    verified.push({
+      verificationId: String(evidence.verification_id),
+      agentId: String(evidence.agent_id),
+      capabilityId: String(evidence.capability_id),
+      verifierVersion: String(evidence.verifier_version),
+      evidenceDigest: String(evidence.evidence_digest),
+      issuedAt: databaseDate(evidence.issued_at).toISOString(),
+      expiresAt: databaseDate(evidence.expires_at).toISOString(),
+    });
+  }
+  return verified;
 }
 
 /** Return only unexpired, owner-scoped, available-agent evidence with valid HMACs. */
@@ -200,8 +266,8 @@ export async function listVerifiedOwnerCapabilityKeys(
   );
   const verified = new Set<string>();
   for (const row of result.rows as Array<Record<string, unknown>>) {
-    const issuedAt = new Date(String(row.issued_at));
-    const expiresAt = new Date(String(row.expires_at));
+    const issuedAt = databaseDate(row.issued_at);
+    const expiresAt = databaseDate(row.expires_at);
     const evidence: SignedEvidence = {
       ownerId: owner.userId,
       agentId: String(row.agent_id),
@@ -221,6 +287,48 @@ export async function listVerifiedOwnerCapabilityKeys(
   return verified;
 }
 
+
+export interface OwnerWorkforceAgentAdminProjection {
+  id: string;
+  status: 'paused' | 'available' | 'disabled';
+  executionMode: 'advisory' | 'execution';
+  capabilityTags: string[];
+  activeAuthorizationEpoch?: number;
+  authorizationStopEpoch?: number;
+}
+
+export async function listOwnerWorkforceAgents(
+  queryable: WorkforceRegistryQueryable,
+  authenticatedOwnerUid: string,
+): Promise<OwnerWorkforceAgentAdminProjection[]> {
+  const owner = await resolveOwnerIdentity(queryable, authenticatedOwnerUid);
+  const result = await queryable.query(
+    `SELECT a.agent_id,a.status,a.execution_mode,a.capability_tags,
+            g.authorization_epoch,g.stop_epoch
+       FROM jerry_agents a
+       LEFT JOIN jerry_workforce_activation_authorizations g
+         ON g.owner_id=a.owner_id AND g.agent_id=a.agent_id AND g.revoked_at IS NULL
+      WHERE a.owner_id=$1
+      ORDER BY a.updated_at DESC,a.agent_id
+      LIMIT 100`,
+    [owner.userId],
+  );
+  return result.rows.map(row => {
+    const raw = row.capability_tags;
+    let tags: unknown = raw;
+    if (typeof raw === 'string') {
+      try { tags = JSON.parse(raw); } catch { tags = []; }
+    }
+    return {
+      id: String(row.agent_id),
+      status: row.status as OwnerWorkforceAgentAdminProjection['status'],
+      executionMode: row.execution_mode as OwnerWorkforceAgentAdminProjection['executionMode'],
+      capabilityTags: Array.isArray(tags) ? tags.filter((item): item is string => typeof item === 'string') : [],
+      ...(row.authorization_epoch == null ? {} : { activeAuthorizationEpoch: Number(row.authorization_epoch) }),
+      ...(row.stop_epoch == null ? {} : { authorizationStopEpoch: Number(row.stop_epoch) }),
+    };
+  });
+}
 
 export interface OwnerWorkforceAgentProjection {
   id: string;

@@ -139,3 +139,13 @@ The audit found that the previous daily/weekly/monthly progress formulas added v
 ## Acceptance status
 
 **$100/day: NOT PROVEN. Stage 2: NOT COMPLETE. Live earning/withdrawal: NOT LIVE-VERIFIED. iOS/Windows/macOS: NOT IMPLEMENTED IN THIS CANDIDATE.** Do not change these labels until the exact evidence described above exists.
+
+
+## Cross-platform commercial requirement (confirmed)
+
+Jerry must operate as one coordinated product on **macOS, Android 15 (API 35), Windows and iOS**. It must use the same authenticated identity, customer/prospect pipeline, owner-approved offers, canonical commerce orders, provider settlement and reconciliation records, double-entry journal, fulfilment evidence and net-profit reporting across all four clients.
+
+The product must target customers and legitimate revenue channels across platform ecosystems and geographies, including direct web sales, app stores and platform marketplaces where eligible, developer ecosystems, SaaS/integration directories, affiliate/referral channels, paid automation/software services, productized services, bounties, grants and sponsorships. Each channel remains subject to eligibility, customer consent, platform terms, fee/tax review, provider availability and owner authorization.
+
+**Implementation status remains incomplete:** the audited candidate contains Android-native shell evidence, but no verified iOS, Windows or macOS client/build/release evidence. Do not describe Jerry as cross-platform ready until each client passes build, installation, authentication, shared-state, commerce, financial-reporting and security tests. Android-only verification is insufficient.
+

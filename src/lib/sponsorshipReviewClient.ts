@@ -124,3 +124,31 @@ export const createSponsorshipOpportunity = (input: CreateSponsorshipOpportunity
     '/api/gsc/sponsorship/opportunities',
     { method: 'POST', body: JSON.stringify(input) },
   );
+
+export type SponsorshipClaimDecision = 'confirmed_by_owner' | 'rejected_by_owner' | 'needs_more_evidence';
+export const recordSponsorshipClaimReview = (
+  opportunityId: string,
+  input: {
+    sourceEventId: string;
+    sourceContentSha256: string;
+    candidateIndex: number;
+    decision: SponsorshipClaimDecision;
+    note?: string;
+  },
+) => apiJson<{
+  eventId: string;
+  review: {
+    sourceEventId: string;
+    sourceContentSha256: string;
+    candidateIndex: number;
+    category: string;
+    excerptSha256: string;
+    decision: SponsorshipClaimDecision;
+    ownerReviewedAt: string;
+    automatedVerification: 'not_verified';
+  };
+  recorded: true;
+  submissionAuthorized: false;
+}>(`${base(opportunityId)}/claim-reviews`, {
+  method: 'POST', body: JSON.stringify(input),
+});

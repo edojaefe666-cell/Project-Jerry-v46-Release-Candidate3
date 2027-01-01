@@ -5,7 +5,7 @@ import { assessOpportunityCandidate, decideOpportunityAction } from './autonomou
 const base = {
   id: 'opp-1', kind: 'free_airdrop' as const, officialUrl: 'https://project.example/airdrop',
   discoveredAt: '2026-12-19T10:00:00.000Z', geography: ['US','NG'],
-  eligibility: 'verified_eligible' as const, deadlineAt: '2027-01-01T00:00:00.000Z',
+  eligibility: 'verified_eligible' as const, deadlineAt: '2027-01-02T00:00:00.000Z',
   requiresPayment: false, requiresWalletSignature: false, bindingTerms: false,
   sourceEvidenceRefs: ['official-page-snapshot:1'],
 };
@@ -46,14 +46,15 @@ test('receipt verification and ledger posting require independently verified evi
 });
 
 test('candidate triage prepares only non-binding, verified, no-fee candidates', () => {
-  assert.equal(assessOpportunityCandidate(base,new Date('2026-12-19T12:00:00.000Z')).disposition,'prepare_draft');
-  assert.equal(assessOpportunityCandidate({...base,requiresPayment:true}).disposition,'reject');
-  assert.equal(assessOpportunityCandidate({...base,eligibility:'uncertain'}).disposition,'owner_review');
-  assert.equal(assessOpportunityCandidate({...base,requiresWalletSignature:true}).disposition,'owner_review');
-  assert.equal(assessOpportunityCandidate({...base,bindingTerms:true}).disposition,'owner_review');
-  assert.equal(assessOpportunityCandidate({...base,eligibility:'verified_ineligible'}).disposition,'reject');
-  assert.equal(assessOpportunityCandidate({...base,sourceEvidenceRefs:[]}).disposition,'reject');
-  assert.equal(assessOpportunityCandidate({...base,deadlineAt:'2026-01-01T00:00:00.000Z'},new Date('2026-12-19T12:00:00.000Z')).disposition,'reject');
+  const testNow = new Date('2026-12-19T12:00:00.000Z');
+  assert.equal(assessOpportunityCandidate(base,testNow).disposition,'prepare_draft');
+  assert.equal(assessOpportunityCandidate({...base,requiresPayment:true},testNow).disposition,'reject');
+  assert.equal(assessOpportunityCandidate({...base,eligibility:'uncertain'},testNow).disposition,'owner_review');
+  assert.equal(assessOpportunityCandidate({...base,requiresWalletSignature:true},testNow).disposition,'owner_review');
+  assert.equal(assessOpportunityCandidate({...base,bindingTerms:true},testNow).disposition,'owner_review');
+  assert.equal(assessOpportunityCandidate({...base,eligibility:'verified_ineligible'},testNow).disposition,'reject');
+  assert.equal(assessOpportunityCandidate({...base,sourceEvidenceRefs:[]},testNow).disposition,'reject');
+  assert.equal(assessOpportunityCandidate({...base,deadlineAt:'2026-01-01T00:00:00.000Z'},testNow).disposition,'reject');
 });
 
 test('unknown actions default to blocked', () => {

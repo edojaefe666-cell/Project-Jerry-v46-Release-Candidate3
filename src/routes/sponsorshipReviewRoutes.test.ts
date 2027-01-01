@@ -68,7 +68,7 @@ test('sponsorship review API cannot record an application submission or submissi
 
 test('owner review API cannot forge server-generated source or fit evidence events', async () => {
   await withApi(ownerAuth, async url => {
-    for (const eventType of ['source_checked', 'fit_scored']) {
+    for (const eventType of ['source_checked', 'fit_scored', 'fulfilment_verified', 'agreement_verified', 'settlement_reconciled', 'funds_received', 'award_verified']) {
       const response = await fetch(`${url}/api/gsc/sponsorship/opportunities/00000000-0000-4000-8000-000000000001/review-events`, {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
@@ -115,5 +115,99 @@ test('non-owner cannot create sponsorship opportunities', async () => {
       }),
     });
     assert.equal(response.status, 403);
+  });
+});
+
+test('claim review endpoint validates required source-bound decision fields before database access', async () => {
+  await withApi(ownerAuth, async url => {
+    const response = await fetch(`${url}/api/gsc/sponsorship/opportunities/00000000-0000-4000-8000-000000000001/claim-reviews`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ decision: 'confirmed_by_owner', candidateIndex: -1 }),
+    });
+    assert.equal(response.status, 400);
+  });
+});
+
+test('non-owner cannot submit a sponsorship claim review decision', async () => {
+  await withApi(otherAuth, async url => {
+    const response = await fetch(`${url}/api/gsc/sponsorship/opportunities/00000000-0000-4000-8000-000000000001/claim-reviews`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        sourceEventId: '11111111-2222-4333-8444-555555555555',
+        sourceContentSha256: 'a'.repeat(64), candidateIndex: 0, decision: 'confirmed_by_owner',
+      }),
+    });
+    assert.equal(response.status, 403);
+  });
+});
+
+test('generic owner review endpoint cannot forge structured sponsorship claim-review evidence', async () => {
+  await withApi(ownerAuth, async url => {
+    const response = await fetch(`${url}/api/gsc/sponsorship/opportunities/00000000-0000-4000-8000-000000000001/review-events`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        eventType: 'eligibility_reviewed',
+        evidenceReference: 'a'.repeat(64),
+        details: { claimReview: { decision: 'confirmed_by_owner', automatedVerification: 'not_verified' } },
+      }),
+    });
+    assert.equal(response.status, 400);
+  });
+});
+
+test('sponsorship lifecycle projection is owner-only before storage access', async () => {
+  await withApi(otherAuth, async url => {
+    const response = await fetch(`${url}/api/gsc/sponsorship/opportunities/00000000-0000-4000-8000-000000000001/lifecycle`);
+    assert.equal(response.status, 403);
+  });
+});
+
+test('sponsorship lifecycle projection rejects malformed opportunity identifiers', async () => {
+  await withApi(ownerAuth, async url => {
+    const response = await fetch(`${url}/api/gsc/sponsorship/opportunities/not-a-uuid/lifecycle`);
+    assert.equal(response.status, 400);
+  });
+});
+
+test('recognition owner-decision endpoint validates snapshot binding before storage access', async () => {
+  await withApi(ownerAuth, async url => {
+    const response = await fetch(`${url}/api/gsc/sponsorship/opportunities/00000000-0000-4000-8000-000000000001/recognition-reviews/00000000-0000-4000-8000-000000000002/owner-decision`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ decision: 'approved_for_accounting_review' }),
+    });
+    assert.equal(response.status, 400);
+  });
+});
+
+test('non-owner cannot record sponsorship recognition approval', async () => {
+  await withApi(otherAuth, async url => {
+    const response = await fetch(`${url}/api/gsc/sponsorship/opportunities/00000000-0000-4000-8000-000000000001/recognition-reviews/00000000-0000-4000-8000-000000000002/owner-decision`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ evidenceSnapshotSha256: 'a'.repeat(64), decision: 'approved_for_accounting_review' }),
+    });
+    assert.equal(response.status, 403);
+  });
+});
+
+test('persisted recognition builder validates agreement reference before storage access', async () => {
+  await withApi(ownerAuth, async url => {
+    const response = await fetch(`${url}/api/gsc/sponsorship/opportunities/00000000-0000-4000-8000-000000000001/recognition-reviews/build`, {
+      method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({agreementReference:' '}),
+    });
+    assert.equal(response.status,400);
+  });
+});
+
+test('non-owner cannot build persisted sponsorship recognition reviews', async () => {
+  await withApi(otherAuth, async url => {
+    const response = await fetch(`${url}/api/gsc/sponsorship/opportunities/00000000-0000-4000-8000-000000000001/recognition-reviews/build`, {
+      method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({agreementReference:'agreement-123'}),
+    });
+    assert.equal(response.status,403);
   });
 });
