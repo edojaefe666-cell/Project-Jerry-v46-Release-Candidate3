@@ -46,6 +46,7 @@ test('receipt verification and ledger posting require independently verified evi
 });
 
 test('candidate triage prepares only non-binding, verified, no-fee candidates', () => {
+  const now = new Date('2026-12-19T12:00:00.000Z');
   const testNow = new Date('2026-12-19T12:00:00.000Z');
   assert.equal(assessOpportunityCandidate(base,testNow).disposition,'prepare_draft');
   assert.equal(assessOpportunityCandidate({...base,requiresPayment:true},testNow).disposition,'reject');
