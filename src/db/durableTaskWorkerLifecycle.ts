@@ -245,17 +245,23 @@ export interface StaleStopEpochQueueRow {
 export async function blockStaleDurableTaskQueueItems(
   client: PoolClient,
   currentStopEpoch: number,
+  executionKind?: string,
 ): Promise<StaleStopEpochQueueRow[]> {
   if (!Number.isSafeInteger(currentStopEpoch) || currentStopEpoch < 0) {
     throw new Error('DURABLE_TASK_STOP_EPOCH_INVALID: current STOP epoch must be a non-negative safe integer.');
   }
+  if (executionKind !== undefined && !/^[a-z][a-z0-9_]{0,63}$/.test(executionKind)) {
+    throw new Error('DURABLE_TASK_KIND_INVALID: recovery execution kind must be canonical.');
+  }
+  const kindFilter = executionKind === undefined ? '' : ' AND execution_kind=$2';
+  const values = executionKind === undefined ? [currentStopEpoch] : [currentStopEpoch, executionKind];
   const result = await client.query(
     `UPDATE jerry_task_execution_queue
         SET status='blocked',lease_owner=NULL,lease_expires_at=NULL,heartbeat_at=NULL,
             last_error='shared_stop_epoch_changed',updated_at=now()
-      WHERE stop_epoch<>$1 AND status IN ('queued','retry_wait','claimed')
+      WHERE stop_epoch<>$1 AND status IN ('queued','retry_wait','claimed')${kindFilter}
       RETURNING owner_id,queue_id,execution_id,task_id,stop_epoch`,
-    [currentStopEpoch],
+    values,
   );
   return result.rows as StaleStopEpochQueueRow[];
 }
@@ -273,14 +279,21 @@ export interface ExpiredDurableTaskQueueRow {
 /** Lock exhausted expired claims so only one worker performs their terminal projection. */
 export async function lockExpiredDurableTaskQueueItems(
   client: PoolClient,
+  executionKind?: string,
 ): Promise<ExpiredDurableTaskQueueRow[]> {
+  if (executionKind !== undefined && !/^[a-z][a-z0-9_]{0,63}$/.test(executionKind)) {
+    throw new Error('DURABLE_TASK_KIND_INVALID: recovery execution kind must be canonical.');
+  }
+  const kindFilter = executionKind === undefined ? '' : ' AND q.execution_kind=$1';
+  const values = executionKind === undefined ? [] : [executionKind];
   const result = await client.query(
     `SELECT q.owner_id,q.queue_id,q.execution_id,q.task_id,q.lease_owner,q.stop_epoch,u.uid AS owner_uid
        FROM jerry_task_execution_queue q
        JOIN users u ON u.id=q.owner_id
       WHERE q.status='claimed' AND q.lease_expires_at<=now()
-        AND q.attempt_count>=q.max_attempts
+        AND q.attempt_count>=q.max_attempts${kindFilter}
       FOR UPDATE OF q SKIP LOCKED`,
+    values,
   );
   return result.rows as ExpiredDurableTaskQueueRow[];
 }
@@ -342,8 +355,9 @@ export async function processStaleDurableTaskQueueItems(
   currentStopEpoch: number,
   actorId: string,
   projectInterruption: (row: StaleStopEpochQueueRow) => Promise<void>,
+  executionKind?: string,
 ): Promise<number> {
-  const rows = await blockStaleDurableTaskQueueItems(client, currentStopEpoch);
+  const rows = await blockStaleDurableTaskQueueItems(client, currentStopEpoch, executionKind);
   for (const row of rows) {
     const item = {
       ownerId: Number(row.owner_id),
@@ -365,8 +379,9 @@ export async function processExpiredDurableTaskQueueItems(
   actorId: string,
   reason: string,
   projectInterruption: (row: ExpiredDurableTaskQueueRow) => Promise<void>,
+  executionKind?: string,
 ): Promise<number> {
-  const rows = await lockExpiredDurableTaskQueueItems(client);
+  const rows = await lockExpiredDurableTaskQueueItems(client, executionKind);
   for (const row of rows) {
     const item: DurableTaskQueueIdentity = {
       ownerId: Number(row.owner_id),
