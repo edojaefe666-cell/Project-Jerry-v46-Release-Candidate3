@@ -198,6 +198,11 @@
       "filename": "0045_stage2_financial_payment_payout_records.sql",
       "sha256": "8203c0082ec00ff199fe183dcb6323258efbedd376de88855a5ca0af07d96678",
       "provenance": "repository_snapshot"
+    },
+    {
+      "filename": "0046_stage2_sponsorship_airdrop_records.sql",
+      "sha256": "f24c5968c6447a29a1c23a27ea2c404e90a46e15247f7e6433260642b916b0fa",
+      "provenance": "repository_snapshot"
     }
   ]
 }
