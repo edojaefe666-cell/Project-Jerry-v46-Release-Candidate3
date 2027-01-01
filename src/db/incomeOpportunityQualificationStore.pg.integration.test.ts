@@ -6,7 +6,7 @@ import { createPool } from './index.ts';
 import { appendIncomeOpportunityQualificationCandidate, readIncomeOpportunityQualificationCandidates } from './incomeOpportunityQualificationStore.ts';
 import { upsertIncomeOpportunity } from './incomeOpportunityStore.ts';
 import { INCOME_OPPORTUNITY_QUALIFICATION_SCHEMA_VERSION, type PersistedIncomeOpportunityQualificationCandidate } from '../lib/incomeOpportunityQualificationCandidate.ts';
-const migrationPath=new URL('../../drizzle/0089_income_opportunity_qualification_candidates.sql',import.meta.url);
+const migrationPath=new URL('../../drizzle/0092_income_opportunity_qualification_candidates.sql',import.meta.url);
 test('PostgreSQL qualification candidates enforce owner isolation, current capture and immutability',async()=>{
  const pool=createPool(),ownerA=`qualification-owner-a-${randomUUID()}`,ownerB=`qualification-owner-b-${randomUUID()}`,opportunityUrl='https://example.org/opportunity/qualification-integration',capturedAt='2026-12-26T10:00:00.000Z',captureId=randomUUID(),digest='a'.repeat(64);let opportunityId='';
  try{
