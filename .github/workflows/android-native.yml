@@ -16,6 +16,7 @@ on:
       - "reconcile/jerry-owner-only-auth"
       - "fix/android-api35-recovery-dialog-foreground"
       - "stage2/commercial-evidence-engine"
+      - "stage2/durable-autonomous-task-worker"
     paths:
       - "android-native/**"
       - "src/**"
