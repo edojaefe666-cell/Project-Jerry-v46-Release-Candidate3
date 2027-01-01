@@ -305,9 +305,19 @@ test('PostgreSQL tenant isolation: workspace, approvals, idempotency, tasks, led
     assert.equal(summariesB.some((item) => item.headline === 'A'), false);
 
     await new Promise((resolve) => setTimeout(resolve, 10));
-    const recoveryA = await recoverStaleTaskExecutions(userA.uid, userA.email, 0);
-    const afterB = await getWorkspaceForUser(userB.uid, userB.email);
-    assert.ok(recoveryA.recoveredCount >= 1);
+    const [recoveryA, recoveryB] = await Promise.all([
+      recoverStaleTaskExecutions(userA.uid, userA.email, 0),
+      recoverStaleTaskExecutions(userB.uid, userB.email, 0),
+    ]);
+    const [afterA, afterB] = await Promise.all([
+      getWorkspaceForUser(userA.uid, userA.email),
+      getWorkspaceForUser(userB.uid, userB.email),
+    ]);
+    assert.equal(recoveryA.recoveredCount, 0,
+      'Legacy stale recovery must leave User A executions owned by the durable queue untouched.');
+    assert.equal(recoveryB.recoveredCount, 0,
+      'Legacy stale recovery must leave User B executions owned by the durable queue untouched.');
+    assert.equal(afterA?.tasks.find((item) => item.id === auditTaskId)?.status, 'running');
     assert.equal(afterB?.tasks.find((item) => item.id === auditTaskId)?.status, 'running',
       'User A recovery must not change User B audit task state.');
   } finally {
