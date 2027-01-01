@@ -176,7 +176,7 @@ export async function claimNextWorkspaceAuditTask(workerIdInput: string): Promis
         [ownerId,executionId,taskId,String(owner.rows[0]?.uid ?? workerId),
          JSON.stringify({reason:'shared_stop_epoch_changed',previousStopEpoch:Number(row.stop_epoch),currentStopEpoch:lease.epoch})],
       );
-    });
+    }, 'workspace_audit');
 
     const exhaustedReason='worker_lease_expired_after_retry_limit';
     await processExpiredDurableTaskQueueItems(client,workerId,exhaustedReason,async row => {
@@ -196,7 +196,7 @@ export async function claimNextWorkspaceAuditTask(workerIdInput: string): Promis
         [ownerId,executionId,taskId,String(row.owner_uid),
          JSON.stringify({reason:exhaustedReason,retriesExhausted:true})],
       );
-    });
+    }, 'workspace_audit');
 
     const claimed = await claimDurableTaskQueueItem(client, {
       executionKind: 'workspace_audit',
