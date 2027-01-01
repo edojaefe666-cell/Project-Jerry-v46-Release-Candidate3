@@ -5,7 +5,7 @@ import { assessOpportunityCandidate, decideOpportunityAction } from './autonomou
 const base = {
   id: 'opp-1', kind: 'free_airdrop' as const, officialUrl: 'https://project.example/airdrop',
   discoveredAt: '2026-12-19T10:00:00.000Z', geography: ['US','NG'],
-  eligibility: 'verified_eligible' as const, deadlineAt: '2027-01-01T00:00:00.000Z',
+  eligibility: 'verified_eligible' as const, deadlineAt: '2027-01-02T00:00:00.000Z',
   requiresPayment: false, requiresWalletSignature: false, bindingTerms: false,
   sourceEvidenceRefs: ['official-page-snapshot:1'],
 };
