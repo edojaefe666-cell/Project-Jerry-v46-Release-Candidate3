@@ -92,7 +92,7 @@ test('previews only the exact current owner-approved offer and returns its full 
   const pool = new FakePool();
   pool.previewRows = [{
     ownerUid: 'owner-1', orderId: 'order-1', tokenStatus: 'issued',
-    expiresAt: '2026-12-30T12:00:00.000Z', orderStatus: 'proposal_approved',
+    expiresAt: '2027-01-02T12:00:00.000Z', orderStatus: 'proposal_approved',
     offerId: 'offer-1', amountMinorUnits: '2500', currency: 'USD', termsVersion: 'v1',
     ownerApprovalRef: 'approval', offerStatus: 'approved', offerOwnerApprovalRef: 'offer-approval',
     title: 'Test offer', termsText: 'Full buyer terms covering delivery, refunds and support.',
@@ -112,7 +112,7 @@ test('claims a buyer token once and binds it to the exact customer email HMAC', 
   const token = 'A'.repeat(43);
   pool.claimRows = [{
     ownerUid: 'owner-1', orderId: 'order-1', tokenStatus: 'issued',
-    expiresAt: '2026-12-30T12:00:00.000Z', paymentOrderId: null,
+    expiresAt: '2027-01-02T12:00:00.000Z', paymentOrderId: null,
     orderStatus: 'proposal_approved', offerId: 'offer-1', amountMinorUnits: '2500',
     currency: 'USD', termsVersion: 'v1', ownerApprovalRef: 'owner-approval-1',
     offerStatus: 'approved', customerEmailHmac: hmac, eligibleCountries: ['US'],
@@ -133,7 +133,7 @@ test('claims a buyer token once and binds it to the exact customer email HMAC', 
 test('rejects a wrong customer identity, expired token and unsafe token replay states', async () => {
   const wrong = new FakePool();
   wrong.claimRows = [{
-    ownerUid: 'owner-1', orderId: 'order-1', tokenStatus: 'issued', expiresAt: '2026-12-30T12:00:00Z',
+    ownerUid: 'owner-1', orderId: 'order-1', tokenStatus: 'issued', expiresAt: '2027-01-02T12:00:00Z',
     paymentOrderId: null, orderStatus: 'proposal_approved', offerId: 'offer-1', amountMinorUnits: '2500',
     currency: 'USD', termsVersion: 'v1', ownerApprovalRef: 'approval', offerStatus: 'approved', customerEmailHmac: hmac,
     eligibleCountries: ['US'], offerAmountMinorUnits: '2500', offerCurrency: 'USD',
@@ -144,7 +144,7 @@ test('rejects a wrong customer identity, expired token and unsafe token replay s
 
   const wrongOwner = new FakePool();
   wrongOwner.claimRows = [{
-    ownerUid: 'owner-1', orderId: 'order-1', tokenStatus: 'issued', expiresAt: '2026-12-30T12:00:00Z',
+    ownerUid: 'owner-1', orderId: 'order-1', tokenStatus: 'issued', expiresAt: '2027-01-02T12:00:00Z',
     paymentOrderId: null, orderStatus: 'proposal_approved', offerId: 'offer-1', amountMinorUnits: '2500',
     currency: 'USD', termsVersion: 'v1', ownerApprovalRef: 'approval', offerStatus: 'approved',
     customerEmailHmac: hmac, eligibleCountries: ['US'], offerAmountMinorUnits: '2500',
@@ -169,7 +169,7 @@ test('replays of a ready token return the existing payment order without claimin
   const pool = new FakePool();
   pool.claimRows = [{
     ownerUid: 'owner-1', orderId: 'order-1', tokenStatus: 'checkout_ready',
-    expiresAt: '2026-12-30T12:00:00Z', paymentOrderId: 'payment-1',
+    expiresAt: '2027-01-02T12:00:00Z', paymentOrderId: 'payment-1',
     orderStatus: 'awaiting_payment', offerId: 'offer-1', amountMinorUnits: '2500',
     currency: 'USD', termsVersion: 'v1', ownerApprovalRef: 'approval',
     offerStatus: 'approved', customerEmailHmac: hmac, eligibleCountries: ['US'],
