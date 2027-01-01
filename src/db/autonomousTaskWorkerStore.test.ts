@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { executeWorkspaceAudit, verifyWorkspaceAudit } from '../lib/workspaceAuditAdapter.ts';
+import { buildIncomeOpportunityReviewTaskContext } from './autonomousTaskWorkerStore.ts';
 
 const snapshot={
   goals:[{id:'goal-1'}],
@@ -66,4 +67,38 @@ test('GSC pipeline audit verifier rejects stale, forged, mismatched and invalid 
   assert.equal(verifyGscPipelineAudit(workspace, pipelineSnapshot, { ...result, snapshot: changedPipeline }, 'gsc-task-1', 'gsc-exec-1'), null);
   assert.throws(() => executeGscPipelineAudit(workspace, { ...pipelineSnapshot, orders: { ...pipelineSnapshot.orders, total: 1 } }, 'gsc-task-1', 'gsc-exec-1'), /INVALID_SNAPSHOT/);
   assert.throws(() => executeGscPipelineAudit(workspace, pipelineSnapshot, 'missing-task', 'gsc-exec-1'), /TASK_NOT_RUNNING/);
+});
+
+test('income review task context binds exact owner, task, execution and opportunity', () => {
+  const item = {
+    ownerId: 17, ownerUid: 'owner-17', queueId: 'queue-1', executionId: 'execution-1',
+    taskId: 'task-review-1', requestHash: 'a'.repeat(64), stopEpoch: 4,
+    attemptCount: 1, maxAttempts: 3, leaseOwner: 'worker-1',
+  };
+  const workspace = { tasks: [{
+    id: 'task-review-1', status: 'running', executionKind: 'income_opportunity_review',
+    category: 'operations', backgroundEligible: true, requiresApproval: false,
+    financialImpactUsd: 0, expectedRevenueUsd: 0, incomeOpportunityId: 'opportunity-17',
+  }] };
+  assert.deepEqual(buildIncomeOpportunityReviewTaskContext(item, workspace), {
+    ownerUid: 'owner-17', taskId: 'task-review-1', executionId: 'execution-1',
+    opportunityId: 'opportunity-17',
+  });
+});
+
+test('income review task context rejects wrong kind, non-running and financial tasks', () => {
+  const item = {
+    ownerId: 17, ownerUid: 'owner-17', queueId: 'queue-1', executionId: 'execution-1',
+    taskId: 'task-review-1', requestHash: 'a'.repeat(64), stopEpoch: 4,
+    attemptCount: 1, maxAttempts: 3, leaseOwner: 'worker-1',
+  };
+  const task = {
+    id: 'task-review-1', status: 'running', executionKind: 'income_opportunity_review',
+    category: 'operations', backgroundEligible: true, requiresApproval: false,
+    financialImpactUsd: 0, expectedRevenueUsd: 0, incomeOpportunityId: 'opportunity-17',
+  };
+  assert.throws(() => buildIncomeOpportunityReviewTaskContext(item, { tasks: [{ ...task, status: 'queued' }] }), /TASK_NOT_RUNNING/);
+  assert.throws(() => buildIncomeOpportunityReviewTaskContext(item, { tasks: [{ ...task, executionKind: 'workspace_audit' }] }), /TASK_POLICY_INVALID/);
+  assert.throws(() => buildIncomeOpportunityReviewTaskContext(item, { tasks: [{ ...task, financialImpactUsd: 1 }] }), /TASK_POLICY_INVALID/);
+  assert.throws(() => buildIncomeOpportunityReviewTaskContext(item, { tasks: [{ ...task, incomeOpportunityId: '  ' }] }), /income opportunity ID/);
 });

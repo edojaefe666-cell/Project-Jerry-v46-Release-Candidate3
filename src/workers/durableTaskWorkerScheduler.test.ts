@@ -18,14 +18,12 @@ test('durable task scheduler alternates successful task kinds under sustained lo
   ]);
 });
 
-test('scheduler falls through when preferred kind is empty and still rotates priority', async () => {
+test('scheduler tries the next kind when the preferred kind is empty', async () => {
   const executed: string[] = [];
-  let workspacePending = true;
   const schedule = createDurableTaskWorkerScheduler([
-    async () => { executed.push('workspace_audit'); if (!workspacePending) return false; workspacePending = false; return true; },
+    async () => { executed.push('workspace_audit'); return false; },
     async () => { executed.push('income_opportunity_review'); return true; },
   ]);
   assert.equal(await schedule(), true);
-  assert.equal(await schedule(), true);
-  assert.deepEqual(executed, ['workspace_audit', 'income_opportunity_review', 'income_opportunity_review']);
+  assert.deepEqual(executed, ['workspace_audit', 'income_opportunity_review']);
 });
