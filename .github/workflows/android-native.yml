@@ -37,7 +37,7 @@ jobs:
       matrix:
         include:
           - api-level: 29
-            target: ${{ matrix.target }}
+            target: google_apis
             signing-only: false
           - api-level: 35
             target: google_apis
@@ -155,7 +155,7 @@ jobs:
           ANDROID_I_WANT_MY_TCG: "yes"
         with:
           api-level: ${{ matrix.api-level }}
-          target: google_apis
+          target: ${{ matrix.target }}
           arch: x86_64
           profile: pixel_2
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -memory 3072 -cores 2 -wipe-data
