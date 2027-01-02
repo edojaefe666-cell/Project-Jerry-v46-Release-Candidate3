@@ -34,3 +34,43 @@ test('PostgreSQL qualification candidates enforce owner isolation, current captu
   await pool.query('DELETE FROM jerry_income_opportunities WHERE owner_uid IN ($1,$2)',[ownerA,ownerB]);await pool.query('DELETE FROM users WHERE uid IN ($1,$2)',[ownerA,ownerB]);
  }
 });
+
+
+test('PostgreSQL owner review waits for source-capture serialization and rejects a superseded capture',{skip:!enabled},async()=>{
+ const pool=createPool(),owner=`review-race-owner-${randomUUID()}`,url='https://example.org/opportunity/review-race',opportunityId=randomUUID();
+ const oldCaptureId=randomUUID(),newCaptureId=randomUUID(),oldDigest='c'.repeat(64),newDigest='d'.repeat(64);
+ const capturedAt='2026-12-26T10:00:00.000Z',newCapturedAt='2026-12-26T11:00:00.000Z';
+ const oldCandidate={category:'eligibility',excerpt:'Applicants must be eligible to apply.',startOffset:0,endOffset:40,reviewStatus:'human_verification_required',verificationStatus:'not_verified'};
+ const oldCapture={sourceTrust:'unknown',claimVerification:'not_performed',claims:{sourceContentSha256:oldDigest,candidates:[oldCandidate]}};
+ const client=await pool.connect();let lockHeld=false;
+ try{
+  await pool.query('INSERT INTO users(uid,email) VALUES($1,$2)',[owner,`${owner}@example.invalid`]);
+  await pool.query(`INSERT INTO jerry_income_opportunities(opportunity_id,owner_uid,channel,canonical_url,source_url,operator_name,listing_title) VALUES($1,$2,'paid_research_and_evaluation',$3,$3,'Example operator','Review race fixture')`,[opportunityId,owner,url]);
+  await pool.query(`INSERT INTO jerry_income_opportunity_source_captures(capture_id,owner_uid,opportunity_id,requested_url,final_url,content_sha256,captured_at,capture_json) VALUES($1,$2,$3,$4,$4,$5,$6,$7::jsonb)`,[oldCaptureId,owner,opportunityId,url,oldDigest,capturedAt,JSON.stringify(oldCapture)]);
+  await client.query('BEGIN');
+  await client.query('SELECT opportunity_id FROM jerry_income_opportunities WHERE owner_uid=$1 AND opportunity_id=$2 FOR UPDATE',[owner,opportunityId]);
+  lockHeld=true;
+  const review=recordIncomeOpportunityOwnerReview({uid:owner,opportunityId,captureId:oldCaptureId,sourceSha256:oldDigest,candidateIndex:0,decision:'confirmed_by_owner'});
+  let waiting=false;
+  for(let attempt=0;attempt<100;attempt++){
+   const activity=await pool.query(`SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND wait_event_type='Lock' AND query LIKE '%SELECT opportunity_id FROM jerry_income_opportunities%' AND pid<>pg_backend_pid() LIMIT 1`);
+   if(activity.rowCount){waiting=true;break;}
+   await new Promise(resolve=>setTimeout(resolve,25));
+  }
+  assert.equal(waiting,true,'owner review must be blocked on the shared parent opportunity lock');
+  await client.query(`INSERT INTO jerry_income_opportunity_source_captures(capture_id,owner_uid,opportunity_id,requested_url,final_url,content_sha256,captured_at,capture_json) VALUES($1,$2,$3,$4,$4,$5,$6,$7::jsonb)`,[newCaptureId,owner,opportunityId,url,newDigest,newCapturedAt,JSON.stringify({sourceTrust:'unknown',claimVerification:'not_performed',claims:{sourceContentSha256:newDigest,candidates:[]}})]);
+  await client.query('COMMIT');lockHeld=false;
+  await assert.rejects(review,/source capture is missing or stale/);
+  const events=await pool.query('SELECT review_event_id FROM jerry_income_opportunity_review_events WHERE owner_uid=$1 AND opportunity_id=$2',[owner,opportunityId]);
+  assert.equal(events.rowCount,0,'a stale review must not append an owner decision');
+ }finally{
+  if(lockHeld) await client.query('ROLLBACK').catch(()=>undefined);
+  client.release();
+  const reviews=await pool.query("SELECT to_regclass('public.jerry_income_opportunity_review_events') IS NOT NULL AS exists");
+  if(reviews.rows[0]?.exists){await pool.query('ALTER TABLE jerry_income_opportunity_review_events DISABLE TRIGGER USER');await pool.query('DELETE FROM jerry_income_opportunity_review_events WHERE owner_uid=$1',[owner]);await pool.query('ALTER TABLE jerry_income_opportunity_review_events ENABLE TRIGGER USER');}
+  const captures=await pool.query("SELECT to_regclass('public.jerry_income_opportunity_source_captures') IS NOT NULL AS exists");
+  if(captures.rows[0]?.exists){await pool.query('ALTER TABLE jerry_income_opportunity_source_captures DISABLE TRIGGER USER');await pool.query('DELETE FROM jerry_income_opportunity_source_captures WHERE owner_uid=$1',[owner]);await pool.query('ALTER TABLE jerry_income_opportunity_source_captures ENABLE TRIGGER USER');}
+  await pool.query('DELETE FROM jerry_income_opportunities WHERE owner_uid=$1',[owner]);
+  await pool.query('DELETE FROM users WHERE uid=$1',[owner]);
+ }
+});
