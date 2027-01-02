@@ -96,3 +96,32 @@ Compared the #269 baseline, #259 source branch, and #256 source branch by exact 
 5. Rebuild the migration manifest and hashes after renumbering; run migration and full CI suites.
 6. Recheck PR #270 workflow results. Its documentation-only CI is not evidence that the eventual application integration passes.
 
+
+
+## Implementation progress — first customer-delivery slice
+
+The following source files have now been ported from the reviewed #259/#256 source branches onto this candidate branch:
+
+- Customer Firebase identity middleware and owner-scoped immutable identity-binding store.
+- Stored delivery artifact verifier and private-storage retrieval helper.
+- Customer commerce route module and its route-level tests (ported from the more complete #256 branch).
+- Unit tests for identity binding, authentication, artifact byte verification and stored-artifact retrieval.
+
+The three customer-delivery SQL migrations are now present as 0096–0098, with matching source SHA-256 values registered in the manifest. The manifest inventory test was updated to the candidate's 90 migration entries and new security tests were added to the package test script.
+
+**Important limitation:** the route module is not yet registered in `server.ts`; the baseline commerce repository does not yet implement every method required by the route interface. This is an isolated integration slice, not a live customer feature. No route is exposed by the running server as a result of these commits.
+
+### Verification state at this update
+
+- PR #270 remains draft and unmerged.
+- PostgreSQL 16/17 schema/migration verification is running for the candidate head.
+- Jerry CI and Android Native Verification are pending for the latest candidate head.
+- No check has been declared passed until GitHub reports a completed successful result.
+- No production database migration, deployment, customer contact, payment/checkout, or APK installation has occurred.
+
+### Remaining implementation
+
+1. Add the repository operations and integration tests required by the route contract, while preserving #269's baseline commerce and worker behavior.
+2. Wire the routes into `server.ts` with separate customer authentication, owner configuration, rate limiting, private storage retrieval and execution-control gates.
+3. Integrate immutable offer terms and sales follow-up drafts as separate reviewed slices.
+4. Complete migration and full test verification, then perform independent review before considering any merge.
