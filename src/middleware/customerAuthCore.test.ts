@@ -13,12 +13,12 @@ function setup(header?: string, verify?: (token: string, checkRevoked: boolean) 
     json(this: any, body: unknown) { this.body = body; return this; },
   } as Response & { code: number; body: unknown };
   let nextCalls = 0;
-  const next = (() => { nextCalls += 1; }) as NextFunction;
   let revocationChecked = false;
   const middleware = createRequireCustomerAuth(verify ?? (async () => ({
     uid: 'customer-uid', email: 'buyer@example.com', email_verified: true,
   } as any)));
-  return { req, res, next, middleware, get nextCalls() { return nextCalls; },
+  return { req, res, next: (() => { nextCalls += 1; }) as NextFunction, middleware,
+    get nextCalls() { return nextCalls; },
     get revocationChecked() { return revocationChecked; },
     setRevocationChecked(value: boolean) { revocationChecked = value; } };
 }
@@ -47,7 +47,7 @@ test('checks revocation and admits a verified Firebase email identity', async ()
 test('rejects unverified, missing, malformed and overlong email claims', async () => {
   const claims = [
     { uid: 'c1', email: 'buyer@example.com', email_verified: false },
-    { uid: 'c1', email: 'buyer@example.com', email_verified: true },
+    { uid: 'c1', email: undefined, email_verified: true },
     { uid: 'c1', email: 'not-an-email', email_verified: true },
     { uid: 'c1', email: 'a'.repeat(250) + '@example.com', email_verified: true },
   ];
