@@ -153,6 +153,7 @@ jobs:
         uses: reactivecircus/android-emulator-runner@v2
         env:
           ANDROID_I_WANT_MY_TCG: "yes"
+          JERRY_SIGNING_ONLY: ${{ matrix.signing-only }}
         with:
           api-level: ${{ matrix.api-level }}
           target: ${{ matrix.target }}
@@ -161,6 +162,5 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -memory 3072 -cores 2 -wipe-data
           emulator-boot-timeout: 900
           disable-animations: true
-          env: JERRY_SIGNING_ONLY: ${{ matrix.signing-only }}
           script: bash scripts/android-emulator-smoke.sh
 
