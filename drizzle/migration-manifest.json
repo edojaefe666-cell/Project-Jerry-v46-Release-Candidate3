@@ -448,6 +448,41 @@
       "filename": "0095_brain_analysis_execution_kind.sql",
       "sha256": "4f6a4faf90372a250bab4bf8baa5613726b5e8d8685edc3d393a465d609b40a8",
       "provenance": "repository_snapshot"
+    },
+    {
+      "filename": "0096_gsc_customer_identity_bindings.sql",
+      "sha256": "feeaa3c07915299cf760dd34c0f64ce7d3e372cc75087d241fe4a8847757ce19",
+      "provenance": "repository_snapshot"
+    },
+    {
+      "filename": "0097_gsc_order_delivery_artifacts.sql",
+      "sha256": "0c9674da5b8ab32988b755a6cced8b658ea6e0b0ced081f5d00c4ddc92d3644c",
+      "provenance": "repository_snapshot"
+    },
+    {
+      "filename": "0098_gsc_customer_delivery_acceptances.sql",
+      "sha256": "6ba61343967705d6d4ecea7de76a17bc4b74258ae66555dbb32324352a407793",
+      "provenance": "repository_snapshot"
+    },
+    {
+      "filename": "0099_gsc_sales_follow_up_drafts.sql",
+      "sha256": "a3f7f99798fdd67736824ffca3a19f8ecacc238478082c4b0aef1e0ba0b3e39d",
+      "provenance": "repository_snapshot"
+    },
+    {
+      "filename": "0100_gsc_immutable_offer_terms.sql",
+      "sha256": "1bbddf7400d4b7996b6a03025684c65f9846bed48ad221f288ae5e33f75ff54d",
+      "provenance": "repository_snapshot"
+    },
+    {
+      "filename": "0101_gsc_customer_terms_acceptances.sql",
+      "sha256": "3b1d9006d8704320ee2ee276eee8c602863b792b9e5ae7ff1053ddc21e3afdaf",
+      "provenance": "repository_snapshot"
+    },
+    {
+      "filename": "0102_sales_follow_up_draft_execution_kind.sql",
+      "sha256": "eddaee740f9586216417816f747442254de436474461d291b199b0623a52cf75",
+      "provenance": "repository_snapshot"
     }
   ]
 }
