@@ -1,4 +1,7 @@
 import express from 'express';
+import { createIncomeOpportunityCommerceDraft } from './src/db/incomeOpportunityCommerceDraftStore.ts';
+import { listIncomeOpportunities } from './src/db/incomeOpportunityStore.ts';
+import { parsePersistedIncomeOpportunityQualificationCandidate } from './src/lib/incomeOpportunityQualificationCandidate.ts';
 import { inferBrainTask } from './src/lib/brainTaskRouter.ts';
 import { selectBrainSpecialist } from './src/lib/brainSpecialists.ts';
 import { resolveBrainWorkforcePlan, buildBrainWorkforceInstruction } from './src/lib/brainWorkforcePlan.ts';
@@ -539,6 +542,121 @@ async function startServer() {
     }
     return true;
   };
+
+  app.get('/api/gsc/income-opportunities', requireAuth, async (req: AuthRequest, res) => {
+    if (!requireGscOwner(req, res)) return;
+    try {
+      const opportunities = await listIncomeOpportunities(req.user!.uid);
+      res.json({ opportunities });
+    } catch {
+      res.status(503).json({ error: 'Income opportunities are temporarily unavailable.' });
+    }
+  });
+
+  app.get('/api/gsc/income-opportunities/:opportunityId/qualification-candidates', requireAuth, async (req: AuthRequest, res) => {
+    if (!requireGscOwner(req, res)) return;
+    const opportunityId = typeof req.params.opportunityId === 'string' ? req.params.opportunityId.trim() : '';
+    if (!opportunityId) {
+      res.status(400).json({ error: 'An opportunity ID is required.' });
+      return;
+    }
+    try {
+      const result = await pool.query(
+        `SELECT q.candidate_index,q.candidate_json,q.source_sha256,
+                c.capture_id,c.content_sha256,c.captured_at,c.final_url
+           FROM jerry_income_opportunity_qualification_candidates q
+           JOIN jerry_income_opportunity_source_captures c
+             ON c.owner_uid=q.owner_uid AND c.capture_id=q.capture_id
+           JOIN jerry_income_opportunities o
+             ON o.owner_uid=q.owner_uid AND o.opportunity_id=q.opportunity_id
+          WHERE q.owner_uid=$1 AND q.opportunity_id=$2
+            AND c.capture_id=(
+              SELECT latest.capture_id FROM jerry_income_opportunity_source_captures latest
+               WHERE latest.owner_uid=q.owner_uid AND latest.opportunity_id=q.opportunity_id
+               ORDER BY latest.captured_at DESC,latest.created_at DESC LIMIT 1
+            )
+          ORDER BY q.candidate_index ASC LIMIT 500`,
+        [req.user!.uid, opportunityId],
+      );
+      const candidates = result.rows.map(row => {
+        const qualification = parsePersistedIncomeOpportunityQualificationCandidate(row.candidate_json);
+        if (qualification.applicantCountryEvidence.ownerUid !== req.user!.uid ||
+            qualification.sourceCapture.captureId !== String(row.capture_id) ||
+            qualification.sourceCapture.contentSha256 !== String(row.content_sha256).trim() ||
+            qualification.sourceCapture.contentSha256 !== String(row.source_sha256).trim() ||
+            new Date(qualification.sourceCapture.capturedAt).toISOString() !== new Date(row.captured_at).toISOString() ||
+            qualification.sourceCapture.finalUrl !== String(row.final_url)) {
+          throw new Error('Persisted qualification candidate failed canonical evidence verification.');
+        }
+        return {
+          candidateIndex: Number(row.candidate_index),
+          qualification,
+        };
+      });
+      res.json({ candidates });
+    } catch {
+      res.status(503).json({ error: 'Current qualification evidence could not be verified.' });
+    }
+  });
+
+  app.post('/api/gsc/income-opportunities/:opportunityId/commerce-offer-draft', requireAuth, requireExecutionEnabled, async (req: AuthRequest, res) => {
+    if (!requireGscOwner(req, res)) return;
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    if (
+      typeof req.params.opportunityId !== 'string' || !req.params.opportunityId.trim() ||
+      typeof body.captureId !== 'string' || typeof body.sourceSha256 !== 'string' ||
+      typeof body.candidateIndex !== 'number' || !Number.isInteger(body.candidateIndex) ||
+      body.action !== 'create_commerce_offer_draft' || body.confirmDraftCreation !== true ||
+      typeof body.offerTitle !== 'string' || typeof body.amountMinorUnits !== 'string' ||
+      (body.currency !== 'USD' && body.currency !== 'NGN') ||
+      !Array.isArray(body.eligibleCountries) ||
+      typeof body.termsVersion !== 'string' || typeof body.termsText !== 'string' ||
+      (body.brand !== 'personal' && body.brand !== 'company') ||
+      !['direct_digital','affiliate','reseller','dropshipping'].includes(String(body.salesModel))
+    ) {
+      res.status(400).json({ error: 'An explicit owner-approved draft action and complete offer details are required.' });
+      return;
+    }
+    try {
+      const result = await createIncomeOpportunityCommerceDraft({
+        pool,
+        authenticatedOwnerUid: req.user!.uid,
+        opportunityId: req.params.opportunityId,
+        captureId: body.captureId,
+        sourceSha256: body.sourceSha256,
+        candidateIndex: body.candidateIndex,
+        action: 'create_commerce_offer_draft',
+        confirmDraftCreation: true,
+        offerTitle: body.offerTitle,
+        amountMinorUnits: body.amountMinorUnits,
+        currency: body.currency,
+        eligibleCountries: body.eligibleCountries as string[],
+        termsVersion: body.termsVersion,
+        termsText: body.termsText,
+        brand: body.brand,
+        salesModel: body.salesModel as 'direct_digital' | 'affiliate' | 'reseller' | 'dropshipping',
+      });
+      res.status(result.created ? 201 : 200).json({
+        offer: result.offer,
+        created: result.created,
+        sourceTrust: result.sourceTrust,
+        sourceClaimsVerified: result.sourceClaimsVerified,
+        offerApproved: false,
+        buyerContacted: false,
+        orderCreated: false,
+        checkoutStarted: false,
+        paymentRequested: false,
+        revenueRecognized: false,
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '';
+      const conflict = /ALREADY_HAS_DIFFERENT|OWNER_SOURCE_REVIEW_REQUIRED|CURRENT_OWNER_SOURCE_CANDIDATE_NOT_FOUND/.test(message);
+      const invalid = /_INVALID|REQUIRED|NOT_SUPPORTED|MISMATCH|NOT_FOUND/.test(message);
+      res.status(conflict ? 409 : invalid ? 400 : 503).json({
+        error: message.slice(0, 240) || 'Income opportunity could not be converted into a commerce draft.',
+      });
+    }
+  });
 
   app.get('/api/gsc/commerce/offers', requireAuth, async (req: AuthRequest, res) => {
     if (!requireGscOwner(req, res)) return;

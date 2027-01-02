@@ -13,6 +13,10 @@ export interface GscCommerceOffer {
   eligibleCountries: string[];
   termsVersion: string;
   termsText?: string | null;
+  sourceOpportunityId?: string | null;
+  sourceCaptureId?: string | null;
+  sourceSha256?: string | null;
+  sourceCandidateIndex?: number | null;
   ownerApprovalRef?: string | null;
   approvedAt?: string | null;
   createdAt?: string;
@@ -37,6 +41,81 @@ export interface CreateGscOfferInput {
   termsVersion: string;
   termsText: string;
 }
+
+export interface IncomeOpportunityCommerceReviewItem {
+  candidateIndex: number;
+  qualification: {
+    candidate: {
+      title: string;
+      channel: string;
+      sourceUrl: string;
+      sourceTitle: string;
+      sourceTrust: 'unknown';
+      evidence: string[];
+      eligibleCountries: string[];
+      estimatedGrossUsd?: number | null;
+      estimatedDirectCostUsd?: number | null;
+      estimatedHours?: number | null;
+      payoutTermsKnown: false;
+      applicationOrContactRequired: boolean;
+    };
+    sourceCapture: { captureId: string; contentSha256: string; capturedAt: string; finalUrl: string };
+    applicantCountryEvidence: { countryCode: string; source: 'owner_declared'; ownerUid: string; declaredAt: string };
+    verification: { sourceTrust: 'unknown'; claims: 'not_verified'; status: 'pending_owner_review' };
+  };
+}
+
+export interface IncomeOpportunitySummary {
+  opportunity_id: string;
+  channel: string;
+  canonical_url: string;
+  operator_name: string;
+  listing_title: string;
+  updated_at: string;
+}
+
+export const listIncomeCommerceOpportunities = () =>
+  apiJson<{ opportunities: IncomeOpportunitySummary[] }>('/api/gsc/income-opportunities');
+
+export const listIncomeCommerceReviewCandidates = (opportunityId: string) =>
+  apiJson<{ candidates: IncomeOpportunityCommerceReviewItem[] }>(
+    `/api/gsc/income-opportunities/${encodeURIComponent(opportunityId)}/qualification-candidates`,
+  );
+
+export interface CreateIncomeOpportunityCommerceDraftInput {
+  captureId: string;
+  sourceSha256: string;
+  candidateIndex: number;
+  action: 'create_commerce_offer_draft';
+  confirmDraftCreation: true;
+  offerTitle: string;
+  amountMinorUnits: string;
+  currency: 'USD' | 'NGN';
+  eligibleCountries: string[];
+  termsVersion: string;
+  termsText: string;
+  brand: 'personal' | 'company';
+  salesModel: 'direct_digital' | 'affiliate' | 'reseller' | 'dropshipping';
+}
+
+export const createIncomeOpportunityCommerceOfferDraft = (
+  opportunityId: string,
+  input: CreateIncomeOpportunityCommerceDraftInput,
+) => apiJson<{
+  offer: GscCommerceOffer;
+  created: boolean;
+  sourceTrust: 'unknown';
+  sourceClaimsVerified: false;
+  offerApproved: false;
+  buyerContacted: false;
+  orderCreated: false;
+  checkoutStarted: false;
+  paymentRequested: false;
+  revenueRecognized: false;
+}>(
+  `/api/gsc/income-opportunities/${encodeURIComponent(opportunityId)}/commerce-offer-draft`,
+  { method: 'POST', body: JSON.stringify(input) },
+);
 
 export const listGscCommerceOffers = () =>
   apiJson<{ offers: GscCommerceOffer[] }>('/api/gsc/commerce/offers');
