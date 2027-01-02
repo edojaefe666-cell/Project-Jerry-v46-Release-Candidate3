@@ -113,6 +113,7 @@ export async function crawlGscSeoPage(
       maxBytes,
       signal: options.signal
     });
+    if (options.signal?.aborted) throw new Error('SEO crawl aborted by owner emergency stop.');
 
     if (!response || !Number.isInteger(response.statusCode) ||
         !(response.body instanceof Uint8Array) || !response.headers ||
@@ -137,8 +138,12 @@ export async function crawlGscSeoPage(
       throw new Error('Crawler accepts HTML content types only.');
     }
     const declaredLength = header(response.headers, 'content-length');
-    if (declaredLength && (!/^\d+$/.test(declaredLength) || Number(declaredLength) > maxBytes)) {
+    if (declaredLength !== undefined &&
+        (!/^\d+$/.test(declaredLength) || !Number.isSafeInteger(Number(declaredLength)) || Number(declaredLength) > maxBytes)) {
       throw new Error('Crawler response declared an invalid or excessive Content-Length.');
+    }
+    if (declaredLength !== undefined && Number(declaredLength) !== response.body.byteLength) {
+      throw new Error('Crawler response Content-Length does not match the received body.');
     }
     const html = new TextDecoder('utf-8', { fatal: true }).decode(response.body);
     return {

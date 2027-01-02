@@ -9,7 +9,15 @@ export interface IsolatedTestResult {
   durationMs?: number;
 }
 
+export interface IsolatedExecutionContext {
+  ownerId: number;
+  taskId: string;
+  executionId: string;
+  stopEpoch: number;
+}
+
 export interface IsolatedTestRunnerOptions {
+  executionContext?: IsolatedExecutionContext;
   endpoint?: string;
   secret?: string;
   timeoutMs?: number;
@@ -29,6 +37,7 @@ interface RunnerResponse {
   exitCode: number;
   durationMs: number;
   summary: string;
+  executionContext?: IsolatedExecutionContext;
 }
 
 function sha256(value: string): string {
@@ -66,6 +75,16 @@ export async function runIsolatedSelfUpgradeTests(
     return { status: 'unavailable', report: 'Self-upgrade source or test suite is missing or exceeds the 256 KB input limit.' };
   }
 
+  const context = options.executionContext;
+  if (context && (
+    !Number.isSafeInteger(context.ownerId) || context.ownerId <= 0 ||
+    typeof context.taskId !== 'string' || context.taskId.length < 1 || context.taskId.length > 200 ||
+    typeof context.executionId !== 'string' || context.executionId.length < 1 || context.executionId.length > 200 ||
+    !Number.isSafeInteger(context.stopEpoch) || context.stopEpoch <= 0
+  )) {
+    return { status: 'unavailable', report: 'Isolated execution context is invalid; no code was sent to the runner.' };
+  }
+
   const endpointValue = options.endpoint ?? process.env.JERRY_TEST_RUNNER_URL;
   const secret = options.secret ?? process.env.JERRY_TEST_RUNNER_HMAC_SECRET;
   if (!endpointValue || !secret || secret.length < 32) {
@@ -96,6 +115,7 @@ export async function runIsolatedSelfUpgradeTests(
     testCode: input.testCode,
     sourceSha256,
     testSha256,
+    ...(context ? { executionContext: context } : {}),
     limits: {
       timeoutMs: Math.min(Math.max(options.timeoutMs ?? 10_000, 1_000), 15_000),
       memoryMb: 128,
@@ -158,7 +178,13 @@ export async function runIsolatedSelfUpgradeTests(
       result.durationMs >= 0 &&
       result.durationMs <= 15_000 &&
       typeof result.summary === 'string' &&
-      result.summary.length <= 1_000;
+      result.summary.length <= 1_000 &&
+      (!context || (
+        result.executionContext?.ownerId === context.ownerId &&
+        result.executionContext?.taskId === context.taskId &&
+        result.executionContext?.executionId === context.executionId &&
+        result.executionContext?.stopEpoch === context.stopEpoch
+      ));
     if (!valid) {
       return { status: 'unavailable', requestId, report: 'Isolated test runner attestation did not match the request or required sandbox controls.' };
     }

@@ -33,6 +33,7 @@ export interface GscSeoEmergencyStopController {
   acquire(ownerUid: string): Promise<{
     engaged: boolean;
     signal: AbortSignal;
+    release?: () => Promise<void>;
   }>;
 }
 
@@ -76,35 +77,41 @@ export async function crawlGscSeoPageWithOwnerAuthorization(
   }
 
   const stopLease = await input.emergencyStop.acquire(ownerUid);
-  if (!stopLease || stopLease.engaged || !stopLease.signal ||
-      typeof stopLease.signal.aborted !== 'boolean') {
-    throw new Error('Jerry emergency stop is active or unavailable; SEO crawl denied.');
-  }
-  if (stopLease.signal.aborted) {
-    throw new Error('Jerry emergency stop was activated; SEO crawl denied.');
-  }
+  try {
+    if (!stopLease || stopLease.engaged || !stopLease.signal ||
+        typeof stopLease.signal.aborted !== 'boolean') {
+      throw new Error('Jerry emergency stop is active or unavailable; SEO crawl denied.');
+    }
+    if (stopLease.signal.aborted) {
+      throw new Error('Jerry emergency stop was activated; SEO crawl denied.');
+    }
 
-  const target = validateGscSeoCrawlTarget(input.url);
-  const now = input.now?.() ?? Date.now();
-  if (!Number.isSafeInteger(now) || now < 0) {
-    throw new Error('A valid authorization timestamp is required.');
-  }
+    const target = validateGscSeoCrawlTarget(input.url);
+    const now = input.now?.() ?? Date.now();
+    if (!Number.isSafeInteger(now) || now < 0) {
+      throw new Error('A valid authorization timestamp is required.');
+    }
 
-  const consumed = await input.approvalStore.consumeApprovedRequest({
-    approvalId: input.approvalId,
-    ownerUid,
-    canonicalUrl: target.href,
-    now
-  });
-  if (consumed !== true) {
-    throw new Error('No active, unexpired owner approval matches this exact URL or its request quota is exhausted.');
-  }
-  if (stopLease.signal.aborted) {
-    throw new Error('Jerry emergency stop was activated before the crawl began.');
-  }
+    const consumed = await input.approvalStore.consumeApprovedRequest({
+      approvalId: input.approvalId,
+      ownerUid,
+      canonicalUrl: target.href,
+      now
+    });
+    if (consumed !== true) {
+      throw new Error('No active, unexpired owner approval matches this exact URL or its request quota is exhausted.');
+    }
+    if (stopLease.signal.aborted) {
+      throw new Error('Jerry emergency stop was activated before the crawl began.');
+    }
 
-  return crawlGscSeoPage(input.url, input.resolver, input.transport, {
-    ...input.options,
-    signal: stopLease.signal
-  });
+    const result = await crawlGscSeoPage(input.url, input.resolver, input.transport, {
+      ...input.options,
+      signal: stopLease.signal
+    });
+    if (stopLease.signal.aborted) throw new Error('Jerry emergency stop was activated before evidence persistence.');
+    return result;
+  } finally {
+    await stopLease?.release?.();
+  }
 }

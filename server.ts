@@ -4,6 +4,8 @@ import { selectBrainSpecialist } from './src/lib/brainSpecialists.ts';
 import { resolveBrainWorkforcePlan, buildBrainWorkforceInstruction } from './src/lib/brainWorkforcePlan.ts';
 import { parseCreateTaskInput, buildQueuedTask } from './src/lib/taskCommandPolicy.ts';
 import { gscCompetitorRouter } from './src/routes/gscCompetitorsRuntime.ts';
+import { createGscCommerceRouter } from './src/routes/gscCommerceRuntime.ts';
+import type { GscBuyerCheckoutClaim } from './src/db/gscBuyerCheckoutTokenStore.ts';
 import { createFlutterwaveHostedCheckout } from './src/lib/flutterwaveHostedCheckout.ts';
 import { isFlutterwaveModeEnabled, flutterwaveModeLabel } from './src/lib/flutterwaveModePolicy.ts';
 import { resolveGscCheckoutOffer } from './src/lib/gscCommerceOfferPolicy.ts';
@@ -49,6 +51,7 @@ import { ExecutionRegistry } from './src/lib/executionRegistry.ts';
 import { db, pool } from './src/db/index.ts';
 import { listAvailableOwnerWorkforceAgents, listVerifiedOwnerCapabilityKeys, listVerifiedOwnerCapabilityEvidence, listOwnerWorkforceAgents, registerOwnerScopedAgent } from './src/db/workforceRegistryStore.ts';
 import { activateOwnerWorkforceAgent, revokeOwnerWorkforceAgent } from './src/db/workforceActivationStore.ts';
+import { getOwnerTaskExecutionStatus } from './src/db/autonomousTaskWorkerStore.ts';
 import { readSharedExecutionControl, updateSharedExecutionControl, withSharedExecutionLease } from './src/db/executionControl.ts';
 import { ensureWalletTransactionJournaled } from './src/db/walletJournal.ts';
 import { drainWalletJournalOutbox } from './src/db/walletJournalOutbox.ts';
@@ -101,6 +104,7 @@ import {
   updateWorkspaceForUserAtomic,
   runIdempotentWorkspaceCommand,
     recoverStaleTaskExecutions,
+    startTaskExecution,
 } from './src/db/users.ts';
 import type {
   BusinessOpportunity,
@@ -311,6 +315,96 @@ async function startServer() {
 
   // Authenticated Global Sales Command APIs share Jerry's singleton PostgreSQL pool and Firebase owner identity.
   app.use('/api/gsc', gscCompetitorRouter);
+  app.use('/api/gsc', createGscCommerceRouter({
+    pool,
+    requireAuth,
+    configuredOwnerUid: process.env.JERRY_OWNER_UID?.trim() || undefined,
+    emailHmacSecret: process.env.JERRY_GSC_CUSTOMER_EMAIL_HMAC_SECRET?.trim() || '',
+    unsubscribeSecret: process.env.JERRY_GSC_UNSUBSCRIBE_SECRET?.trim() || '',
+    buyerCheckoutEnabled: async () => {
+      try {
+        const sharedControl = await readSharedExecutionControl();
+        return !sharedControl.stopped && process.env.JERRY_EMERGENCY_STOP !== '1' &&
+          isFlutterwaveModeEnabled(process.env.JERRY_FLUTTERWAVE_CHECKOUT_ENABLED) &&
+          Boolean(process.env.FLUTTERWAVE_SECRET_KEY?.trim() && process.env.FLUTTERWAVE_REDIRECT_URL?.trim() &&
+            process.env.JERRY_OWNER_UID?.trim() && process.env.FLUTTERWAVE_ACCOUNT_REF?.trim() &&
+            process.env.JERRY_GSC_CUSTOMER_EMAIL_HMAC_SECRET?.trim());
+      } catch {
+        return false;
+      }
+    },
+    initializeBuyerCheckout: async ({ claim, customerEmail }: { claim: GscBuyerCheckoutClaim; customerEmail: string }) => {
+      const owner = await pool.query<{ id: number; email: string }>(
+        'SELECT id,email FROM users WHERE uid=$1 LIMIT 1',
+        [claim.ownerUid],
+      );
+      const ownerEmail = owner.rows[0]?.email?.trim();
+      if (!owner.rows[0] || !ownerEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(ownerEmail)) {
+        throw new Error('Configured owner billing identity is unavailable.');
+      }
+      if (claim.kind === 'existing' && claim.paymentOrderId) {
+        const existing = await pool.query<{ checkoutUrl: string; status: string }>(
+          `SELECT checkout_reference AS "checkoutUrl",status FROM payment_orders
+            WHERE id=$1 AND user_id=$2 AND provider='flutterwave' LIMIT 1`,
+          [claim.paymentOrderId, owner.rows[0].id],
+        );
+        if (existing.rows[0]?.status !== 'checkout_pending' || !existing.rows[0].checkoutUrl) {
+          throw new Error('Existing buyer checkout requires payment reconciliation.');
+        }
+        return { paymentOrderId: claim.paymentOrderId, checkoutUrl: existing.rows[0].checkoutUrl };
+      }
+      const secretKey = process.env.FLUTTERWAVE_SECRET_KEY?.trim();
+      const redirectUrl = process.env.FLUTTERWAVE_REDIRECT_URL?.trim();
+      if (!secretKey || !redirectUrl || !process.env.FLUTTERWAVE_ACCOUNT_REF?.trim()) {
+        throw new Error('Flutterwave merchant checkout configuration is incomplete.');
+      }
+      const paymentOrder = await createOrGetFlutterwavePaymentOrder({
+        ownerUid: claim.ownerUid,
+        ownerEmail,
+        idempotencyKey: `gsc-buyer-${claim.tokenDigest}`,
+        offerId: claim.offerId,
+        acceptedTermsVersion: claim.termsVersion,
+        amountMinorUnits: claim.amountMinorUnits,
+        currency: claim.currency,
+        customerEmail,
+      });
+      await new PostgresGscCommerceOrderRepository(
+        pool, claim.ownerUid, process.env.JERRY_GSC_CUSTOMER_EMAIL_HMAC_SECRET?.trim() || '',
+      ).linkPaymentOrder(claim.orderId, paymentOrder.id, claim.ownerUid);
+      const checkoutClaim = await claimFlutterwaveCheckoutInitialization({
+        ownerUid: claim.ownerUid,
+        orderId: paymentOrder.id,
+      });
+      if (checkoutClaim.kind === 'existing') {
+        if (!checkoutClaim.order.checkoutReference) throw new Error('Existing checkout URL is unavailable for reconciliation.');
+        return { paymentOrderId: paymentOrder.id, checkoutUrl: checkoutClaim.order.checkoutReference };
+      }
+      try {
+        const checkout = await createFlutterwaveHostedCheckout({
+          secretKey,
+          order: {
+            ownerId: paymentOrder.userId,
+            orderId: paymentOrder.id,
+            idempotencyKey: paymentOrder.idempotencyKey,
+            amountMinorUnits: paymentOrder.amountMinorUnits,
+            currency: paymentOrder.currency,
+            customerEmail,
+            redirectUrl,
+          },
+        });
+        await attachFlutterwaveCheckout({
+          ownerUid: claim.ownerUid,
+          orderId: paymentOrder.id,
+          providerPaymentRef: checkout.providerReference,
+          checkoutReference: checkout.checkoutUrl,
+        });
+        return { paymentOrderId: paymentOrder.id, checkoutUrl: checkout.checkoutUrl };
+      } catch (error) {
+        await markFlutterwaveCheckoutNeedsReview({ ownerUid: claim.ownerUid, orderId: paymentOrder.id }).catch(() => undefined);
+        throw error;
+      }
+    },
+  }));
 
   // Shared owner approvals, approved contacts, security audit history and
   // backup restore now use PostgreSQL. SQLite remains only a per-instance
@@ -450,7 +544,7 @@ async function startServer() {
                 sales_model AS "salesModel", title, status,
                 amount_minor_units::text AS "amountMinorUnits", currency,
                 eligible_countries AS "eligibleCountries", terms_version AS "termsVersion",
-                owner_approval_ref AS "ownerApprovalRef", approved_at AS "approvedAt",
+                terms_text AS "termsText", owner_approval_ref AS "ownerApprovalRef", approved_at AS "approvedAt",
                 created_at AS "createdAt", updated_at AS "updatedAt"
            FROM jerry_gsc_commerce_offers
           WHERE owner_uid=$1 ORDER BY updated_at DESC, offer_id`,
@@ -477,9 +571,10 @@ async function startServer() {
       !Array.isArray(countries) || countries.length < 1 || countries.length > 100 ||
       countries.some((country) => typeof country !== 'string' || !/^[A-Z]{2}$/.test(country)) ||
       new Set(countries).size !== countries.length ||
-      typeof body.termsVersion !== 'string' || !body.termsVersion.trim() || body.termsVersion.trim().length > 80
+      typeof body.termsVersion !== 'string' || !body.termsVersion.trim() || body.termsVersion.trim().length > 80 ||
+      typeof body.termsText !== 'string' || body.termsText.trim().length < 20 || body.termsText.trim().length > 20000
     ) {
-      res.status(400).json({ error: 'A valid draft offer with explicit price, currency, country allowlist and terms version is required.' });
+      res.status(400).json({ error: 'A valid draft offer with explicit price, currency, country allowlist, terms version and buyer-readable terms text is required.' });
       return;
     }
     const client = await pool.connect();
@@ -489,11 +584,11 @@ async function startServer() {
       const inserted = await client.query(
         `INSERT INTO jerry_gsc_commerce_offers
           (owner_uid, offer_id, brand, offer_type, sales_model, title, status,
-           amount_minor_units, currency, eligible_countries, terms_version)
-         VALUES ($1,$2,$3,$4,$5,$6,'draft',$7::bigint,$8,$9::text[],$10)
+           amount_minor_units, currency, eligible_countries, terms_version, terms_text)
+         VALUES ($1,$2,$3,$4,$5,$6,'draft',$7::bigint,$8,$9::text[],$10,$11)
          RETURNING offer_id AS id, status, title, amount_minor_units::text AS "amountMinorUnits", currency`,
         [req.user!.uid, offerId, body.brand, body.offerType, body.salesModel,
-         body.title.trim(), body.amountMinorUnits, body.currency, countries, body.termsVersion.trim()],
+         body.title.trim(), body.amountMinorUnits, body.currency, countries, body.termsVersion.trim(), body.termsText.trim()],
       );
       await client.query(
         `INSERT INTO jerry_gsc_commerce_offer_events
@@ -523,8 +618,8 @@ async function startServer() {
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
-      const current = await client.query<{ status: string }>(
-        'SELECT status FROM jerry_gsc_commerce_offers WHERE owner_uid=$1 AND offer_id=$2 FOR UPDATE',
+      const current = await client.query<{ status: string; termsText: string | null }>(
+        'SELECT status,terms_text AS "termsText" FROM jerry_gsc_commerce_offers WHERE owner_uid=$1 AND offer_id=$2 FOR UPDATE',
         [req.user!.uid, offerId],
       );
       if (!current.rows[0]) {
@@ -537,6 +632,11 @@ async function startServer() {
       let event: string;
       let approvalRef: string | null = null;
       if (action === 'approve' && (prior === 'draft' || prior === 'pending_owner_approval' || prior === 'paused')) {
+        if (!current.rows[0].termsText || current.rows[0].termsText.trim().length < 20) {
+          await client.query('ROLLBACK');
+          res.status(409).json({ error: 'Buyer-readable offer terms of at least 20 characters are required before approval.' });
+          return;
+        }
         next = 'approved'; event = 'approved'; approvalRef = randomUUID();
       } else if (action === 'pause' && prior === 'approved') {
         next = 'paused'; event = 'paused';
@@ -795,7 +895,7 @@ async function startServer() {
                   sales_model AS "salesModel", title, status,
                   amount_minor_units::text AS "amountMinorUnits", currency,
                   eligible_countries AS "eligibleCountries", terms_version AS "termsVersion",
-                  owner_approval_ref AS "ownerApprovalRef"
+                  terms_text AS "termsText", owner_approval_ref AS "ownerApprovalRef"
              FROM jerry_gsc_commerce_offers
             WHERE owner_uid=$1 AND offer_id=$2 LIMIT 2`,
           [ownerUid, body.offerId]
@@ -4319,15 +4419,49 @@ const deviceApprovalRateLimit = createSharedOwnerRateLimiter('device-approval', 
     }
   });
 
-  // Task execution is fail-closed until a real, independently verifiable
-  // execution adapter is configured. An LLM-generated summary is not evidence
-  // that an external task ran, so this endpoint must not create an execution
-  // record, consume approval, or mark a task complete.
-  app.post('/api/jerry/execute-task', requireAuth, (_req: AuthRequest, res) => {
-    res.status(501).json({
-      error: 'No verified task execution adapter is configured. No task was started or marked complete.',
-      status: 'not_executed',
-    });
+  // Only the built-in read-only workspace audit executor is currently supported.
+  // Other task kinds remain blocked until their typed adapter and independent verifier exist.
+  app.post('/api/jerry/execute-task', requireAuth, requireExecutionEnabled, async (req: AuthRequest, res) => {
+    const body = req.body as { taskId?: unknown; idempotencyKey?: unknown; approvalId?: unknown };
+    if (typeof body.taskId !== 'string' || typeof body.idempotencyKey !== 'string' ||
+        (body.approvalId !== undefined && typeof body.approvalId !== 'string')) {
+      res.status(400).json({ error: 'taskId and idempotencyKey are required; approvalId must be a string when supplied.' });
+      return;
+    }
+    try {
+      const result = await startTaskExecution(
+        req.user!.uid, req.user!.email ?? 'owner@jerry.workspace',
+        body.taskId, body.idempotencyKey,
+        typeof body.approvalId === 'string' ? body.approvalId : undefined,
+      );
+      res.status(result.replayed ? 200 : 202).json({
+        status: result.status === 'running' ? 'queued' : result.status,
+        executionId: result.executionId,
+        taskId: body.taskId,
+        replayed: result.replayed,
+        worker: 'durable_read_only_workspace_audit',
+        note: 'Queue admission is durable; completion is reported only after independent verification by the worker.',
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Task admission failed.';
+      const status = /Task not found/i.test(message) ? 404
+        : /AUTONOMOUS_EXECUTOR_UNAVAILABLE|already active|already completed|approval is required|IDEMPOTENCY_CONFLICT/i.test(message) ? 409
+        : 500;
+      res.status(status).json({ error: status === 500 ? 'Task admission failed.' : message, status: 'not_queued' });
+    }
+  });
+
+  app.get('/api/jerry/tasks/executions/:executionId', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const result = await getOwnerTaskExecutionStatus(req.user!.uid, req.params.executionId);
+      if (!result) {
+        res.status(404).json({ error: 'Task execution was not found for this owner.' });
+        return;
+      }
+      res.json({ execution: result });
+    } catch (error) {
+      res.status(400).json({ error: error instanceof Error ? error.message : 'Task execution lookup failed.' });
+    }
   });
 
   app.post('/api/jerry/tasks/recover', requireAuth, requireExecutionEnabled, async (req: AuthRequest, res) => {

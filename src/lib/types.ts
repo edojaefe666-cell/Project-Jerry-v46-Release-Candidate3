@@ -101,6 +101,8 @@ export type TaskExecutionStatus =
   | 'rejected';
 
 export interface AutonomousTask {
+  /** Explicit built-in executor; unknown or absent kinds are never auto-dispatched. */
+  executionKind?: 'workspace_audit';
   id: string;
   goalId: string;
   title: string;

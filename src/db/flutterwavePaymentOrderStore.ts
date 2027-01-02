@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHmac, randomUUID } from 'node:crypto';
 import { pool } from './index.ts';
 import { getOrCreateUser } from './users.ts';
 
@@ -43,6 +43,12 @@ export async function createOrGetFlutterwavePaymentOrder(
   if (!/^[1-9][0-9]*$/.test(input.amountMinorUnits) || !Number.isSafeInteger(Number(input.amountMinorUnits))) throw new Error('Amount must be a positive safe integer in minor units.');
   if (input.currency !== 'USD' && input.currency !== 'NGN') throw new Error('Only USD or NGN is supported.');
   if (!input.customerEmail.includes('@') || input.customerEmail.length > 256) throw new Error('A valid customer email is required.');
+  const customerEmailHmacSecret = process.env.JERRY_GSC_CUSTOMER_EMAIL_HMAC_SECRET?.trim() ?? '';
+  if (Buffer.byteLength(customerEmailHmacSecret, 'utf8') < 32) {
+    throw new Error('Secure customer email identity matching is not configured.');
+  }
+  const customerEmailHmac = createHmac('sha256', customerEmailHmacSecret)
+    .update(input.customerEmail.trim().toLowerCase(), 'utf8').digest('hex');
   const user = await getOrCreateUser(input.ownerUid, input.ownerEmail);
   const client = await pool.connect();
   try {
@@ -66,14 +72,14 @@ export async function createOrGetFlutterwavePaymentOrder(
         providerAccountRef,
         input.amountMinorUnits,
         input.currency,
-        JSON.stringify({ customerEmail: input.customerEmail, offerId: input.offerId, acceptedTermsVersion: input.acceptedTermsVersion }),
+        JSON.stringify({ customerEmailHmac, offerId: input.offerId, acceptedTermsVersion: input.acceptedTermsVersion }),
         environment,
       ],
     );
 
     let order = inserted.rows[0];
     if (!order) {
-      const existing = await client.query<StoredFlutterwaveOrder & { metadata: { customerEmail?: string; offerId?: string; acceptedTermsVersion?: string }; provider: string; providerAccountRef: string | null; deliverableReference: string; environment: string }>(
+      const existing = await client.query<StoredFlutterwaveOrder & { metadata: { customerEmailHmac?: string; offerId?: string; acceptedTermsVersion?: string }; provider: string; providerAccountRef: string | null; deliverableReference: string; environment: string }>(
         `SELECT id, user_id AS "userId", idempotency_key AS "idempotencyKey",
            amount_minor_units::text AS "amountMinorUnits", currency, status,
            provider, provider_account_ref AS "providerAccountRef",
@@ -94,7 +100,7 @@ export async function createOrGetFlutterwavePaymentOrder(
       if (
         row.amountMinorUnits !== input.amountMinorUnits ||
         row.currency !== input.currency ||
-        row.metadata?.customerEmail !== input.customerEmail ||
+        row.metadata?.customerEmailHmac !== customerEmailHmac ||
         row.metadata?.offerId !== input.offerId ||
         row.metadata?.acceptedTermsVersion !== input.acceptedTermsVersion ||
         row.deliverableReference !== 'gsc-offer:' + input.offerId

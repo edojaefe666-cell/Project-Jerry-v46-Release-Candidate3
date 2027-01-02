@@ -60,3 +60,26 @@ export const suppressGscCommerceProspect = (id: string, evidenceReference: strin
     `/api/gsc/commerce/prospects/${encodeURIComponent(id)}/suppress`,
     { method: 'POST', body: JSON.stringify({ evidenceReference }) },
   );
+
+
+export interface QueueGscProspectRefreshInput {
+  prospectId: string;
+  approvalId: string;
+  url: string;
+  maxAttempts?: number;
+}
+
+/** Queue an exact-URL owner-approved research refresh; this does not start the worker. */
+export const queueGscProspectResearchRefresh = (
+  input: QueueGscProspectRefreshInput,
+  idempotencyKey: string,
+) => apiJson<{
+  job: { jobId: string; status: string; created: boolean };
+  queued: true;
+  executionStarted: false;
+  outreachAuthorized: false;
+  spendingAuthorized: false;
+}>(
+  '/api/gsc/seo/prospect-refresh-jobs',
+  { method: 'POST', headers: { 'Idempotency-Key': idempotencyKey }, body: JSON.stringify(input) },
+);

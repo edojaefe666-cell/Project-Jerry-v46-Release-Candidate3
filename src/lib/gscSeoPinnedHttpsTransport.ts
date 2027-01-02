@@ -40,6 +40,12 @@ function normalizeHeaders(
   return normalized;
 }
 
+export function validateGscSeoContentLength(value: string | undefined, maxBytes: number): void {
+  if (value !== undefined && (!/^\d+$/.test(value) || !Number.isSafeInteger(Number(value)) || Number(value) > maxBytes)) {
+    throw new Error('Pinned HTTPS response declared an invalid or excessive Content-Length.');
+  }
+}
+
 function validateRequest(request: GscSeoPinnedHttpsRequest): void {
   if (!request || request.port !== 443 ||
       !request.hostname || request.hostname !== request.servername ||
@@ -101,11 +107,11 @@ export function createGscSeoPinnedHttpsTransport(): GscSeoPinnedHttpsTransport {
           signal: request.signal
         }, response => {
           const headers = normalizeHeaders(response.headers);
-          const declaredLength = headers['content-length'];
-          if (declaredLength !== undefined &&
-              (!/^\\d+$/.test(declaredLength) || Number(declaredLength) > request.maxBytes)) {
+          try {
+            validateGscSeoContentLength(headers['content-length'], request.maxBytes);
+          } catch (error) {
             response.destroy();
-            fail(new Error('Pinned HTTPS response declared an invalid or excessive Content-Length.'));
+            fail(error instanceof Error ? error : new Error('Invalid Content-Length.'));
             return;
           }
           const encoding = headers['content-encoding'];

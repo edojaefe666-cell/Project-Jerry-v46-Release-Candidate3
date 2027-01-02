@@ -27,6 +27,13 @@ for attempt in $(seq 1 60); do
 done
 
 test "$(adb_safe shell getprop sys.boot_completed | tr -d '\r')" = "1"
+
+# The API 35 AOSP emulator can repeatedly crash its Bluetooth HAL on hosted macOS
+# (rfkill is unavailable), raising a system-owned "Bluetooth keeps stopping" modal
+# over the app. This smoke suite does not test Bluetooth; disable it before UI tests.
+if [[ "$(adb_safe shell getprop ro.build.version.sdk | tr -d '\r')" -ge 35 ]]; then
+  adb_safe shell svc bluetooth disable || true
+fi
 api_level="$(adb_safe shell getprop ro.build.version.sdk | tr -d '\r')"
 test "$api_level" = "29" -o "$api_level" = "35"
 

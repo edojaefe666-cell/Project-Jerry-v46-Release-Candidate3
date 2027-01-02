@@ -261,6 +261,9 @@ class MainActivitySmokeTest {
             // same onDestroy/onCreate lifecycle without introducing a second task.
             scenario.onActivity { activity -> activity.recreate() }
             assertTrue("Jerry's recreated WebView must expose the trusted native bridge", awaitBridge(scenario))
+
+            val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
+
             postDuplicateRecoveryRequests(scenario, requestId, ownerUid, deviceId)
             assertTrue(
                 "The recreated Activity must accept a fresh request ID after teardown",
@@ -270,7 +273,6 @@ class MainActivitySmokeTest {
             // Use a real UI-level tap on the visible Cancel button. Instrumentation's
             // synthetic BACK key can be consumed by ActivityScenario's host activity
             // on API 35, leaving the app dialog untouched.
-            val device = UiDevice.getInstance(InstrumentationRegistry.getInstrumentation())
             val recoveryDialogTitle = device.wait(
                 Until.findObject(By.text("Create an offline Jerry recovery key?")),
                 10_000L

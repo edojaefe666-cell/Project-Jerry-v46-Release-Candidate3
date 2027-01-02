@@ -409,7 +409,6 @@ export async function startTaskExecution(
     if (!current) throw new Error('Workspace does not exist.');
     const task = current.tasks.find((item) => item.id === normalizedTaskId);
     if (!task) throw new Error('Task not found.');
-
     // Hash only immutable task-command fields; lifecycle status and checkpoints change during execution.
     const requestHash = crypto.createHash('sha256').update(JSON.stringify({
       taskId: normalizedTaskId,
@@ -424,6 +423,7 @@ export async function startTaskExecution(
         financialImpactUsd: task.financialImpactUsd,
         expectedRevenueUsd: task.expectedRevenueUsd ?? null,
         backgroundEligible: task.backgroundEligible,
+        executionKind: task.executionKind,
       },
     })).digest('hex');
 
@@ -453,6 +453,12 @@ export async function startTaskExecution(
         throw new Error('A currently approved task authorization is required to start execution; it must be fresh and unused.');
       }
       approvals = consumedApprovals;
+    }
+    if (task.executionKind !== 'workspace_audit' || task.category !== 'operations' ||
+        task.backgroundEligible !== true || task.requiresApproval ||
+        Number(task.financialImpactUsd ?? 0) !== 0 ||
+        Number(task.expectedRevenueUsd ?? task.projectedRevenueUsd ?? 0) !== 0) {
+      throw new Error('AUTONOMOUS_EXECUTOR_UNAVAILABLE: only explicitly typed, zero-spend, read-only workspace_audit tasks may enter the current worker.');
     }
 
     const executionId = `exec-${crypto.randomUUID()}`;
@@ -490,80 +496,37 @@ export async function startTaskExecution(
       detailsJson: { requestHash, executionEpoch: lease.epoch, approvalRequired: mustHaveApproval },
       createdAt: now,
     });
+    const queueId = crypto.randomUUID();
+    await tx.execute(sql`INSERT INTO jerry_task_execution_queue
+      (queue_id,owner_id,execution_id,task_id,execution_kind,idempotency_key,request_hash,
+       status,priority,attempt_count,max_attempts,available_at,stop_epoch,created_at,updated_at)
+      VALUES (${queueId},${user.id},${executionId},${normalizedTaskId},${task.executionKind},
+       ${normalizedKey},${requestHash},'queued',0,0,3,${now},${lease.epoch},${now},${now})`);
+    await tx.execute(sql`INSERT INTO jerry_task_execution_queue_events
+      (owner_id,queue_id,execution_id,actor_id,event_type,details_json,created_at)
+      VALUES (${user.id},${queueId},${executionId},${ownerUid},'enqueued',
+        ${JSON.stringify({ executionKind: task.executionKind, stopEpoch: lease.epoch, maxAttempts: 3 })}::jsonb,${now})`);
     await tx.insert(workspaces).values({ userId: user.id, stateJson: next, updatedAt: now })
       .onConflictDoUpdate({ target: workspaces.userId, set: { stateJson: next, updatedAt: now } });
     return { replayed: false, executionId, status: 'running', state: next };
   }));
 }
 
+/**
+ * Legacy completion is deliberately disabled. Only the durable worker finalizer
+ * may mark a task complete, after independently verifying persisted evidence.
+ */
 export async function completeTaskExecution(
   uid: string,
   email: string,
   executionId: string,
   result: { deliverableOutput: string; projectedRevenueUsd: number },
 ): Promise<JerryState> {
-  if (!executionId.trim() || typeof result.deliverableOutput !== 'string' ||
-      result.deliverableOutput.length > 100_000 ||
-      !Number.isFinite(result.projectedRevenueUsd) || result.projectedRevenueUsd < 0) {
-    throw new Error('Task completion result is invalid or exceeds its allowed bounds.');
-  }
-  return db.transaction(async (tx) => {
-    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${uid}))`);
-    const userRows = await tx.insert(users).values({ uid, email })
-      .onConflictDoUpdate({ target: users.uid, set: { email } }).returning();
-    const user = userRows[0];
-    const executionRows = await tx.select().from(taskExecutions)
-      .where(sql`${taskExecutions.userId} = ${user.id} AND ${taskExecutions.executionId} = ${executionId}`).limit(1);
-    const execution = executionRows[0];
-    if (!execution) throw new Error('Task execution record not found.');
-    if (execution.status === 'completed') {
-      const rows = await tx.select().from(workspaces).where(eq(workspaces.userId, user.id)).limit(1);
-      return rows[0]?.stateJson as JerryState;
-    }
-    if (execution.status !== 'running') {
-      throw new Error('Only a currently running task execution can be completed; interrupted or terminal work requires reconciliation.');
-    }
-    const rows = await tx.select().from(workspaces).where(eq(workspaces.userId, user.id)).limit(1);
-    const current = rows[0]?.stateJson as JerryState | undefined;
-    if (!current) throw new Error('Workspace does not exist.');
-    if (!current.tasks.some((item) => item.id === execution.taskId)) {
-      throw new Error('Task execution references a task that no longer exists in the owner workspace.');
-    }
-    const now = new Date();
-    const next: JerryState = {
-      ...current,
-      tasks: current.tasks.map((item) => item.id === execution.taskId ? {
-        ...item,
-        status: 'completed',
-        projectedRevenueUsd: Math.max(0, Math.round(result.projectedRevenueUsd * 100) / 100),
-        realizedRevenueUsd: undefined,
-        deliverableOutput: result.deliverableOutput,
-        lastCheckpoint: `Execution ${executionId} completed. Revenue remains projected until independent settlement evidence exists.`,
-        updatedAt: now.toISOString(),
-      } : item),
-    };
-    await tx.update(taskExecutions).set({
-      status: 'completed',
-      checkpoint: `Execution ${executionId} completed.`,
-      resultJson: result,
-      completedAt: now,
-      updatedAt: now,
-    }).where(eq(taskExecutions.id, execution.id));
-    await tx.insert(taskExecutionEvents).values({
-      userId: user.id,
-      executionId,
-      taskId: execution.taskId,
-      actorUid: uid,
-      eventType: 'completed',
-      fromStatus: 'running',
-      toStatus: 'completed',
-      detailsJson: { projectedRevenueUsd: Math.round(result.projectedRevenueUsd * 100) / 100 },
-      createdAt: now,
-    });
-    await tx.insert(workspaces).values({ userId: user.id, stateJson: next, updatedAt: now })
-      .onConflictDoUpdate({ target: workspaces.userId, set: { stateJson: next, updatedAt: now } });
-    return next;
-  });
+  void uid;
+  void email;
+  void executionId;
+  void result;
+  throw new Error('UNVERIFIED_TASK_COMPLETION_BLOCKED: only the independently verified durable worker may complete a task.');
 }
 
 export async function recoverStaleTaskExecutions(
