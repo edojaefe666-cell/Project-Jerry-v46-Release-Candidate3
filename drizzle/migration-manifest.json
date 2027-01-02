@@ -443,6 +443,11 @@
       "filename": "0094_income_commerce_offer_provenance.sql",
       "sha256": "232f4a1306d15379296533b2f7bcf420443b9e6b8d66d2c2fb9654b3e38e2efb",
       "provenance": "repository_snapshot"
+    },
+    {
+      "filename": "0095_brain_analysis_execution_kind.sql",
+      "sha256": "4f6a4faf90372a250bab4bf8baa5613726b5e8d8685edc3d393a465d609b40a8",
+      "provenance": "repository_snapshot"
     }
   ]
 }

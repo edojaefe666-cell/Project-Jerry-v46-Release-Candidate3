@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import {
   runNextWorkspaceAuditTask,
   runNextIncomeOpportunityReviewTask,
+  runNextBrainAnalysisTask,
 } from '../db/autonomousTaskWorkerStore.ts';
 import { createDurableTaskWorkerScheduler } from './durableTaskWorkerScheduler.ts';
 
@@ -10,6 +11,7 @@ const workerId = `jerry-durable-task-${randomUUID()}`;
 const runNextScheduledTask = createDurableTaskWorkerScheduler([
   () => runNextWorkspaceAuditTask(workerId),
   () => runNextIncomeOpportunityReviewTask(workerId),
+  () => runNextBrainAnalysisTask(workerId),
 ]);
 let stopping = false;
 
