@@ -452,19 +452,16 @@
     {
       "filename": "0096_gsc_customer_identity_bindings.sql",
       "sha256": "feeaa3c07915299cf760dd34c0f64ce7d3e372cc75087d241fe4a8847757ce19",
-      "commit": "4cb0df0d5d8ea1a8f3de3d4c0adcf62bdb4f7a88",
       "provenance": "repository_snapshot"
     },
     {
       "filename": "0097_gsc_order_delivery_artifacts.sql",
       "sha256": "0c9674da5b8ab32988b755a6cced8b658ea6e0b0ced081f5d00c4ddc92d3644c",
-      "commit": "90b50e5ab4dc345d149b1e52979d9a9e94453cf9",
       "provenance": "repository_snapshot"
     },
     {
       "filename": "0098_gsc_customer_delivery_acceptances.sql",
       "sha256": "6ba61343967705d6d4ecea7de76a17bc4b74258ae66555dbb32324352a407793",
-      "commit": "b1bd3ea39b614c4eb43d3b4dc684c411b140814e",
       "provenance": "repository_snapshot"
     }
   ]
