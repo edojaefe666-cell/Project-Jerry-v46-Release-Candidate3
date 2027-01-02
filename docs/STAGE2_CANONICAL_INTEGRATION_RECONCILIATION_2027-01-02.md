@@ -125,3 +125,26 @@ The three customer-delivery SQL migrations are now present as 0096–0098, with 
 2. Wire the routes into `server.ts` with separate customer authentication, owner configuration, rate limiting, private storage retrieval and execution-control gates.
 3. Integrate immutable offer terms and sales follow-up drafts as separate reviewed slices.
 4. Complete migration and full test verification, then perform independent review before considering any merge.
+
+
+## Repository and server integration progress — 2027-01-02
+
+The next implementation slice is now present on this candidate branch:
+
+- `src/db/gscCommerceOrderRepository.ts` now includes owner/customer-scoped order reads, immutable delivered-artifact persistence, customer terms acceptance and customer delivery acceptance. Its prior owner-side customer/order/payment lifecycle methods were retained from the reconciled source snapshot.
+- The repository unit test file was advanced from 8 to 18 focused cases, covering immutable delivery metadata, invalid owner/digest/version rejection, customer isolation, and exact-terms acceptance behavior.
+- The migration sequence now extends through 0102:
+  - 0099 sales follow-up drafts
+  - 0100 immutable offer terms
+  - 0101 customer terms acceptance
+  - 0102 sales follow-up draft execution kind
+- The manifest contains 94 SQL migration entries and the manifest test now asserts the new inventory endpoint.
+- `server.ts` now registers the customer identity/order routes with Firebase token verification, owner-scoped identity and order repositories, shared rate limiting, Emergency STOP/execution-control gating, and private Neon Storage retrieval with byte-size/content-type validation and SHA-256 comparison.
+
+**Checkout remains deliberately disabled.** The server's checkout initializer fails closed until the separate payment/settlement path, exact terms binding, and owner approval requirements are independently verified. This route wiring does not initiate payment, contact customers, or move funds.
+
+### Current verification
+
+The latest candidate commit is `9bed0972b50e876bb0f8b72cba2d10495516414d`. Jerry CI and PostgreSQL migration verification were running when checked; Android Native Verification was queued/pending. These are not yet pass results. PR #270 remains draft and unmerged.
+
+No production migration, deployment, customer communication, checkout, payment, or APK installation has been performed.
