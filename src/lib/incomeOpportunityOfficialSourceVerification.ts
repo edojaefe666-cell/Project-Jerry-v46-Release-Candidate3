@@ -72,6 +72,11 @@ export async function captureIncomeOpportunityOfficialSource(input: {
   }
   const document = await fetchPrimarySource({
     url: input.url, transport: input.transport, resolve: input.resolve,
+    validateRedirect: redirectUrl => {
+      if (!hostIsAllowed(redirectUrl.hostname.toLowerCase(), input.approvedDomains)) {
+        throw new Error('Redirect left the owner-approved opportunity domain allowlist.');
+      }
+    },
     timeoutMs: 8_000, maxBytes: 256_000, maxRedirects: 2,
   });
   const finalHost = new URL(document.finalUrl).hostname.toLowerCase();
