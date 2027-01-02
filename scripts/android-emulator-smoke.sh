@@ -205,6 +205,14 @@ else
   echo "Device-signing instrumentation tests are not in this PR's source set; no signing-test selectors will be sent to AndroidJUnitRunner."
 fi
 
+# The API 35 AOSP comparison isolates Keystore/instrumentation startup from
+# Google APIs image services. It deliberately runs only the signing selectors;
+# the Google APIs API 35 lane remains the full product smoke-test gate.
+if [[ "${JERRY_SIGNING_ONLY:-false}" == "true" ]]; then
+  echo "AOSP diagnostic lane: signing instrumentation completed; skipping Google-services/WebView product smoke tests."
+  exit 0
+fi
+
 # Bundled app WebView must render the actual Jerry sign-in shell.
 run_instrumentation_test \
   'com.projectjerry.android.ui.MainActivitySmokeTest#bundledJerryUiRendersOnAndroidApi29' 240 \
