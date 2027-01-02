@@ -14,6 +14,7 @@ export type PinnedSourceTransport = (request: {
 }) => Promise<PinnedSourceResponse>;
 export interface PrimarySourceFetchOptions {
   url: string; transport?: PinnedSourceTransport;
+  validateRedirect?: (url: URL) => void;
   resolve?: (hostname: string) => Promise<ResolvedAddress[]>;
   signal?: AbortSignal; timeoutMs?: number; maxBytes?: number; maxRedirects?: number;
 }
@@ -100,6 +101,7 @@ export async function fetchPrimarySource(options: PrimarySourceFetchOptions): Pr
         const location = response.headers.get('location');
         if (!location) throw new Error('Primary source redirect omitted its location.');
         current = validateUrl(new URL(location, current).toString());
+        options.validateRedirect?.(current);
         continue;
       }
       if (response.status < 200 || response.status >= 300) throw new Error(`Primary source returned HTTP ${response.status}.`);

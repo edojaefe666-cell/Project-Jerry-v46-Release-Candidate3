@@ -46,14 +46,17 @@ test('receipt verification and ledger posting require independently verified evi
 });
 
 test('candidate triage prepares only non-binding, verified, no-fee candidates', () => {
-  assert.equal(assessOpportunityCandidate(base,new Date('2026-12-19T12:00:00.000Z')).disposition,'prepare_draft');
-  assert.equal(assessOpportunityCandidate({...base,requiresPayment:true}).disposition,'reject');
-  assert.equal(assessOpportunityCandidate({...base,eligibility:'uncertain'}).disposition,'owner_review');
-  assert.equal(assessOpportunityCandidate({...base,requiresWalletSignature:true}).disposition,'owner_review');
-  assert.equal(assessOpportunityCandidate({...base,bindingTerms:true}).disposition,'owner_review');
-  assert.equal(assessOpportunityCandidate({...base,eligibility:'verified_ineligible'}).disposition,'reject');
-  assert.equal(assessOpportunityCandidate({...base,sourceEvidenceRefs:[]}).disposition,'reject');
-  assert.equal(assessOpportunityCandidate({...base,deadlineAt:'2026-01-01T00:00:00.000Z'},new Date('2026-12-19T12:00:00.000Z')).disposition,'reject');
+  // Keep every branch on one fixed clock so the test does not change outcome
+  // when the CI runner crosses the candidate's sample deadline.
+  const now = new Date('2026-12-19T12:00:00.000Z');
+  assert.equal(assessOpportunityCandidate(base,now).disposition,'prepare_draft');
+  assert.equal(assessOpportunityCandidate({...base,requiresPayment:true},now).disposition,'reject');
+  assert.equal(assessOpportunityCandidate({...base,eligibility:'uncertain'},now).disposition,'owner_review');
+  assert.equal(assessOpportunityCandidate({...base,requiresWalletSignature:true},now).disposition,'owner_review');
+  assert.equal(assessOpportunityCandidate({...base,bindingTerms:true},now).disposition,'owner_review');
+  assert.equal(assessOpportunityCandidate({...base,eligibility:'verified_ineligible'},now).disposition,'reject');
+  assert.equal(assessOpportunityCandidate({...base,sourceEvidenceRefs:[]},now).disposition,'reject');
+  assert.equal(assessOpportunityCandidate({...base,deadlineAt:'2026-01-01T00:00:00.000Z'},now).disposition,'reject');
 });
 
 test('unknown actions default to blocked', () => {
