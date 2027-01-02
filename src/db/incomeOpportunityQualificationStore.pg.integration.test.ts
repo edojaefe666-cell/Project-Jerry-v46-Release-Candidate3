@@ -4,7 +4,7 @@ import test from 'node:test';
 import { randomUUID } from 'node:crypto';
 import { createPool } from './index.ts';
 import { appendIncomeOpportunityQualificationCandidate, readIncomeOpportunityQualificationCandidates } from './incomeOpportunityQualificationStore.ts';
-import { upsertIncomeOpportunity } from './incomeOpportunityStore.ts';
+import { upsertIncomeOpportunity, appendIncomeOpportunitySourceCapture, recordIncomeOpportunityOwnerReview } from './incomeOpportunityStore.ts';
 import { INCOME_OPPORTUNITY_QUALIFICATION_SCHEMA_VERSION, type PersistedIncomeOpportunityQualificationCandidate } from '../lib/incomeOpportunityQualificationCandidate.ts';
 const migrationPath=new URL('../../drizzle/0092_income_opportunity_qualification_candidates.sql',import.meta.url);
 const enabled=process.env.JERRY_TASK_EXECUTION_TEST_DATABASE==='1';
