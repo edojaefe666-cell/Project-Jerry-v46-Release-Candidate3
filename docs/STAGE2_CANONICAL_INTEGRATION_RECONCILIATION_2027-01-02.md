@@ -148,3 +148,27 @@ The next implementation slice is now present on this candidate branch:
 The latest candidate commit is `9bed0972b50e876bb0f8b72cba2d10495516414d`. Jerry CI and PostgreSQL migration verification were running when checked; Android Native Verification was queued/pending. These are not yet pass results. PR #270 remains draft and unmerged.
 
 No production migration, deployment, customer communication, checkout, payment, or APK installation has been performed.
+
+
+## Superseding verification update — 2027-01-02, candidate head 84ac1a2772766bb41f0e69aa454b49c4d5f55120
+
+This section supersedes the earlier "first customer-delivery slice" and "verification state" snapshots above where they describe the then-current implementation or pending checks. Those earlier sections are retained as historical progress notes.
+
+### Current implementation snapshot
+- The current PR #270 head includes the customer identity middleware and owner-scoped identity-binding store, customer commerce routes and route tests, delivery-artifact verification/retrieval, customer-scoped order repository operations and tests, migrations 0096–0102, and server registration of the customer routes.
+- The server registration uses Firebase token verification, owner-scoped identity/order repositories, shared rate limiting, execution-control/Emergency STOP gating, and private storage retrieval with byte-size/content-type validation and SHA-256 verification.
+- Checkout remains fail-closed. No payment session, customer contact, money movement, production migration, deployment, or APK installation is authorized by this PR.
+- The most recent code correction at this head fixes a test fixture for the missing-email authentication case; it does not weaken or change production authentication logic.
+
+### Verification on candidate head 84ac1a2
+- Jerry CI workflow run 53290718826: completed successfully, including verify and Windows/macOS cross-platform smoke jobs.
+- PostgreSQL Schema and Migration Verification run 53290718798: completed successfully on PostgreSQL 16 and 17.
+- Android Native Verification run 53290718775: Android API 29 job 165034376104 completed successfully, including debug APK build, unit tests, lint and emulator smoke test. Android API 35 job 165034375784 has completed its debug APK build, unit tests, lint and candidate/checksum publication, but its emulator smoke test was still running at the latest inspection.
+- Android connected-release signing preparation was skipped. The published artifacts are debug build candidates, not verified production-signed release APKs.
+- The API 35 run must reach a completed result before Android Native Verification can be considered complete.
+
+### Review and release gates
+- PR #270 remains open and draft. No merge has occurred.
+- GitHub currently reports no submitted PR reviews and no inline review threads; independent review is still outstanding.
+- Do not install the candidate over the existing phone app, clear app data, run production migrations, deploy, or enable paid services on the basis of these CI results.
+- Source PRs remain open pending unique-change reconciliation and verification. PR #205 remains subject to its separate verification and independent-review gate.
