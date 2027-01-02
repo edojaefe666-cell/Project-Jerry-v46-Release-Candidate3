@@ -89,6 +89,11 @@ test('accepts source-matched findings and reports above-budget estimates without
     generate: async () => ({ text: validModelOutput, provider: 'google', model: 'test-model' }),
   });
   assert.equal(result.alerts.length, 1);
+  assert.equal(result.incomeChannelDiscovery.searchedChannels.length, 10);
+  assert.equal(result.incomeChannelDiscovery.failedChannels.length, 0);
+  assert.equal(result.incomeOpportunityAssessments.length, 1);
+  assert.equal(result.incomeOpportunityAssessments[0].readiness, 'needs_verification');
+  assert.equal(result.incomeOpportunityAssessments[0].executionBoundary, 'owner_authorization_required');
   assert.equal(result.sponsorCandidates.length, 1);
   assert.equal(result.sponsorCandidates[0].fit.status, 'needs_verification');
   assert.equal(result.sponsorCandidates[0].fit.score, 0);
@@ -169,12 +174,12 @@ test('propagates cancellation into research retrieval and model generation', asy
 });
 
 test('includes evidence-led sponsorship positioning in live opportunity research', async () => {
-  let searchQuery = '';
+  const searchQueries: string[] = [];
   let systemInstruction = '';
   await runOpportunityRadar({
     interests: ['AI workflow automation'], availableCapitalUsd: 0, researchApiKey: 'test-key', configuration,
     search: async options => {
-      searchQuery = options.query;
+      searchQueries.push(options.query);
       return { query: 'test', sources: [source] };
     },
     generate: async options => {
@@ -182,9 +187,9 @@ test('includes evidence-led sponsorship positioning in live opportunity research
       return { text: validModelOutput, provider: 'google', model: 'test-model' };
     },
   });
-  assert.match(searchQuery, /US first, Nigeria second, then worldwide/);
-  assert.match(searchQuery, /white-label agency work/);
-  assert.match(searchQuery, /Asia-Pacific/);
+  assert.equal(searchQueries.length, 10);
+  assert.ok(searchQueries.some(query => /freelance marketplace/.test(query)));
+  assert.ok(searchQueries.some(query => /remote jobs/.test(query)));
   assert.match(systemInstruction, /early-stage candidate/);
   assert.match(systemInstruction, /time-bounded pilot/);
   assert.match(systemInstruction, /do not claim all four are production-ready/);
