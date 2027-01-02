@@ -9,6 +9,7 @@ import {
   X,
 } from 'lucide-react';
 import { apiFetch } from '../lib/apiClient';
+import { IncomeOpportunityCommerceBridgePanel } from './IncomeOpportunityCommerceBridgePanel';
 import { loadCommerceWorkspace } from '../lib/commerceWorkspace';
 import { gscCommerceWorkspaceApi } from '../lib/gscCommerceWorkspaceAdapter';
 import {
@@ -2163,6 +2164,7 @@ export function BusinessLab({
 
       {activeSubTab === 'commerce' && (
         <div className="space-y-6" data-testid="global-sales-offers-panel">
+          <IncomeOpportunityCommerceBridgePanel />
           {commerceWorkspaceState && (
             <section className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3" data-testid="shared-commerce-workspace-status" aria-live="polite">
               <p className="text-xs font-semibold text-slate-800">
