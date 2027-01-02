@@ -118,8 +118,31 @@ collect_instrumentation_crash_diagnostics() {
   echo "--- ActivityManager recorded process exits (API 30+) ---"
   api_level_now="$(adb_safe shell getprop ro.build.version.sdk 2>/dev/null | tr -d '\r' || true)"
   if [[ "$api_level_now" =~ ^[0-9]+$ ]] && [[ "$api_level_now" -ge 30 ]]; then
-    adb_safe shell dumpsys activity exit-info com.projectjerry.android 2>&1 | tail -n 180 || true
+    exit_info_file="$(mktemp)"
+    adb_safe shell dumpsys activity exit-info com.projectjerry.android 2>&1 | tee "$exit_info_file" | tail -n 180 || true
     adb_safe shell dumpsys activity exit-info com.projectjerry.android.test 2>&1 | tail -n 120 || true
+    # On the userdebug emulator, retrieve the exact compressed ANR trace
+    # referenced by ApplicationExitInfo. This distinguishes an app startup
+    # deadlock from emulator-wide system-server/resource starvation.
+    anr_trace_path="$(grep -oE 'trace=/[^[:space:]]+\.gz' "$exit_info_file" | head -n 1 | cut -d= -f2- || true)"
+    if [[ -n "$anr_trace_path" ]]; then
+      echo "--- Attempting to retrieve ActivityManager ANR trace: $anr_trace_path ---"
+      if adb root 2>&1; then
+        adb wait-for-device
+        trace_file="$(mktemp)"
+        if adb pull "$anr_trace_path" "$trace_file" >/dev/null 2>&1; then
+          gzip -dc "$trace_file" 2>&1 | head -n 500 || true
+        else
+          echo "ANR trace pull failed; path may have been rotated or inaccessible."
+        fi
+        rm -f "$trace_file"
+      else
+        echo "adb root unavailable; compressed ANR trace could not be retrieved."
+      fi
+    else
+      echo "No compressed ANR trace path was exposed by ActivityManager."
+    fi
+    rm -f "$exit_info_file"
   else
     echo "ActivityManager exit-info is unavailable on API levels below 30."
   fi
