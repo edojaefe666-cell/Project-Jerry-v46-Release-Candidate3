@@ -135,13 +135,18 @@ export async function recordIncomeOpportunityOwnerReview(input: {
   if (note.length > 2000) throw new Error('Owner review note must be no longer than 2,000 characters.');
   const eventId = randomUUID();
   return inTransaction(async client => {
+    // Serialize owner review with source-capture writes and qualification writes.
+    // Those paths lock the same parent opportunity row before changing evidence.
+    const opportunity = await client.query(
+      'SELECT opportunity_id FROM jerry_income_opportunities WHERE owner_uid=$1 AND opportunity_id=$2 FOR UPDATE',
+      [uid,input.opportunityId],
+    );
+    if (!opportunity.rowCount) throw new Error('Income opportunity was not found for this owner.');
     const latest = await client.query(
       `SELECT c.capture_id,c.content_sha256,c.capture_json
          FROM jerry_income_opportunity_source_captures c
-         JOIN jerry_income_opportunities o
-           ON o.owner_uid=c.owner_uid AND o.opportunity_id=c.opportunity_id
         WHERE c.owner_uid=$1 AND c.opportunity_id=$2
-        ORDER BY c.captured_at DESC,c.created_at DESC LIMIT 1 FOR UPDATE OF c`,
+        ORDER BY c.captured_at DESC,c.created_at DESC LIMIT 1`,
       [uid,input.opportunityId],
     );
     if (!latest.rowCount || latest.rows[0].capture_id !== input.captureId) {
