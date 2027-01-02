@@ -24,8 +24,8 @@ test('migration manifest exactly inventories SQL files and verifies SHA-256 snap
 
   assert.equal(manifest.manifestVersion, 1);
   assert.equal(manifest.algorithm, 'SHA-256');
-  assert.equal(manifest.migrations.length, 90, 'reviewed canonical migration inventory changed');
-  assert.equal(manifest.migrations.at(-1)?.filename, '0098_gsc_customer_delivery_acceptances.sql');
+  assert.equal(manifest.migrations.length, 94, 'reviewed canonical migration inventory changed');
+  assert.equal(manifest.migrations.at(-1)?.filename, '0102_sales_follow_up_draft_execution_kind.sql');
   assert.match(manifest.baselineCommit, /^[a-f0-9]{40}$/);
   assert.match(manifest.provenanceNote, /do not prove which migrations were historically executed/i);
 
