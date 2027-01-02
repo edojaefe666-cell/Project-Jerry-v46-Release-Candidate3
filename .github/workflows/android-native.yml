@@ -35,7 +35,16 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api-level: [29, 35]
+        include:
+          - api-level: 29
+            target: ${{ matrix.target }}
+            signing-only: false
+          - api-level: 35
+            target: google_apis
+            signing-only: false
+          - api-level: 35
+            target: default
+            signing-only: true
     runs-on: ubuntu-22.04
     timeout-minutes: 75
     steps:
@@ -139,7 +148,7 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
-      - name: Smoke test Jerry on Android API ${{ matrix.api-level }}
+      - name: Smoke test Jerry on Android API ${{ matrix.api-level }} (${{ matrix.target }})
         timeout-minutes: 55
         uses: reactivecircus/android-emulator-runner@v2
         env:
@@ -152,5 +161,6 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -memory 3072 -cores 2 -wipe-data
           emulator-boot-timeout: 900
           disable-animations: true
+          env: JERRY_SIGNING_ONLY: ${{ matrix.signing-only }}
           script: bash scripts/android-emulator-smoke.sh
 
