@@ -64,3 +64,35 @@ Omit #259's duplicate income-commerce provenance migration from this sequence be
 ## Current conclusion
 
 The safest integration target is the #269 reconciled branch, not the older #256/#259 branch stack. The duplicate provenance migration is identified exactly; seven additional migrations have a proposed collision-free order. This is a proposed integration plan, not a completed code integration or Stage 2 acceptance.
+
+
+## Application-code ownership map (read-only source comparison)
+
+Compared the #269 baseline, #259 source branch, and #256 source branch by exact file blob SHA and file length. Different SHAs establish that files differ; they do not establish which version is correct.
+
+| File | #269 baseline | #259 source | #256 source | Integration treatment |
+|---|---:|---:|---:|---|
+| `server.ts` | 5,257 lines | 5,314 lines | 5,442 lines | Do not replace wholesale. Port the server-side artifact retrieval dependencies and routes into baseline composition, preserving baseline worker/brain-analysis wiring. |
+| `src/db/gscCommerceOrderRepository.ts` | 431 lines | 678 lines | 774 lines | Baseline lacks the customer delivery repository surface. Port in small reviewed sections; inspect added acceptance/terms/follow-up methods and retain owner/customer scoping. |
+| `src/routes/gscCustomerCommerceRoutes.ts` | absent | 215 lines | 302 lines | Route is absent from #269 baseline. Use #256's expanded route as the candidate superset only after checking each endpoint's auth, rate limits, owner/customer binding and dependency injection against the #259 verifier implementation. |
+| `src/db/autonomousTaskWorkerStore.ts` | 711 lines | 595 lines | 788 lines | Keep #269's newer durable-worker + brain-analysis implementation as the base. Port only missing income-review / sales-follow-up task persistence after a function-by-function contract comparison. |
+| `src/workers/taskExecutionWorker.ts` | 56 lines | 55 lines | 56 lines | Preserve #269's brain-analysis dispatch and add only the missing income-review / follow-up dispatch cases; do not transplant an older worker file. |
+| `src/db/schema.ts` | 433 lines | 433 lines | 433 lines | Reconcile the small schema diffs explicitly; do not copy one branch's complete schema. |
+
+### Specific ownership boundaries
+
+- #269 owns the durable worker lifecycle and brain-analysis executor already present on the candidate baseline.
+- #266–#268 own the reconciled income discovery and deterministic review adapter chain already included in the baseline history.
+- #259 is the source for customer Firebase identity binding, immutable delivery artifact evidence, byte retrieval/verification and customer acceptance endpoints. Its provenance migration is already represented in baseline migration 0094 and must not be replayed.
+- #256 is the source for persisted sales follow-up drafts and immutable offer-term/customer-acceptance flows, plus the broader combined worker/commerce route version. Its migration additions need the proposed 0099–0102 slots after the #259 additions.
+- #255 remains a separate persisted income review adapter PR. Confirm whether its two-file change is already represented in the baseline through #267/#268 before deciding whether it has any unique code to port; do not assume the open/mergeable flag means it is required.
+
+### Implementation order
+
+1. Establish the exact common base and inspect each source patch against that base; avoid applying a whole branch or cherry-picking a divergent stack.
+2. Bring customer identity and delivery persistence/routes from #259 into the baseline; keep storage retrieval server-side, verify bytes against immutable SHA-256 evidence, and do not expose public object URLs.
+3. Add #256 offer terms and sales follow-up drafts, preserving owner approval and the explicit no-outbound-contact boundary.
+4. Integrate only the missing worker task kinds into #269's current worker/store, with brain-analysis dispatch intact.
+5. Rebuild the migration manifest and hashes after renumbering; run migration and full CI suites.
+6. Recheck PR #270 workflow results. Its documentation-only CI is not evidence that the eventual application integration passes.
+
