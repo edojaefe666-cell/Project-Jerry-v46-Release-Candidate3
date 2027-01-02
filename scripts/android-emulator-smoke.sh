@@ -111,6 +111,25 @@ install_with_retry android-native/app/build/outputs/apk/androidTest/debug/app-de
 # system_server can become overloaded during the combined crypto suite; method-
 # level isolation identifies a single slow/failing test without losing results
 # from the remaining native security checks.
+collect_instrumentation_crash_diagnostics() {
+  echo "=== Jerry instrumentation process-exit diagnostics ==="
+  echo "Build fingerprint: $(adb_safe shell getprop ro.build.fingerprint 2>/dev/null | tr -d '\r' || true)"
+  echo "Android API: $(adb_safe shell getprop ro.build.version.sdk 2>/dev/null | tr -d '\r' || true)"
+  echo "--- ActivityManager recorded process exits (API 30+) ---"
+  api_level_now="$(adb_safe shell getprop ro.build.version.sdk 2>/dev/null | tr -d '\r' || true)"
+  if [[ "$api_level_now" =~ ^[0-9]+$ ]] && [[ "$api_level_now" -ge 30 ]]; then
+    adb_safe shell dumpsys activity exit-info com.projectjerry.android 2>&1 | tail -n 180 || true
+    adb_safe shell dumpsys activity exit-info com.projectjerry.android.test 2>&1 | tail -n 120 || true
+  else
+    echo "ActivityManager exit-info is unavailable on API levels below 30."
+  fi
+  echo "--- DropBox app-crash records ---"
+  adb_safe shell dumpsys dropbox --print data_app_crash 2>&1 | tail -n 180 || true
+  echo "--- Android events buffer: process crashes, ANRs, and instrumentation ---"
+  adb logcat -b events -d -t 3000 2>&1 | grep -i -E 'am_crash|am_anr|am_proc_died|am_proc_start|instrumentation|exit_info|keystore' | tail -n 240 || true
+  echo "=== End Jerry instrumentation process-exit diagnostics ==="
+}
+
 run_instrumentation_test() {
   local selector="$1" timeout_seconds="$2" label="$3"
   local output_file
@@ -120,6 +139,7 @@ run_instrumentation_test() {
     com.projectjerry.android.test/androidx.test.runner.AndroidJUnitRunner 2>&1 | tee "$output_file"; then
     echo "Instrumentation test failed or timed out: $selector"
     echo "Focused device diagnostics:"
+    collect_instrumentation_crash_diagnostics
     adb_safe shell dumpsys activity activities 2>&1 | tail -n 100 || true
     adb_safe shell dumpsys activity processes 2>&1 | tail -n 80 || true
     adb_safe shell ps -A 2>&1 | grep -i -E 'jerry|instrument|webview|chromium' | tail -n 80 || true
@@ -137,6 +157,7 @@ run_instrumentation_test() {
      ! grep -Eq '^[[:space:]]*OK \([0-9]+ tests?\)[[:space:]]*$' "$normalized_output_file"; then
     echo "Instrumentation test did not report a complete passing JUnit summary: $selector"
     cat "$normalized_output_file"
+    collect_instrumentation_crash_diagnostics
     rm -f "$normalized_output_file"
     adb logcat -b crash -d 2>&1 | tail -n 240 || true
     adb logcat -d -t 5000 2>&1 | grep -i -E 'JerryApprovalChallengeTest|FATAL EXCEPTION|AndroidRuntime|am_crash|am_anr|chromium|WebView|keystore|KeyStore|tombstone' | tail -n 400 || true
