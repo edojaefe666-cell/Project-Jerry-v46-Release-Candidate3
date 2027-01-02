@@ -51,11 +51,12 @@ test('rejects unverified, missing, malformed and overlong email claims', async (
     { uid: 'c1', email: 'not-an-email', email_verified: true },
     { uid: 'c1', email: 'a'.repeat(250) + '@example.com', email_verified: true },
   ];
-  for (const claim of claims) {
+  for (const [index, claim] of claims.entries()) {
     const x = setup('Bearer token', async () => claim as any);
     await x.middleware(x.req, x.res, x.next);
-    assert.equal(x.res.code, 403);
-    assert.equal(x.nextCalls, 0);
+    assert.equal(x.res.code, 403, `invalid customer email claim ${index + 1} was admitted: ${JSON.stringify(claim)}`);
+    assert.equal(x.nextCalls, 0, `invalid customer email claim ${index + 1} reached next()`);
+    assert.equal(x.req.user, undefined, `invalid customer email claim ${index + 1} was attached to the request`);
   }
 });
 
