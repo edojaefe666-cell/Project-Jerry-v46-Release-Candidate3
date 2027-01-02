@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { createPool } from './index.ts';
-import { startTaskExecution } from './users.ts';
+import { recoverStaleTaskExecutions, startTaskExecution } from './users.ts';
 import {
   claimNextWorkspaceAuditTask,
   completeClaimedWorkspaceAuditTask,
@@ -37,14 +37,14 @@ test('durable task queue claims atomically, retries safely, verifies independent
   const suffix=randomUUID();
   const ownerUid=`worker-owner-${suffix}`;
   const email=`${suffix}@worker.invalid`;
-  const ids={success:`task-success-${suffix}`,retry:`task-retry-${suffix}`,race:`task-race-${suffix}`,stale:`task-stale-${suffix}`,changed:`task-changed-${suffix}`,commercial:`task-commercial-${suffix}`};
+  const ids={success:`task-success-${suffix}`,retry:`task-retry-${suffix}`,exhausted:`task-exhausted-${suffix}`,race:`task-race-${suffix}`,stale:`task-stale-${suffix}`,changed:`task-changed-${suffix}`,commercial:`task-commercial-${suffix}`};
   try {
     const user=await pool.query('INSERT INTO users(uid,email) VALUES($1,$2) RETURNING id',[ownerUid,email]);
     const ownerId=Number(user.rows[0].id);
     const state={
       goals:[{id:'goal-worker-test',title:'Worker test goal'}],
       approvals:[],
-      tasks:[task(ids.success),task(ids.retry),task(ids.race),task(ids.stale),task(ids.changed),task(ids.commercial)],
+      tasks:[task(ids.success),task(ids.retry),task(ids.exhausted),task(ids.race),task(ids.stale),task(ids.changed),task(ids.commercial)],
     };
     await pool.query('INSERT INTO workspaces(user_id,state_json) VALUES($1,$2::jsonb)',[ownerId,JSON.stringify(state)]);
     await pool.query(
@@ -69,6 +69,20 @@ test('durable task queue claims atomically, retries safely, verifies independent
     const start=async(taskId:string,key:string)=>startTaskExecution(ownerUid,email,taskId,key);
     const started=await start(ids.success,`exec-key-success-${suffix}`);
     assert.equal(started.status,'running');
+    // A legacy heartbeat sweep must never interrupt an execution that has a durable queue row.
+    await pool.query(
+      `UPDATE task_executions SET updated_at=now()-interval '1 hour' WHERE user_id=$1 AND execution_id=$2`,
+      [ownerId,started.executionId],
+    );
+    const legacyRecovery=await recoverStaleTaskExecutions(ownerUid,email,1_000);
+    assert.equal(legacyRecovery.recoveredCount,0);
+    const protectedExecution=await pool.query(
+      `SELECT e.status,q.status AS queue_status FROM task_executions e
+         JOIN jerry_task_execution_queue q ON q.owner_id=e.user_id AND q.execution_id=e.execution_id
+        WHERE e.user_id=$1 AND e.execution_id=$2`,
+      [ownerId,started.executionId],
+    );
+    assert.deepEqual([protectedExecution.rows[0]?.status,protectedExecution.rows[0]?.queue_status],['running','queued']);
     const queued=await pool.query(
       'SELECT status,execution_kind,stop_epoch FROM jerry_task_execution_queue WHERE owner_id=$1 AND execution_id=$2',
       [ownerId,started.executionId],
@@ -124,6 +138,33 @@ test('durable task queue claims atomically, retries safely, verifies independent
     );
     assert.deepEqual(retryEvents.rows.map(x=>x.event_type),
       ['enqueued','claimed','retry_scheduled','claimed','heartbeat','heartbeat','verified','completed']);
+
+    const exhaustedStarted=await start(ids.exhausted,`exec-key-exhausted-${suffix}`);
+    const exhaustedClaim=await claimNextWorkspaceAuditTask(`worker-exhausted-first-${suffix}`);
+    assert.equal(exhaustedClaim?.executionId,exhaustedStarted.executionId);
+    await pool.query(
+      `UPDATE jerry_task_execution_queue
+          SET attempt_count=max_attempts,lease_expires_at=now()-interval '1 second'
+        WHERE owner_id=$1 AND execution_id=$2`,
+      [ownerId,exhaustedStarted.executionId],
+    );
+    assert.equal(await claimNextWorkspaceAuditTask(`worker-exhausted-sweeper-${suffix}`),null);
+    const exhaustedResult=await pool.query(
+      `SELECT q.status,e.status AS execution_status,q.last_error
+         FROM jerry_task_execution_queue q JOIN task_executions e
+           ON e.user_id=q.owner_id AND e.execution_id=q.execution_id
+        WHERE q.owner_id=$1 AND q.execution_id=$2`,
+      [ownerId,exhaustedStarted.executionId],
+    );
+    assert.deepEqual(
+      [exhaustedResult.rows[0]?.status,exhaustedResult.rows[0]?.execution_status,exhaustedResult.rows[0]?.last_error],
+      ['failed','interrupted','worker_lease_expired_after_retry_limit'],
+    );
+    const exhaustedEvents=await pool.query(
+      'SELECT event_type FROM jerry_task_execution_queue_events WHERE owner_id=$1 AND execution_id=$2 ORDER BY event_id',
+      [ownerId,exhaustedStarted.executionId],
+    );
+    assert.deepEqual(exhaustedEvents.rows.map(x=>x.event_type),['enqueued','claimed','failed']);
 
     const raceStarted=await start(ids.race,`exec-key-race-${suffix}`);
     const claims=await Promise.all([
