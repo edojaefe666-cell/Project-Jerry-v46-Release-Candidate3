@@ -438,6 +438,11 @@
       "filename": "0093_income_opportunity_review_execution_kind.sql",
       "sha256": "e3f0097f1fa99fb6b265c563024490f25629c94f2cb61daece20838e4a7f1d7c",
       "provenance": "repository_snapshot"
+    },
+    {
+      "filename": "0094_income_commerce_offer_provenance.sql",
+      "sha256": "232f4a1306d15379296533b2f7bcf420443b9e6b8d66d2c2fb9654b3e38e2efb",
+      "provenance": "repository_snapshot"
     }
   ]
 }
