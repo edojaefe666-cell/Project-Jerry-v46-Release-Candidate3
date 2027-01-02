@@ -418,7 +418,5 @@ test('brain analysis worker completes only a zero-spend Plan: task with independ
     assert.equal(task?.status, 'completed');
     assert.equal(task?.projectedRevenueUsd, 0);
     assert.equal(task?.deliverableOutput, output);
-  } finally {
-    await pool.end();
   }
 });
