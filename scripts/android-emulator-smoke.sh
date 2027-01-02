@@ -111,6 +111,48 @@ install_with_retry android-native/app/build/outputs/apk/androidTest/debug/app-de
 # system_server can become overloaded during the combined crypto suite; method-
 # level isolation identifies a single slow/failing test without losing results
 # from the remaining native security checks.
+collect_instrumentation_crash_diagnostics() {
+  echo "=== Jerry instrumentation process-exit diagnostics ==="
+  echo "Build fingerprint: $(adb_safe shell getprop ro.build.fingerprint 2>/dev/null | tr -d '\r' || true)"
+  echo "Android API: $(adb_safe shell getprop ro.build.version.sdk 2>/dev/null | tr -d '\r' || true)"
+  echo "--- ActivityManager recorded process exits (API 30+) ---"
+  api_level_now="$(adb_safe shell getprop ro.build.version.sdk 2>/dev/null | tr -d '\r' || true)"
+  if [[ "$api_level_now" =~ ^[0-9]+$ ]] && [[ "$api_level_now" -ge 30 ]]; then
+    exit_info_file="$(mktemp)"
+    adb_safe shell dumpsys activity exit-info com.projectjerry.android 2>&1 | tee "$exit_info_file" | tail -n 180 || true
+    adb_safe shell dumpsys activity exit-info com.projectjerry.android.test 2>&1 | tail -n 120 || true
+    # On the userdebug emulator, retrieve the exact compressed ANR trace
+    # referenced by ApplicationExitInfo. This distinguishes an app startup
+    # deadlock from emulator-wide system-server/resource starvation.
+    anr_trace_path="$(grep -oE 'trace=/[^[:space:]]+\.gz' "$exit_info_file" | head -n 1 | cut -d= -f2- || true)"
+    if [[ -n "$anr_trace_path" ]]; then
+      echo "--- Attempting to retrieve ActivityManager ANR trace: $anr_trace_path ---"
+      if adb root 2>&1; then
+        adb wait-for-device
+        trace_file="$(mktemp)"
+        if adb pull "$anr_trace_path" "$trace_file" >/dev/null 2>&1; then
+          gzip -dc "$trace_file" 2>&1 | head -n 500 || true
+        else
+          echo "ANR trace pull failed; path may have been rotated or inaccessible."
+        fi
+        rm -f "$trace_file"
+      else
+        echo "adb root unavailable; compressed ANR trace could not be retrieved."
+      fi
+    else
+      echo "No compressed ANR trace path was exposed by ActivityManager."
+    fi
+    rm -f "$exit_info_file"
+  else
+    echo "ActivityManager exit-info is unavailable on API levels below 30."
+  fi
+  echo "--- DropBox app-crash records ---"
+  adb_safe shell dumpsys dropbox --print data_app_crash 2>&1 | tail -n 180 || true
+  echo "--- Android events buffer: process crashes, ANRs, and instrumentation ---"
+  adb logcat -b events -d -t 3000 2>&1 | grep -i -E 'am_crash|am_anr|am_proc_died|am_proc_start|instrumentation|exit_info|keystore' | tail -n 240 || true
+  echo "=== End Jerry instrumentation process-exit diagnostics ==="
+}
+
 run_instrumentation_test() {
   local selector="$1" timeout_seconds="$2" label="$3"
   local output_file
@@ -120,10 +162,13 @@ run_instrumentation_test() {
     com.projectjerry.android.test/androidx.test.runner.AndroidJUnitRunner 2>&1 | tee "$output_file"; then
     echo "Instrumentation test failed or timed out: $selector"
     echo "Focused device diagnostics:"
+    collect_instrumentation_crash_diagnostics
     adb_safe shell dumpsys activity activities 2>&1 | tail -n 100 || true
     adb_safe shell dumpsys activity processes 2>&1 | tail -n 80 || true
     adb_safe shell ps -A 2>&1 | grep -i -E 'jerry|instrument|webview|chromium' | tail -n 80 || true
-    adb logcat -d -t 2400 | grep -i -E 'JerryLifecycle|JerryWebView|chromium|WebView|FATAL EXCEPTION|AndroidRuntime|am_anr|ANR in|Instrumentation|ActivityTaskManager|ActivityManager|keystore|KeyStore' | tail -n 300 || true
+    echo "Approval-signing diagnostic tag and Android crash buffer:"
+    adb logcat -b crash -d 2>&1 | tail -n 240 || true
+    adb logcat -d -t 5000 2>&1 | grep -i -E 'JerryApprovalChallengeTest|JerryLifecycle|JerryWebView|chromium|WebView|FATAL EXCEPTION|AndroidRuntime|am_crash|am_anr|ANR in|Instrumentation|ActivityTaskManager|ActivityManager|keystore|KeyStore|tombstone' | tail -n 500 || true
     rm -f "$output_file"
     return 1
   fi
@@ -135,8 +180,10 @@ run_instrumentation_test() {
      ! grep -Eq '^[[:space:]]*OK \([0-9]+ tests?\)[[:space:]]*$' "$normalized_output_file"; then
     echo "Instrumentation test did not report a complete passing JUnit summary: $selector"
     cat "$normalized_output_file"
+    collect_instrumentation_crash_diagnostics
     rm -f "$normalized_output_file"
-    adb logcat -d -t 1600 | grep -i -E 'FATAL EXCEPTION|AndroidRuntime|chromium|WebView|keystore|KeyStore' | tail -n 220 || true
+    adb logcat -b crash -d 2>&1 | tail -n 240 || true
+    adb logcat -d -t 5000 2>&1 | grep -i -E 'JerryApprovalChallengeTest|FATAL EXCEPTION|AndroidRuntime|am_crash|am_anr|chromium|WebView|keystore|KeyStore|tombstone' | tail -n 400 || true
     rm -f "$output_file"
     return 1
   fi
@@ -156,6 +203,14 @@ if [[ -f android-native/app/src/androidTest/java/com/projectjerry/android/securi
     "owner-bound approval challenge"
 else
   echo "Device-signing instrumentation tests are not in this PR's source set; no signing-test selectors will be sent to AndroidJUnitRunner."
+fi
+
+# The API 35 AOSP comparison isolates Keystore/instrumentation startup from
+# Google APIs image services. It deliberately runs only the signing selectors;
+# the Google APIs API 35 lane remains the full product smoke-test gate.
+if [[ "${JERRY_SIGNING_ONLY:-false}" == "true" ]]; then
+  echo "AOSP diagnostic lane: signing instrumentation completed; skipping Google-services/WebView product smoke tests."
+  exit 0
 fi
 
 # Bundled app WebView must render the actual Jerry sign-in shell.
