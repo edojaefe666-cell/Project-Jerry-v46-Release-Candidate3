@@ -36,6 +36,10 @@ import { btcToSatoshis } from './src/lib/btcUnits.ts';
 import { validateIncomingBitcoinPayment } from './src/lib/bitcoinSettlement.ts';
 import { resolveSettlementApprovalStatus } from './src/lib/settlementApproval.ts';
 import { requireAuth, type AuthRequest } from './src/middleware/auth.ts';
+import { createRequireCustomerAuth } from './src/middleware/customerAuthCore.ts';
+import { registerGscCustomerCommerceRoutes } from './src/routes/gscCustomerCommerceRoutes.ts';
+import { PostgresGscCustomerIdentityBindingStore } from './src/db/gscCustomerIdentityBindingStore.ts';
+import { verifyGscDeliveryArtifactBytes } from './src/lib/gscDeliveryArtifactVerifier.ts';
 import { androidWebViewCors } from './src/middleware/androidWebViewCors.ts';
 import { createNeonStoragePresignedUrl } from './src/lib/neonStorageSigning.ts';
 import { matchesPrivateStorageContentType } from './src/lib/privateFileValidation.ts';
@@ -5138,6 +5142,75 @@ const deviceApprovalRateLimit = createSharedOwnerRateLimiter('device-approval', 
       res.sendFile(entrypoint);
     });
   }
+
+
+  // Customer identity, order reads and verified artifact retrieval are owner-scoped.
+  // Checkout remains fail-closed until the independent settlement and owner-approval
+  // integration has passed its own review and explicit enablement.
+  const requireCustomerAuth = createRequireCustomerAuth(
+    (token, checkRevoked) => adminAuth.verifyIdToken(token, checkRevoked),
+  );
+  registerGscCustomerCommerceRoutes({
+    app,
+    authenticate: requireCustomerAuth,
+    requireExecutionEnabled,
+    rateLimit: createSharedOwnerRateLimiter,
+    getConfiguration: () => ({
+      ownerUid: process.env.JERRY_OWNER_UID?.trim(),
+      emailHmacSecret: process.env.JERRY_GSC_CUSTOMER_EMAIL_HMAC_SECRET ?? '',
+    }),
+    createIdentityStore: (ownerUid, emailHmacSecret) =>
+      new PostgresGscCustomerIdentityBindingStore(pool, ownerUid, emailHmacSecret),
+    createOrdersRepository: (ownerUid, emailHmacSecret) =>
+      new PostgresGscCommerceOrderRepository(pool, ownerUid, emailHmacSecret),
+    retrieveDeliveryArtifact: async (ownerUid, evidence) => {
+      if (evidence.artifactVersion !== 1 || !/^[a-f0-9]{64}$/i.test(evidence.artifactSha256)) return null;
+      const configuredOwnerUid = process.env.JERRY_OWNER_UID?.trim();
+      const ownerEmail = ownerUid === configuredOwnerUid
+        ? (await pool.query<{ email: string }>('SELECT email FROM users WHERE uid=$1 LIMIT 1', [ownerUid])).rows[0]?.email
+        : undefined;
+      if (!ownerEmail) return null;
+      const metadata = await getStorageObjectByIdForUser(ownerUid, ownerEmail, evidence.artifactId);
+      if (!metadata || metadata.id !== evidence.artifactId) return null;
+      const signed = createNeonStoragePresignedUrl({
+        method: 'GET', bucket: storageBucket, objectKey: metadata.objectKey, expiresInSeconds: 120,
+      });
+      const response = await fetch(signed.url, {
+        method: 'GET', cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(20_000),
+      });
+      if (!response.ok || !response.body) throw new Error('Private customer artifact download was not confirmed.');
+      const reader = response.body.getReader();
+      const chunks: Uint8Array[] = [];
+      let total = 0;
+      try {
+        while (true) {
+          const part = await reader.read();
+          if (part.done) break;
+          total += part.value.byteLength;
+          if (total > 8 * 1024 * 1024) {
+            await reader.cancel();
+            throw new Error('Customer artifact exceeds the delivery size limit.');
+          }
+          chunks.push(part.value);
+        }
+      } finally {
+        reader.releaseLock();
+      }
+      const bytes = new Uint8Array(total);
+      let offset = 0;
+      for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+      const verified = verifyGscDeliveryArtifactBytes(
+        { byteSize: metadata.byteSize, contentType: metadata.contentType }, bytes,
+      );
+      if (verified.sha256 !== evidence.artifactSha256) {
+        throw new Error('Stored customer artifact digest does not match immutable delivery evidence.');
+      }
+      return { fileName: metadata.fileName, contentType: verified.contentType, bytes };
+    },
+    initializeCustomerCheckout: async () => {
+      throw new Error('Customer checkout remains disabled pending separate settlement and owner-approval verification.');
+    },
+  });
 
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`Jerry Partner Server running on http://0.0.0.0:${PORT}`);
